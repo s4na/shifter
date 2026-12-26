@@ -63,5 +63,6 @@ def function(node)
   end
 end
 
-tree = Ripper.sexp(STDIN.read) or abort "Ruby の構文を確認してください"
-puts JSON.generate(statements(tree.last).map { |node| function(node) })
+def parse(source)
+  Ripper.sexp(source) or abort "Ruby の構文を確認してください"
+end

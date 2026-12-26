@@ -22,7 +22,7 @@ var rubyParser string
 // ToGo uses Ruby's standard Ripper parser. The input is never evaluated.
 func ToGo(source []byte) ([]byte, error) {
 	var functions []function
-	if err := readRuby(source, &functions); err != nil {
+	if err := readRuby(source, &functions, `puts JSON.generate(statements(parse(STDIN.read).last).map { |node| function(node) })`); err != nil {
 		return nil, err
 	}
 	var out strings.Builder
@@ -44,8 +44,8 @@ func ToGo(source []byte) ([]byte, error) {
 	return format.Source(code)
 }
 
-func readRuby(source []byte, target any) error {
-	cmd := exec.Command("ruby", "--disable-gems", "-e", rubyParser)
+func readRuby(source []byte, target any, script string) error {
+	cmd := exec.Command("ruby", "--disable-gems", "-e", rubyParser, "-e", script)
 	cmd.Stdin = bytes.NewReader(source)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

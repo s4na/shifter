@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/s4na/shifter"
 )
@@ -15,8 +16,11 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 3 && (args[0] == "to-rails" || args[0] == "to-go") {
+		return convertAPI(args[0], args[1], args[2])
+	}
 	if len(args) != 2 || (args[0] != "to-ruby" && args[0] != "to-go") {
-		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル")
+		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ")
 	}
 	source, err := os.ReadFile(args[1])
 	if err != nil {
@@ -32,4 +36,48 @@ func run(args []string) error {
 	}
 	_, err = os.Stdout.Write(code)
 	return err
+}
+
+func convertAPI(direction, input, output string) error {
+	read := func(name string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(input, name))
+	}
+	var files map[string][]byte
+	if direction == "to-rails" {
+		source, err := read("main.go")
+		if err != nil {
+			return err
+		}
+		files, err = shifter.ToRails(source)
+		if err != nil {
+			return err
+		}
+	} else {
+		routes, err := read("config/routes.rb")
+		if err != nil {
+			return err
+		}
+		controller, err := read("app/controllers/numbers_controller.rb")
+		if err != nil {
+			return err
+		}
+		code, err := shifter.FromRails(routes, controller)
+		if err != nil {
+			return err
+		}
+		files = map[string][]byte{"main.go": code}
+	}
+	if err := os.Mkdir(output, 0755); err != nil {
+		return err
+	}
+	for name, data := range files {
+		path := filepath.Join(output, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -83,7 +83,9 @@ UTF-8 string written with `Write([]byte(...))`, `io.WriteString`,
 `fmt.Fprint` or `fmt.Fprintln`, and constant calls to `http.Error`,
 `http.NotFound` or `http.Redirect`. Redirects require a local path starting
 with one slash. A direct `Content-Type` setting or status before a text
-write can carry over.
+write can carry over. The scan follows nested blocks and ignores branches
+that already returned. If the paths reaching a write disagree on the status
+or media type, the scan leaves that write for review.
 
 Review the whole handler even when there are no issues. The scan cannot
 tell which branches run or prove that nothing else wrote to the response.

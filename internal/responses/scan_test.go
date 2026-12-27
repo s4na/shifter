@@ -134,3 +134,34 @@ func install(m *http.ServeMux){
 		t.Fatal("unexpected cookie")
 	}
 }
+
+func TestFallthroughUsesOnlyReachingResponseState(t *testing.T) {
+	for _, test := range []struct {
+		before string
+		code   int
+	}{
+		{`{ {w.WriteHeader(201)} }`, 201},
+		{`{w.Write([]byte("first"))}`, 0},
+		{`if draft { w.WriteHeader(201) }`, 0},
+		{`if draft { w.WriteHeader(201) }else{w.WriteHeader(201)}`, 201},
+		{`if draft { w.WriteHeader(201) }else if early{return}`, 0},
+		{`if draft { w.WriteHeader(201) }else{return}`, 201},
+		{`if draft { w.Write([]byte("first")) }else{return}`, 0},
+		{`if check(w){return}`, 0},
+	} {
+		dir := fixture(t, `package web
+ import "net/http"
+ func routes(){http.HandleFunc("GET /path",func(w http.ResponseWriter,r *http.Request){`+test.before+`;w.Write([]byte("last"))})}`)
+		got, err := Go(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.code == 0 {
+			if len(got.Responses) != 0 || len(got.Issues) == 0 {
+				t.Errorf("%s: %+v", test.before, got)
+			}
+		} else if len(got.Responses) != 1 || got.Responses[0].Status != test.code || len(got.Issues) != 0 {
+			t.Errorf("%s: %+v", test.before, got)
+		}
+	}
+}

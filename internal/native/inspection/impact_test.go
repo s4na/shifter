@@ -100,6 +100,17 @@ end`,
 	t.Fatal("missing pending method")
 }
 
+func TestUnresolvedModuleCannotMakeAController(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": "Rails.application.routes.draw do\n get 'hue', to: 'hues#index'\nend",
+		"app/hues.rb":      "class HuesController; include Unknown; def index; end; end",
+	})
+	r, _ := blocked(t, "to-go", root, "action")
+	if !slices.Equal(r.Blocked, []int{1}) || len(r.Pending) != 0 {
+		t.Fatalf("missed invalid controller: %+v", r)
+	}
+}
+
 func TestAuditUnexpandedBrowserReply(t *testing.T) {
 	root := input(t, map[string]string{
 		"config/routes.rb": `Rails.application.routes.draw do

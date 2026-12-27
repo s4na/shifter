@@ -129,7 +129,7 @@ class Inspector < APICompiler
       chain = lineage(owner)
       key = binding.partition("#").last
       method = method_key(owner, false, key)
-      uncertain = chain.any? do |base|
+      uncertain = controller?(owner) && chain.any? do |base|
         includes_module?(@types[base]) && (!expanded || !expanded.key?(base))
       end
       trace_action(owner, method, chain, n, uncertain)

@@ -194,7 +194,10 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			}
 			args := []string{quote(w.Type(c.Args[0]))}
 			if f.Name == "new" {
-				return ruby("zero", args...)
+				if len(c.Args) != 1 {
+					w.Reject(c, "expected new with one type")
+				}
+				return ruby("new_reference", args...)
 			}
 			for _, a := range c.Args[1:] {
 				args = append(args, w.expr(a))

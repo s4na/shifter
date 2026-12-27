@@ -66,7 +66,7 @@ func TestUnrecognizedStatementsBlockWholeView(t *testing.T) {
 		`json.send(:field, @value)`,
 		`json.value tap(@row) { abort }`,
 		`json.extract! row, *keys`,
-		`json.x @value if preview?`,
+		`json.x @value if preview?(@user)`,
 		`json.x 1; json.x 2`,
 		`json.key_format! camelize: :lower;json.key_name "one"`,
 		`json.partial! "../data/card", entry: row`,

@@ -14,8 +14,13 @@ class Template
   def build(body)
     require_shape(body.is_a?(Prism::StatementsNode) && !body.body.empty?, "expected builder statements")
     fields = {}
+    parts = []
     body.body.each do |statement|
       @line = statement.location.start_line
+      if statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
+        parts << condition(statement)
+        next
+      end
       require_shape(statement.is_a?(Prism::CallNode) && statement.call_operator_loc&.slice == "." &&
                     path(statement.receiver) == ["json"], "expected a direct builder call")
       name = statement.name.to_s
@@ -30,14 +35,37 @@ class Template
           add(fields, field, { op: "lookup", path: base + [field] })
         end
       when "partial!", "array!", "cache!"
-        require_shape(body.body.one?, "mixed root declarations")
-        return root(name, args, block)
+        node = root(name, args, block)
+        return node if body.body.one?
+        require_shape(!%w[array collection].include?(node[:op]), "mixed root declarations")
+        parts << node
       else
         require_shape(!%w[initialize method_missing send object_id instance_eval instance_exec __id__ __send__].include?(name))
         add(fields, key(name), field_value(args, block))
       end
     end
-    { op: "object", fields: fields }
+    return { op: "object", fields: fields } if parts.empty?
+    parts << { op: "object", fields: fields } unless fields.empty?
+    { op: "merge", parts: parts }
+  end
+
+  def condition(statement)
+    if statement.is_a?(Prism::IfNode)
+      other = statement.respond_to?(:subsequent) ? statement.subsequent : statement.consequent
+      op = "if"
+    else
+      other = statement.respond_to?(:else_clause) ? statement.else_clause : statement.consequent
+      op = "unless"
+    end
+    require_shape(!other || other.is_a?(Prism::ElseNode), "expected a simple branch")
+    node = { op: op, checks: checks(statement.predicate), item: build(statement.statements) }
+    node[:fallback] = build(other.statements) if other
+    node
+  end
+
+  def checks(predicate)
+    return [lookup(predicate)] unless predicate.is_a?(Prism::AndNode)
+    checks(predicate.left) + checks(predicate.right)
   end
 
   def add(fields, name, node)

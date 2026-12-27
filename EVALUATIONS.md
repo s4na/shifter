@@ -71,6 +71,17 @@ Campfire は 13、4、8、1 クラス、Writebook は 2、1、1、1 クラスで
 どちらも継承などの検査が完了せず、一覧は不完全です。2 回ずつ実行した診断結果は一致し、
 直接の失敗と未検査の経路数は直前の測定と同じでした。対象アプリと生成物は起動していません。
 
+[Go の全関数を調べる版](https://github.com/s4na/shifter/tree/cb891a968ded9b8d9d36cd71bdebff31c2b78ee3) で、
+同じ Go 入力を `native --audit --reject-skipped --all-functions` で 2 回ずつ調べ、出力の一致を確認しました。
+Campfire の Go 版で `--package` を併用すると、検査できた宣言は 62 件から 235 件に、
+別パッケージの補助関数は 3 件から 5 件に増えました。登録先の直接の失敗 58 件、検査未完了 59 件は変わらず、
+特定の登録に直接ひも付かない処理でも 92 か所の問題が見つかりました。サーバーは生成できていません。
+
+ONCE のインストーラー配信サーバーでは、2 経路、関数 4 件、メソッド 2 件を生成しました。
+[Equivalence](https://github.com/s4na/equivalence/tree/9dc3b158da373e6a8803e1e0cca730b8c9c47a17) でも
+生成した 23 ファイルが再生成したものと一致し、宣言と登録を照合した結果、欠落は 0 件でした。
+両経路とも実行記録がないため判定は `unknown` です。対象アプリと生成物は起動していません。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

@@ -83,6 +83,14 @@ Insert methods do not return rows. Integers are signed 64-bit. Patterns
 use Go's regular expression syntax. Request bodies and service responses
 are limited to 8 MiB per read.
 
+On insert, the adapter fills standard creation and update timestamps
+(`created_at`, `created_on`, `updated_at`, `updated_on`) unless supplied.
+An `update!` or a conflicting upsert that changes stored values also
+sets update timestamps. Use UTC on the database and the connection.
+The adapter reads dates and times as strings. It does not implement
+Rails time arithmetic or custom timestamp settings. A table with
+`id: false` and a regular `id` column stops schema generation.
+
 Review all behavior outside that subset separately. The compiler does
 not translate boot configuration, middleware, initializers, sessions,
 views, background jobs, migrations or deployment settings. Custom
@@ -107,7 +115,8 @@ go test -run '^TestNativeSchema$' ./internal/native
 
 Initialization exits with status 0 and leaves an empty database with
 two tables. The test checks a separate copy for uniqueness, a foreign
-key, a default and repeated requests. Use a private directory on a file system that supports hard links.
+key, a default and repeated requests. Use a private directory on a file
+system that supports hard links.
 Shifter publishes the closed database only if the path is new. It
 refuses existing files, symbolic links and SQLite companion files
 (`-wal`, `-shm`, `-journal`). To start the API in the same shell, run the

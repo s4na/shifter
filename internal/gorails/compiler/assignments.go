@@ -13,19 +13,28 @@ type location struct {
 	write func(string) string
 }
 
-func (w *writer) address(e ast.Expr, capture func(ast.Expr) string) location {
+func (w *writer) address(e ast.Expr, capture func(string) string) location {
 	switch n := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		name := w.local(n)
 		return location{name, func(value string) string { return name + " = " + value }}
 	case *ast.SelectorExpr:
-		recv, key := capture(n.X), quote(n.Sel.Name)
+		// A struct value stays at the same address when overwritten. A
+		// pointer receiver, however, must be evaluated exactly once now.
+		var base string
+		if typ := w.Underlying(w.Result(n.X, 0)); typ != "" && !strings.HasPrefix(typ, "*") {
+			base = w.reference(n.X)
+		} else {
+			base = w.expr(n.X)
+		}
+		key := quote(n.Sel.Name)
+		recv := ruby("deref", capture(ruby("field_owner", base, key)))
 		return location{ruby("get", recv, key), func(value string) string { return ruby("put", recv, key, value) }}
 	case *ast.IndexExpr:
-		recv, key := capture(n.X), capture(n.Index)
+		recv, key := capture(w.expr(n.X)), capture(w.expr(n.Index))
 		return location{ruby("index", recv, key), func(value string) string { return ruby("store", recv, key, value) }}
 	case *ast.StarExpr:
-		ptr := capture(n.X)
+		ptr := capture(w.expr(n.X))
 		return location{ruby("deref", ptr), func(value string) string { return ruby(ptr+".write.call", value) }}
 	}
 	w.Reject(e, "unknown assignment target")
@@ -34,10 +43,10 @@ func (w *writer) address(e ast.Expr, capture func(ast.Expr) string) location {
 
 func (w *writer) reference(e ast.Expr) string {
 	var vars, values []string
-	loc := w.address(e, func(x ast.Expr) string {
+	loc := w.address(e, func(x string) string {
 		name := w.fresh()
 		vars = append(vars, name)
-		values = append(values, w.expr(x))
+		values = append(values, x)
 		return name
 	})
 	typ := "nil"
@@ -51,9 +60,9 @@ func (w *writer) reference(e ast.Expr) string {
 	return "(->(" + join(vars) + ") { " + ref + " }).call(" + join(values) + ")"
 }
 
-func (w *writer) capture(x ast.Expr) string {
+func (w *writer) capture(x string) string {
 	name := w.fresh()
-	w.line(name + " = " + w.expr(x))
+	w.line(name + " = " + x)
 	return name
 }
 

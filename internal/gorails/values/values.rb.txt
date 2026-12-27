@@ -168,10 +168,20 @@ class ShiftedProgram
     path = promoted_path(row.type, key)
     raise Unsupported unless path
     path[0...-1].each do |step|
-      row = deref(row.fields.fetch(step))
+      child = row.fields.fetch(step)
+      yield child if block_given? && child.is_a?(Ref)
+      row = deref(child)
       raise Unsupported unless row.is_a?(Row)
     end
     row
+  end
+
+  # A promoted field remains relative to the last embedded pointer
+  # crossed at selection time, even if that pointer is later reassigned.
+  def field_owner(base, key)
+    row = deref(base)
+    field_location(row, key) { |pointer| base = pointer } if row.is_a?(Row)
+    base
   end
 
   def read_field(row, key)

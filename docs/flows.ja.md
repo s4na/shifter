@@ -127,8 +127,10 @@ go test -count=1 -run '^TestWrapperPoliciesAreBoundPerRoute$' ./internal/flows
 go test -count=1 -run '^TestEarlyReturnMatchesAuthorizedAndDeniedRequests$' ./internal/flows
 ```
 
-テストが通ります。POST と PATCH の計 12 件で Go と Rack のステータスを比べ、呼び出し順も確認します。
+テストが通ります。GET、HEAD、POST、PATCH の計 24 件で Go と Rack のステータス、ヘッダー、本文を比べ、呼び出し順も確認します。
 ヘッダーはログイン状態やリクエストの条件を変えて試すためのものです。
+2 つの判定を通過すると、生成したコードがリダイレクト、ステータスだけの応答、文字列の応答を選びます。
+この応答を返すフックは不要です。
 
 1. `predicate` フックのうち `check` があるものを探し、`check.declaration` が示す関数かメソッドを読みます。
    判定、ヘッダー、副作用をすべて移してください。外側のラッパーとほかのフックも引き続き必要です。
@@ -145,8 +147,8 @@ go test -count=1 -run '^TestEarlyReturnMatchesAuthorizedAndDeniedRequests$' ./in
    別の経路の判定を流用した場合は、どのフックも実行せずに止まります。
 
 ほかの形式で応答する場合は、元の 2 つのフックを個別に実装します。
-判定を通過しても、それ以前に書き込んだ可能性があると、その後の応答は手動になります。
-続行と終了の両方でレスポンスライターの使い方を確認してください。
+判定で拒否時だけ書き込む場合、その後の[固定応答](responses.ja.md#移せる範囲)を移せます。
+ほかにも書き込みがあると手動での応答が必要になるため、続行と終了の両方でレスポンスライターの使い方を確認してください。
 
 ## エラー応答を共有する
 

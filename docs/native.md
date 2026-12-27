@@ -24,6 +24,26 @@ Shifter attempts the normal conversion in memory. A failed conversion gives
 `blocked` and exit 1. Add `--production` after `--audit` for production routes
 or use `--audit to-rails` with a Go package. Keep the report private.
 
+For Rails, the HTTP server can still leave out jobs, mailers, channels and
+connections. `framework.skipped` lists classes by ancestry, including base
+classes with no methods. Each entry gives the kind, file number, position
+and number of directly declared methods. `framework.complete` is false when
+a class is unindexed or parsing or inheritance errors leave the list incomplete. A missing list
+is also inconclusive. This check covers Ruby classes under `app/`. It cannot
+account for jobs defined by gems or runtime configuration.
+
+To fail on any such exclusion, use this stricter check.
+
+```sh
+go run ./cmd/shifter native --audit --reject-skipped to-go testdata/native
+```
+
+Expect five routes, an empty list, `complete` set to true and exit 0.
+Place `--production` after `--reject-skipped` if needed. The flag requires
+Rails input and an audit. A skipped class or an incomplete list gives exit
+1 even when `result` is `generated`. That field describes HTTP generation.
+A complete, empty list cannot establish whole application coverage.
+
 On failure Shifter checks independent declarations where possible.
 `problems` gives the stage and reason. Source positions, when present, count
 files in sorted order, lines and byte columns from one. Files are Ruby files
@@ -134,8 +154,14 @@ still have side effects. Review callbacks and database operations.
   `else` and `each do |item|` on arrays or relations. Read one loaded
   column with `item.label`. Output values may be strings, symbols, integers,
   booleans or nil. Unsupported values and missing columns fail at runtime.
-  Partials, helpers, raw output and general Ruby expressions are outside
-  this grammar.
+- A view can use `<%= render "cards/label" %>` to include static HTML from
+  `app/views/cards/_label.html.erb`. Use a quoted path with a directory and
+  no extension. Each part starts with a lowercase ASCII letter and can
+  contain lowercase letters, digits and underscores. Use one UTF-8 file
+  with no ERB tags. A competing template, extra arguments, overrides in
+  view helpers or a redefinition of Action View can prevent generation.
+  Keep view state such as `@view_renderer` out of controller assignments.
+  General helpers, raw output and arbitrary Ruby expressions are unsupported.
 - Request HTML with format `html`, an empty Accept header, `*/*` or
   `text/html`. A browser list containing `*/*` also selects HTML. Format
   parameters follow path, query, then unread JSON body precedence.
@@ -190,8 +216,13 @@ The two predicates also work without a block, and `to_h` accepts an array
 of pairs. Keys can be nil, booleans, integers, strings or symbols.
 Enumerator results and pattern arguments to predicates are unsupported.
 
-Local and instance variables accept `||=` and `&&=`. The right side runs
-only when the left side is false or nil for `||=`, or truthy for `&&=`.
+Use `||=` and `&&=` with a local variable, an instance variable or a single
+index such as `items[key]`. The receiver and index are each evaluated once.
+The right side runs only when the left side is false or nil for `||=`, or
+truthy for `&&=`. An array write can fill gaps with nil up to a new length
+of 524,288. Larger extensions stop the request outside Ruby rescue.
+A negative index before the start raises `IndexError` on a write.
+Multiple indices, splats and writes to request parameters are unsupported.
 
 For arrays, `items[index]` returns a single value and `items[start, length]`
 returns a shallow copy. Negative starts count from the end. A slice that

@@ -118,6 +118,9 @@ the different meanings of a plus in paths and queries.
 Rails checks cover incomplete includes, controller inheritance, browser
 responses and calls through other methods. Attribute checks cover declaration
 overrides, thread accessor conflicts and private calls through an alias.
+Other changes drop an index, ignore an indexed writer or accept ambiguous
+or dynamic partials. Scope checks remove an excluded class, accept incomplete
+evidence or bypass the strict command-line check.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

@@ -1,4 +1,4 @@
-package goinput
+package binding
 
 import (
 	"go/ast"
@@ -6,7 +6,7 @@ import (
 )
 
 // dbArgs accepts only a known *sql.DB and, for a context call, the incoming request's context.
-func (u *goUnit) dbArgs(c *ast.CallExpr, r types.Object, method string) []ast.Expr {
+func (u *Package) DBArgs(c *ast.CallExpr, r types.Object, method string) []ast.Expr {
 	if c == nil {
 		return nil
 	}
@@ -14,18 +14,18 @@ func (u *goUnit) dbArgs(c *ast.CallExpr, r types.Object, method string) []ast.Ex
 	if !ok {
 		return nil
 	}
-	db := u.object(sel.X)
+	db := u.Object(sel.X)
 	if field, ok := ast.Unparen(sel.X).(*ast.SelectorExpr); ok {
-		if u.object(field.X) == nil {
+		if u.Object(field.X) == nil {
 			return nil
 		}
-		db = u.info.Uses[field.Sel]
+		db = u.Info.Uses[field.Sel]
 	}
 	if !u.db[db] {
 		return nil
 	}
 	args := c.Args
-	if sel.Sel.Name == method+"Context" && len(args) > 0 && u.method(goCall(args[0], 0), r, "Context") {
+	if sel.Sel.Name == method+"Context" && len(args) > 0 && u.Method(Call(args[0], 0), r, "Context") {
 		args = args[1:]
 	} else if sel.Sel.Name != method {
 		return nil

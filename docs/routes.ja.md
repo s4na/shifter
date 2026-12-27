@@ -172,7 +172,10 @@ get "read/:slug", to: redirect(status: 307) { |p, r| "#{r.script_name}/pages/#{p
 ```
 
 ルーターだけを生成すると転送先を記録します。[app](applications.ja.md) と
-[project](projects.ja.md) は `rails_redirect` として応答まで生成します。
+[project](projects.ja.md) は、`Gemfile.lock` にヘルスチェックと同じ
+[対応版の Rails](../internal/app/railsinput/health.go) が指定されていれば、`rails_redirect` として応答まで生成します。
+実行を確認したのは標準の UTF-8 を使う Rails 8.1.4.1 です。
+古い版では HTML の本文を返す場合があるため、対象外の版や版が不明な場合は経路を未実装のまま残します。
 生成した両言語のサーバーでは、`SHIFTER_ORIGIN` に元のリクエストを受ける信頼済みの
 公開オリジンを一つ設定します。例えば `https://example.invalid` です。
 HTTP または HTTPS を使い、末尾のスラッシュ、ベースパス、既定のポート番号は付けません。

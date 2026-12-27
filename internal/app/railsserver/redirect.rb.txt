@@ -9,6 +9,7 @@ module ShiftedRedirect
       origin = ENV.fetch("SHIFTER_ORIGIN", "")
       match = ORIGIN.match(origin)
       next [501, {}, []] unless match && match[1].to_i <= 65535
+      next [501, {}, []] if match[1] == (origin.start_with?("https:") ? "443" : "80")
       path = prefix
       unless key.empty?
         value = env.fetch("action_dispatch.request.path_parameters")[key.to_sym]

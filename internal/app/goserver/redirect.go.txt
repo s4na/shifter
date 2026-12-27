@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 var publicOrigin = regexp.MustCompile("ORIGIN")
@@ -14,7 +15,8 @@ var pathSegment = regexp.MustCompile("SEGMENT")
 func redirect(w http.ResponseWriter, r *http.Request, status int, path, key string) {
 	origin := os.Getenv("SHIFTER_ORIGIN")
 	match := publicOrigin.FindStringSubmatch(origin)
-	if match == nil {
+	if match == nil || strings.HasPrefix(origin, "https:") && match[1] == "443" ||
+		strings.HasPrefix(origin, "http:") && match[1] == "80" {
 		w.WriteHeader(http.StatusNotImplemented)
 		return
 	}

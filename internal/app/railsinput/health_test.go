@@ -35,7 +35,7 @@ func TestHealthRequiresMatchingFrameworkVersions(t *testing.T) {
 		{strings.Replace(healthLock, "https://rubygems.org/", "https://example.invalid/", 1), false},
 		{healthLock + healthLock, false},
 	} {
-		if got := supportsHealth([]byte(tc.lock)); got != tc.ok {
+		if got := lockedFramework([]byte(tc.lock)); got != tc.ok {
 			t.Errorf("got %v for %q", got, tc.lock)
 		}
 	}

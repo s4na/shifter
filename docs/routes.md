@@ -177,7 +177,11 @@ get "read/:slug", to: redirect(status: 307) { |p, r| "#{r.script_name}/pages/#{p
 ```
 
 The router alone only records the target. [app](applications.md) and
-[project](projects.md) generate the response as `rails_redirect`. Set
+[project](projects.md) generate the response as `rails_redirect` when
+`Gemfile.lock` pins the same [supported Rails versions](../internal/app/railsinput/health.go)
+as the health check. We tested Rails 8.1.4.1 with the default UTF-8 charset.
+Other or missing versions leave the route unimplemented because older
+versions can return an HTML body. Set
 `SHIFTER_ORIGIN` to the trusted public origin of the original request, for
 example `https://example.invalid`, on both generated servers. Use a single
 HTTP(S) origin with no trailing slash, base path or default port. The

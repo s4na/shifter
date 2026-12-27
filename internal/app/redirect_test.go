@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -59,7 +61,32 @@ end`)
 		}
 		t.Setenv("SHIFTER_ORIGIN", "http://127.0.0.1")
 		check(invalid)
-		t.Setenv("SHIFTER_ORIGIN", "https://example.invalid/path")
-		check(inputs[:1])
+		for _, value := range []string{"https://example.invalid/path", "http://example.invalid:80", "https://example.invalid:443"} {
+			t.Setenv("SHIFTER_ORIGIN", value)
+			check(inputs[:1])
+		}
+	}
+}
+
+func TestRedirectRequiresKnownFramework(t *testing.T) {
+	root := frameworkSource(t, `Rails.application.routes.draw { get "old", to: redirect("/fresh") }`)
+	file := filepath.Join(root, "Gemfile.lock")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), "8.1.4.1", "7.0.10")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		plan, err := Inspect("to-go", root)
+		if err != nil || len(plan.Endpoints) != 0 || len(plan.Routes) != 1 || len(plan.Issues) != 1 || !strings.Contains(plan.Issues[0].Reason, "Gemfile.lock") {
+			t.Fatal(plan, err)
+		}
+		if i == 0 {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

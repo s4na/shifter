@@ -120,10 +120,11 @@ still have side effects. Review callbacks and database operations.
   Partials, helpers, raw output and general Ruby expressions are outside
   this grammar.
 - Request HTML with format `html`, an empty Accept header, `*/*` or
-  `text/html`. A browser list starting with `text/html,` and containing `*/*`
-  also selects HTML. Format parameters follow path, query, then JSON body
-  precedence. Other explicit formats and other Accept values without
-  a format return 406. Full negotiation, session handling, browser security
+  `text/html`. A browser list containing `*/*` also selects HTML. Format
+  parameters follow path, query, then unread JSON body precedence.
+  Implicit views return 406 for other formats or unsupported Accept values
+  without a format. An explicit `head` keeps its status when the media type
+  cannot be inferred. Full negotiation, session handling, browser security
   headers and framework middleware are outside this translation.
 
 An API controller can use `include` with named modules that start with

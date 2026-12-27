@@ -183,9 +183,9 @@ func (v *vm) head(args []any) any {
 	}
 	v.status = statusCode(args[0])
 	if v.browser && v.status != 204 && v.status != 205 && v.status != 304 && v.headers.Get("Content-Type") == "" {
-		media := v.requestedMedia()
-		supported(media != "")
-		v.headers.Set("Content-Type", media)
+		if media := v.requestedMedia(); media != "" {
+			v.headers.Set("Content-Type", media)
+		}
 	}
 	return true
 }

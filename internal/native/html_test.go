@@ -23,7 +23,12 @@ class MarksController < ApplicationController
     render plain: "direct"
   end
 
+  def deny
+    head :forbidden
+  end
+
   def check
+    @raw = request.body.read
     head :ok
   end
 
@@ -57,6 +62,7 @@ func htmlInput(t *testing.T, view, layout string) string {
   get "/marks", to: "marks#show"
   get "/marks/plain", to: "marks#plain"
   get "/marks/check", to: "marks#check"
+  get "/marks/deny", to: "marks#deny"
   get "/marks/custom", to: "marks#custom"
 end`,
 	}
@@ -122,6 +128,21 @@ func TestHTML(t *testing.T) {
       t.Errorf("%s %s: unexpected HTML response: %d %q %q", tc.Method, tc.Path, out.Code, media, out.Body.String())
     }
   }
+  for _, tc := range []struct{ path, body, accept, media string; status int }{
+    {"/marks/check", "hello", "text/html", "text/html", 200},
+    {"/marks/deny", "", "application/json, text/plain, */*", "text/html", 403},
+    {"/marks/deny", "", "text/html;q=1.0", "text/html", 403},
+    {"/marks/deny", "", "application/unknown", "", 403},
+  } {
+    request := httptest.NewRequest("GET", tc.path, strings.NewReader(tc.body))
+    request.Header.Set("Content-Type", "text/plain")
+    request.Header.Set("Accept", tc.accept)
+    out := httptest.NewRecorder()
+    handler.ServeHTTP(out, request)
+    if out.Code != tc.status || out.Header().Get("Content-Type") != tc.media || out.Body.Len() != 0 {
+      t.Errorf("unexpected head response for %s: %d %q", tc.path, out.Code, out.Header().Get("Content-Type"))
+    }
+  }
   for _, tc := range []struct{ path, body, accept string; status int }{
     {"/marks?format=html&format=json", "", "text/html", 406},
     {"/marks", "{\"format\":\"json\"}", "text/html", 406},
@@ -144,7 +165,7 @@ func TestHTML(t *testing.T) {
 MarksController.prepend_view_path(ARGV.fetch(0))
 JSON.parse(File.read("html_cases.json")).each do |test|
   endpoint = Rack::Head.new(MarksController.action(test.fetch("Action")))
-  out = Rack::MockRequest.new(endpoint).request(test.fetch("Method"), test.fetch("Path"), "HTTP_ACCEPT" => "text/html")
+  out = Rack::MockRequest.new(endpoint).request(test.fetch("Method"), test.fetch("Path"), "HTTP_ACCEPT" => "text/html", input: "")
   unless out.status == 200 && out.content_type == test.fetch("Media") && out.body == test.fetch("Body")
     abort "unexpected Rails response for #{test}: #{out.status} #{out.content_type} #{out.body.inspect}"
   end

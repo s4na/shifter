@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"mime"
+	"strings"
+)
 
 var htmlEntities = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&#39;")
 
@@ -59,7 +62,15 @@ func (c *frame) implicitHTML() {
 
 // Respect the same path, query and JSON precedence as controller params.
 func (v *vm) requestedMedia() string {
-	format := v.params().fields.Data["format"]
+	var format any
+	media, _, _ := mime.ParseMediaType(v.req.Header.Get("Content-Type"))
+	if v.parameters != nil || (!v.rawRead && media == "application/json") {
+		format = v.params().fields.Data["format"]
+	} else if path := v.req.PathValue("format"); path != "" {
+		format = path
+	} else {
+		format = v.query().Data["format"]
+	}
 	if format != nil {
 		switch format {
 		case "html":
@@ -74,14 +85,26 @@ func (v *vm) requestedMedia() string {
 		return ""
 	}
 	accept := v.req.Header.Get("Accept")
+	if strings.Contains(accept, ",") {
+		for item := range strings.SplitSeq(accept, ",") {
+			if strings.TrimSpace(strings.SplitN(item, ";", 2)[0]) == "*/*" {
+				return "text/html"
+			}
+		}
+		return ""
+	}
+	if accept != "" {
+		var err error
+		accept, _, err = mime.ParseMediaType(accept)
+		if err != nil {
+			return ""
+		}
+	}
 	switch accept {
 	case "", "*/*", "text/html":
 		return "text/html"
 	case "application/json", "text/plain", "application/xml":
 		return accept
-	}
-	if strings.HasPrefix(accept, "text/html,") && strings.Contains(accept, "*/*") {
-		return "text/html"
 	}
 	return ""
 }

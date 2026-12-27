@@ -21,6 +21,9 @@ func modelFile(t *testing.T, dir, name, code string) {
 func TestRailsScopeExpressions(t *testing.T) {
 	t.Setenv("RUBYOPT", "-rmissing_setup")
 	root := t.TempDir()
+	modelFile(t, root, "application_record.rb", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+end`)
 	modelFile(t, root, "batch.rb", `class SupplyBatch < ApplicationRecord
   raise "do not load this model"
   scope :choose, ->(zone, minimum) {
@@ -50,6 +53,9 @@ end`)
 
 func TestRailsRejectsAmbiguousScopes(t *testing.T) {
 	root := t.TempDir()
+	modelFile(t, root, "application_record.rb", `class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+end`)
 	modelFile(t, root, "parcel.rb", `class Parcel < ActiveRecord::Base
   belongs_to :office
   enum :stage, [:trial, :live]
@@ -97,11 +103,86 @@ func TestRailsInheritedDefaults(t *testing.T) {
   scope :ready, -> { where(open: true) }
 end`)
 	modelFile(t, root, "parent.rb", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
   default_scope { where(available: true) }
 end`)
 	report, err := Rails(root)
 	if err != nil || len(report.Queries) != 0 || len(report.Issues) != 2 {
 		t.Fatal(err, report)
+	}
+}
+
+func TestRailsRequiresKnownAbstractBase(t *testing.T) {
+	for _, tt := range []struct {
+		name, base string
+		issues     int
+	}{
+		{"inherited filter", `class BaseRecord < ActiveRecord::Base
+  self.abstract_class = true
+  default_scope { where(visible: true) }
+end
+class ApplicationRecord < BaseRecord
+  primary_abstract_class
+end`, 2},
+		{"inherited table", `class BaseRecord < ActiveRecord::Base
+  self.abstract_class = true
+  self.table_name = "custom"
+end
+class ApplicationRecord < BaseRecord
+  primary_abstract_class
+end`, 1},
+		{"unknown parent", `class ApplicationRecord < AnotherRecord
+  primary_abstract_class
+end`, 1},
+		{"concrete parent", `class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = false
+end`, 1},
+		{"overridden filter", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+  def self.default_scope = where(visible: true)
+end`, 1},
+		{"conditional table", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+  self.table_name = "custom" if enabled?
+end`, 1},
+		{"reopened parent", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+end
+class ::ApplicationRecord
+  default_scope { where(visible: true) }
+end`, 2},
+		{"missing declaration", "", 1},
+		{"abstract parent", `class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+end
+module Extra
+  class ApplicationRecord < AnotherRecord; end
+end`, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			modelFile(t, root, "bag.rb", `class Bag < ApplicationRecord
+  scope :ready, -> { where(open: true) }
+end
+class Parcel < ActiveRecord::Base
+  scope :ready, -> { where(open: true) }
+end`)
+			modelFile(t, root, "parent.rb", tt.base)
+			report, err := Rails(root)
+			if err != nil || len(report.Issues) != tt.issues {
+				t.Fatal(err, report)
+			}
+			if tt.issues == 0 {
+				if len(report.Queries) != 2 || report.Queries[0].Name != "bag_ready" {
+					t.Fatal(report)
+				}
+				return
+			}
+			if len(report.Queries) != 1 || report.Queries[0].Name != "parcel_ready" ||
+				report.Issues[0].File != "app/models/bag.rb" || report.Issues[0].Line != 2 || report.Issues[0].Reason == "" {
+				t.Fatal(report)
+			}
+		})
 	}
 }
 

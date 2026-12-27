@@ -52,7 +52,7 @@ end`)
 
 func TestGoScopeArguments(t *testing.T) {
 	dir := t.TempDir()
-	modelFile(t, dir, "shelf.rb", `class Shelf < ApplicationRecord
+	modelFile(t, dir, "shelf.rb", `class Shelf < ActiveRecord::Base
  scope :ready, ->(bin) { where(bin: bin).where.not(blocked: bin) }
 end`)
 	report, err := Rails(dir)

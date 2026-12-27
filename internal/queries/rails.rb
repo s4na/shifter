@@ -146,32 +146,53 @@ class Reader
     @classes = {}
     @scopes = []
     @unsafe = {}
+    @abstract = {}
     @declarations = Hash.new(0)
   end
 
-  def collect(file, node, model = nil)
+  def collect(file, node, model = nil, context = :top)
     if node.is_a?(Prism::ClassNode)
       model = node
+      # Count conditional and root-qualified reopenings too. A namespaced
+      # constant with the same short name is a different class.
+      path = node.constant_path
+      if (path.is_a?(Prism::ConstantReadNode) && context != :namespace) ||
+          (path.is_a?(Prism::ConstantPathNode) && !path.parent)
+        (@classes[node.name] ||= []) << node
+        @unsafe[model] = "not a top-level class" unless context == :top
+      end
+      context = :namespace
+    elsif node.is_a?(Prism::ModuleNode)
+      context = :namespace
     elsif node.is_a?(Prism::CallNode) && %i[scope default_scope].include?(node.name) &&
         (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
       @scopes << [file, model, node]
-      @unsafe[model] = true if node.name == :default_scope
+      @unsafe[model] = "default scope" if node.name == :default_scope
       name = node.arguments&.arguments&.first
       @declarations[[model, name.unescaped]] += 1 if node.name == :scope && name.is_a?(Prism::SymbolNode)
+    elsif model && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::DefNode))
+      # Conditional assignments and methods in a singleton class can also
+      # change the relation inherited by all subclasses.
+      case node.name
+      when :default_scope
+        @unsafe[model] = "default scope"
+      when :table_name=, :table_name_prefix=, :table_name_suffix=, :primary_key=
+        @unsafe[model] = "custom table mapping"
+      when :table_name, :table_name_prefix, :table_name_suffix, :primary_key
+        @unsafe[model] = "custom table mapping" if node.is_a?(Prism::DefNode)
+      when :primary_abstract_class, :abstract_class=
+        (@abstract[model] ||= []) << node
+      end
     end
-    node.child_nodes.compact.each { |child| collect(file, child, model) }
+    context = :nested if context == :top
+    node.child_nodes.compact.each { |child| collect(file, child, model, context) }
   end
 
   def read(files)
     files.each do |file, source|
       result = Prism.parse(source)
       abort "#{file}:#{result.errors.first.location.start_line}: syntax error" unless result.success?
-      result.value.statements.body.each do |node|
-        if node.is_a?(Prism::ClassNode) && node.constant_path.is_a?(Prism::ConstantReadNode)
-          (@classes[node.name] ||= []) << node
-        end
-        collect(file, node)
-      end
+      result.value.statements.body.each { |node| collect(file, node) }
     end
     queries = []
     issues = []
@@ -186,29 +207,48 @@ class Reader
 
   private
 
+  def model_chain(model)
+    return [model] if model.superclass.slice == "ActiveRecord::Base"
+    base = @classes[:ApplicationRecord]
+    unless base&.one? && base.first.superclass&.slice == "ActiveRecord::Base"
+      raise Unsupported, "unresolved ApplicationRecord ancestry"
+    end
+    [model, base.first]
+  end
+
+  # A concrete parent can cause Active Record to use its table for the child.
+  def abstract_base?(klass)
+    declarations = @abstract[klass]
+    return false unless declarations&.one?
+    node = declarations.first
+    return false unless klass.body.body.include?(node) && node.is_a?(Prism::CallNode) && !node.block
+    return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
+    args = node.arguments&.arguments.to_a
+    node.name == :primary_abstract_class ? args.empty? : args.one? && args.first.is_a?(Prism::TrueNode)
+  end
+
   def compile(model, call)
     raise Unsupported, "default scope" if call.name == :default_scope
     unless model && @classes[model.name] == [model] && model.body.is_a?(Prism::StatementsNode) &&
         model.body.body.include?(call) && %w[ApplicationRecord ActiveRecord::Base].include?(model.superclass&.slice)
       raise Unsupported, "not a direct model scope"
     end
-    base = model.superclass.slice == "ApplicationRecord" ? @classes[:ApplicationRecord].to_a : []
-    raise Unsupported, "ambiguous base model" if base.length > 1
     fields = []
-    [model, *base].each do |klass|
-      raise Unsupported, "default scope" if @unsafe[klass] || @unsafe[nil]
-      next unless klass.body
+    model_chain(model).each do |klass|
+      reason = @unsafe[klass] || @unsafe[nil]
+      raise Unsupported, reason if reason
       raise Unsupported, "dynamic model body" unless klass.body.is_a?(Prism::StatementsNode)
+      if klass == model
+        raise Unsupported, "abstract model" if @abstract[klass]
+      elsif !abstract_base?(klass)
+        raise Unsupported, "expected abstract ApplicationRecord"
+      end
       klass.body.body.each do |decl|
-        next unless decl.is_a?(Prism::CallNode) || decl.is_a?(Prism::DefNode)
+        next unless decl.is_a?(Prism::CallNode)
         case decl.name
-        when :table_name=, :table_name, :table_name_prefix, :table_name_suffix,
-             :table_name_prefix=, :table_name_suffix=, :primary_key=, :primary_key
+        when :table_name, :table_name_prefix, :table_name_suffix, :primary_key
           raise Unsupported, "custom table mapping"
-        when :primary_abstract_class, :abstract_class=
-          raise Unsupported, "abstract model" if klass == model
         when :belongs_to, :has_many, :has_one, :enum, :attribute, :alias_attribute, :serialize, :encrypts
-          next unless decl.is_a?(Prism::CallNode)
           field = decl.arguments&.arguments&.first
           fields << field.unescaped if field.respond_to?(:unescaped)
         end

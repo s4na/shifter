@@ -5,12 +5,12 @@ package sqllinks
 import (
 	"fmt"
 	"go/ast"
-	"go/types"
 
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/pathinputs"
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/binding"
 	"github.com/s4na/shifter/internal/sqllinks/catalog"
 	"github.com/s4na/shifter/internal/sqllinks/row"
 )
@@ -80,7 +80,7 @@ func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, pa
 	if err != nil {
 		return Report{}, err
 	}
-	s := scanner{paths: paths, reported: map[Issue]bool{}, GoPackage: pkg, db: storage(input, path, c), fields: fields(pkg), parents: map[ast.Node]ast.Node{}, report: r}
+	s := scanner{paths: paths, reported: map[Issue]bool{}, Index: binding.New(pkg), db: storage(input, path, c), parents: map[ast.Node]ast.Node{}, report: r}
 	bodies := s.index()
 	for _, f := range plans {
 		body := bodies[f.Source]
@@ -96,9 +96,8 @@ func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, pa
 type scanner struct {
 	paths    []pathinputs.Input
 	reported map[Issue]bool
-	*source.GoPackage
+	*binding.Index
 	db      *database
-	fields  map[types.Object]ast.Expr
 	parents map[ast.Node]ast.Node
 	report  Report
 }
@@ -177,7 +176,7 @@ func (s *scanner) problem(hook, at, reason string) {
 
 func (s *scanner) link(p callPath, c *ast.CallExpr) bool {
 	db := s.db
-	fn, found := db.match(s.GoPackage, s.fields, c)
+	fn, found := db.match(s.Index, c)
 	if !found {
 		return false
 	}
@@ -195,7 +194,7 @@ func (s *scanner) link(p callPath, c *ast.CallExpr) bool {
 		entry := Link{Binding: p.flow.Binding, Hook: p.hook.Key, Calls: calls, Layer: op.Layer, Name: op.Name,
 			Statement: position(db.GoPackage, op.Call.Pos()), Inputs: s.inputs(p, c, fn, op)}
 		if p.helper == nil && fn.Recv != nil && op.Mode == "one" && len(db.ops[fn]) == 1 {
-			if custom, known := db.receiver(fn, op.Call); known {
+			if custom, known := db.Receiver(fn, op.Call); known {
 				layout := row.Inspect(db.GoPackage, fn, op.Call)
 				if layout != nil {
 					layout.CustomReceiver = custom

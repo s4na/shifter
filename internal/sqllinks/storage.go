@@ -1,26 +1,25 @@
 package sqllinks
 
 import (
-	"github.com/s4na/shifter/internal/source"
-	"github.com/s4na/shifter/internal/sqllinks/catalog"
 	"go/ast"
 	"go/token"
-	"go/types"
+
+	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/binding"
+	"github.com/s4na/shifter/internal/sqllinks/catalog"
 )
 
 type method struct{ owner, name string }
 
 type database struct {
-	fields   map[types.Object]ast.Expr
-	wrappers map[types.Object]bool
-	*source.GoPackage
+	*binding.Index
 	path  string
 	funcs map[method]*ast.FuncDecl
 	ops   map[*ast.FuncDecl][]catalog.Operation
 }
 
 func storage(pkg *source.GoPackage, path string, c catalog.Index) *database {
-	d := &database{fields: fields(pkg), wrappers: wrappers(pkg), GoPackage: pkg, path: path, funcs: map[method]*ast.FuncDecl{}, ops: map[*ast.FuncDecl][]catalog.Operation{}}
+	d := &database{Index: binding.New(pkg), path: path, funcs: map[method]*ast.FuncDecl{}, ops: map[*ast.FuncDecl][]catalog.Operation{}}
 	for _, file := range pkg.Files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -32,7 +31,7 @@ func storage(pkg *source.GoPackage, path string, c catalog.Index) *database {
 				if len(fn.Recv.List) != 1 {
 					continue
 				}
-				id, ok := indirect(fn.Recv.List[0].Type).(*ast.Ident)
+				id, ok := binding.Indirect(fn.Recv.List[0].Type).(*ast.Ident)
 				if !ok {
 					continue
 				}
@@ -53,13 +52,6 @@ func storage(pkg *source.GoPackage, path string, c catalog.Index) *database {
 	return d
 }
 
-func indirect(x ast.Expr) ast.Expr {
-	if ptr, ok := ast.Unparen(x).(*ast.StarExpr); ok {
-		return ast.Unparen(ptr.X)
-	}
-	return ast.Unparen(x)
-}
-
 func visitCalls(body *ast.BlockStmt, visit func(*ast.CallExpr)) {
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -72,48 +64,14 @@ func visitCalls(body *ast.BlockStmt, visit func(*ast.CallExpr)) {
 	})
 }
 
-func fields(pkg *source.GoPackage) map[types.Object]ast.Expr {
-	out := map[types.Object]ast.Expr{}
-	for _, file := range pkg.Files {
-		ast.Inspect(file, func(n ast.Node) bool {
-			if f, ok := n.(*ast.Field); ok {
-				for _, id := range f.Names {
-					if obj := pkg.Info.Defs[id]; obj != nil {
-						out[obj] = f.Type
-					}
-				}
-			}
-			return true
-		})
-	}
-	return out
-}
-
-func parameters(pkg *source.GoPackage, fn *ast.FuncType) map[types.Object]int {
-	out := map[types.Object]int{}
-	pos := 0
-	for _, field := range fn.Params.List {
-		if len(field.Names) == 0 {
-			pos++
-		}
-		for _, id := range field.Names {
-			pos++
-			if o := pkg.Info.Defs[id]; o != nil && id.Name != "_" {
-				out[o] = pos
-			}
-		}
-	}
-	return out
-}
-
-func (d *database) match(web *source.GoPackage, declared map[types.Object]ast.Expr, c *ast.CallExpr) (*ast.FuncDecl, bool) {
+func (d *database) match(web *binding.Index, c *ast.CallExpr) (*ast.FuncDecl, bool) {
 	sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return nil, false
 	}
 	k := method{name: sel.Sel.Name}
 	if !web.Symbol(sel, d.path, k.name) {
-		typ, ok := indirect(declared[web.Object(sel.X)]).(*ast.SelectorExpr)
+		typ, ok := web.BaseType(sel.X).(*ast.SelectorExpr)
 		if !ok || !web.Symbol(typ, d.path, typ.Sel.Name) {
 			return nil, false
 		}

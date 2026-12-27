@@ -42,11 +42,11 @@ func reference(x ast.Expr) (string, *ast.Ident) {
 }
 
 func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog.Operation) []Input {
-	params := parameters(s.db.GoPackage, fn.Type)
+	params := s.db.Parameters(fn.Type)
 	var local map[types.Object]int
 	args := p.top.Args
 	if p.helper != nil {
-		local = parameters(s.GoPackage, p.helper.Type)
+		local = s.Parameters(p.helper.Type)
 		// T.Method(t, arg) supplies the receiver as a positional
 		// argument. t.Method(arg) supplies it through the selector.
 		sel, ok := ast.Unparen(p.top.Fun).(*ast.SelectorExpr)

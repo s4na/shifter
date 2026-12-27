@@ -36,16 +36,16 @@ end`, r)
 		len(last.Steps) != 1 || last.Steps[0].Op != "finish" {
 		t.Fatal(f)
 	}
-	if _, err := Generate(report); err != nil {
+	if _, err := report.Generate(); err != nil {
 		t.Fatal(err)
 	}
 	f.Rescues[1].Source = first.Source
-	if _, err := Generate(report); err == nil {
+	if _, err := report.Generate(); err == nil {
 		t.Fatal("accepted duplicate rescue key")
 	}
 	f.Rescues[1] = last
 	f.Rescues[1].Steps[0].Key = "unknown"
-	if _, err := Generate(report); err == nil {
+	if _, err := report.Generate(); err == nil {
 		t.Fatal("accepted missing rescue operation")
 	}
 }

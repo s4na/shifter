@@ -1,4 +1,4 @@
-package railsflows
+package program
 
 import (
 	"bytes"
@@ -59,7 +59,7 @@ func (l *libraries) inputs(uses []Use, bindings []Binding) error {
 
 // Generate serializes the control structure as data. No source expression
 // or request value can become a Go identifier or executable code.
-func Generate(report Report) (map[string][]byte, error) {
+func (report Report) Generate() (map[string][]byte, error) {
 	if len(report.Flows) == 0 {
 		return nil, fmt.Errorf("expected at least one action plan")
 	}

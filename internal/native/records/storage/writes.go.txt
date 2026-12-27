@@ -1,0 +1,266 @@
+package main
+
+import (
+	"strconv"
+	"strings"
+)
+
+func (v *vm) ormTransaction(b block) (result any) {
+	if v.tx != nil {
+		// Nested transactions share the outer transaction by default.
+		defer func() {
+			if failure := recover(); failure != nil && !v.matches(failure, []string{"ActiveRecord::Rollback"}) {
+				panic(failure)
+			}
+		}()
+		return b()
+	}
+	ormCheck(v.db != nil)
+	tx, err := v.db.BeginTx(v.ctx, nil)
+	ormCheck(err == nil)
+	v.tx = tx
+	defer func() {
+		v.tx = nil
+		if failure := recover(); failure != nil {
+			_ = tx.Rollback()
+			v.finishRecords(false)
+			v.forgetAssociations()
+			if !v.matches(failure, []string{"ActiveRecord::Rollback"}) {
+				panic(failure)
+			}
+		}
+	}()
+	result = b()
+	ormCheck(tx.Commit() == nil)
+	v.finishRecords(true)
+	return result
+}
+
+func (v *vm) ormWrite(query string, args []any) int64 {
+	res, err := v.ormDB().ExecContext(v.ctx, query, args...)
+	ormCheck(err == nil)
+	changed, err := res.RowsAffected()
+	ormCheck(err == nil)
+	v.forgetAssociations()
+	return changed
+}
+
+func ormAttributes(data *dict) ([]string, map[string]any) {
+	ormCheck(len(data.Keys) > 0)
+	values := map[string]any{}
+	seen := map[string]bool{}
+	var keys []string
+	for _, key := range data.Keys {
+		name := ormName(key)
+		// SQLite and MySQL compare column names case-insensitively.
+		fold := strings.ToLower(name)
+		ormCheck(!seen[fold])
+		seen[fold] = true
+		keys = append(keys, name)
+		values[name] = ormScalar(data.Data[key])
+	}
+	return keys, values
+}
+
+// Type cast before comparing dirty attributes and binding a write. A later
+// read must see the same text as the object returned to the controller.
+func ormCastText(value any, sqlType string) any {
+	kind, _, _ := strings.Cut(sqlType, "(")
+	switch kind {
+	case "CHAR", "VARCHAR", "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT":
+		switch x := value.(type) {
+		case int64:
+			return strconv.FormatInt(x, 10)
+		case bool:
+			if x {
+				return "t"
+			}
+			return "f"
+		}
+	}
+	return value
+}
+
+func (r *relation) updateRecord(x *object, data *dict) {
+	if len(data.Keys) == 0 && len(r.model.dirty[x]) == 0 {
+		return
+	}
+	// An application-declared key alone cannot prove that only one row
+	// will be touched, especially on a keyless or composite join table.
+	primary := r.primaryColumns()
+	ormCheck(len(primary) == 1 && primary[0] == r.model.pk)
+	id := ormScalar(ormAttr(x, r.model.pk))
+	ormCheck(id != nil && id == x.originalID)
+	keys, values := r.changedAttributes(x, data)
+	if len(keys) == 0 {
+		return
+	}
+	var sets []string
+	var args []any
+	for _, key := range keys {
+		sets = append(sets, ormQuote(key)+" = ?")
+		args = append(args, values[key])
+	}
+	query := "UPDATE " + ormQuote(r.model.table) + " SET " + strings.Join(sets, ", ") + " WHERE " + ormQuote(r.model.pk) + " = ?"
+	r.v.ormWrite(query, append(args, id))
+	delete(r.model.dirty, x)
+}
+
+func (r *relation) writable() {
+	ormCheck(r.join == "" && r.order == "" && r.group == "" && r.limit == nil && !r.lock && len(r.includes) == 0)
+}
+
+func (r *relation) deleteAll() int64 {
+	r.writable()
+	filter, args := r.filter()
+	ormCheck(filter != "")
+	n := r.v.ormWrite("DELETE FROM "+ormQuote(r.model.table)+filter, args)
+	r.loaded = nil
+	return n
+}
+
+func (r *relation) insert(method string, args []any) any {
+	r.writable()
+	ormCheck(r.conditions == "" && (method == "insert" && len(args) == 1 || method == "upsert" && len(args) == 2))
+	var changes *list
+	if method == "upsert" {
+		options := ormHash(args[1])
+		var ok bool
+		changes, ok = options.Data[sym("update_only")].(*list)
+		ormCheck(ok && len(*changes) > 0 && len(options.Keys) == 1)
+	}
+	data := ormHash(args[0])
+	query, params := r.insertSQL(data, changes)
+	n := r.v.ormWrite(query, params)
+	r.loaded = nil
+	if changes != nil && n == 0 {
+		r.confirmUnchanged(data, changes)
+	}
+	return array()
+}
+
+// The model's conventional key can differ from the database declaration,
+// especially on join tables. Preserve the declared composite key order.
+func (r *relation) primaryColumns() []string {
+	r.v.ormColumns(r.model)
+	ormCheck(len(r.model.primary) > 0)
+	return r.model.primary
+}
+
+// MySQL may report zero for an unchanged row. Require that exact primary
+// key, the relation's scope and the requested updates. Other input columns
+// need not match because update_only deliberately leaves them untouched.
+func (r *relation) confirmUnchanged(data *dict, changes *list) {
+	values := map[string]any{}
+	for _, k := range data.Keys {
+		values[strings.ToLower(ormName(k))] = data.Data[k]
+	}
+	expected := hash()
+	for _, column := range r.primaryColumns() {
+		if strings.EqualFold(r.scope, column) {
+			continue
+		}
+		value := values[strings.ToLower(column)]
+		ormCheck(value != nil)
+		expected.Put(column, value)
+	}
+	for _, key := range *changes {
+		column := ormName(key)
+		value, explicit := values[strings.ToLower(column)]
+		if !explicit {
+			// A database-generated timestamp is not a bound NULL.
+			ormCheck(ormTimestamp(column))
+			continue
+		}
+		expected.Put(column, value)
+	}
+	check := r.copy()
+	if len(expected.Keys) > 0 {
+		check.where(expected, false)
+	}
+	ormCheck(check.first() != nil)
+}
+
+// Keep the association key out of the conflict update. Duplicate inserts
+// use a no-op on MySQL instead of suppressing unrelated constraint errors.
+func (r *relation) insertSQL(data *dict, updates *list) (string, []any) {
+	keys, values := ormAttributes(data)
+	if r.scope != "" {
+		ormCheck(r.scopeValue != nil)
+		for _, key := range keys {
+			ormCheck(!strings.EqualFold(key, r.scope))
+		}
+		keys = append(keys, r.scope)
+		values[r.scope] = ormScalar(r.scopeValue)
+	}
+	r.v.ormColumns(r.model)
+	var fields, placeholders []string
+	var params []any
+	for _, key := range keys {
+		_, known := r.model.columns[key]
+		ormCheck(known)
+		fields = append(fields, ormQuote(key))
+		placeholders = append(placeholders, "?")
+		values[key] = ormCastText(values[key], r.model.columns[key])
+		params = append(params, values[key])
+	}
+	for _, key := range ormTimestamps {
+		_, column := r.model.columns[key]
+		if _, provided := values[key]; column && !provided {
+			fields = append(fields, ormQuote(key))
+			placeholders = append(placeholders, r.dbTime())
+		}
+	}
+	query := "INSERT INTO " + ormQuote(r.model.table) + " (" + strings.Join(fields, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
+	mysql := r.v.dialect == "mysql"
+	if updates == nil {
+		if mysql {
+			return query + " ON DUPLICATE KEY UPDATE " + fields[0] + " = " + fields[0], params
+		}
+		return query + " ON CONFLICT DO NOTHING", params
+	}
+	var target []string
+	seen := map[string]bool{}
+	if !mysql {
+		for _, column := range r.primaryColumns() {
+			target = append(target, ormQuote(column))
+			seen[strings.ToLower(column)] = true
+		}
+	}
+	var sets, compared []string
+	var bound []any
+	for _, field := range *updates {
+		key := ormName(field)
+		value, explicit := values[key]
+		fold := strings.ToLower(key)
+		_, columnExists := r.model.columns[key]
+		ormCheck(columnExists && (explicit || ormTimestamp(key)) && !seen[fold] && !strings.EqualFold(key, r.scope) && !strings.EqualFold(key, r.model.pk))
+		seen[fold] = true
+		column := ormQuote(key)
+		rhs := "?"
+		if !explicit {
+			rhs = r.dbTime()
+		}
+		if mysql && r.scope != "" {
+			rhs = "IF(" + ormQuote(r.scope) + " = ?, " + rhs + ", " + column + ")"
+			bound = append(bound, r.scopeValue)
+		}
+		sets = append(sets, column+" = "+rhs)
+		if explicit {
+			bound = append(bound, value)
+		}
+		compared = append(compared, column)
+	}
+	times, args := r.conflictTimes(compared, seen)
+	sets = append(times, sets...)
+	params = append(append(params, args...), bound...)
+	if mysql {
+		return query + " ON DUPLICATE KEY UPDATE " + strings.Join(sets, ", "), params
+	}
+	query += " ON CONFLICT (" + strings.Join(target, ", ") + ") DO UPDATE SET " + strings.Join(sets, ", ")
+	if r.scope != "" {
+		query += " WHERE " + ormQuote(r.scope) + " = ?"
+		params = append(params, r.scopeValue)
+	}
+	return query, params
+}

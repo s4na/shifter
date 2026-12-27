@@ -1,0 +1,231 @@
+package main
+
+type modelSpec struct {
+	owner, table, pk string
+	links            map[string]modelLink
+	loaded           map[*object]map[string]any
+	columns          map[string]string
+	primary          []string
+	pending          map[*object]bool
+	dirty, beforeTx  originalValues
+}
+
+type modelLink struct {
+	kind, target, foreign, order string
+}
+
+func ormCheck(ok bool) {
+	if !ok {
+		raise("ActiveRecord::ActiveRecordError")
+	}
+}
+
+func (v *vm) modelEntry(owner string) *modelSpec {
+	if v.models == nil {
+		v.models = make(map[string]*modelSpec)
+	}
+	if v.models[owner] == nil {
+		v.models[owner] = &modelSpec{owner: owner, links: make(map[string]modelLink)}
+	}
+	return v.models[owner]
+}
+
+func (v *vm) model(owner, table, primary string) {
+	m := v.modelEntry(owner)
+	m.table, m.pk = table, primary
+}
+
+func (v *vm) association(owner, name, kind, target, foreign, order string) {
+	v.modelEntry(owner).links[name] = modelLink{kind, target, foreign, order}
+}
+
+func (v *vm) forgetAssociations() {
+	for _, model := range v.models {
+		model.loaded = nil
+	}
+}
+
+func (c *frame) record(recv any, name string, args []any, b block) (any, bool) {
+	switch x := recv.(type) {
+	case klass:
+		m := c.v.models[string(x)]
+		if name == "transaction" && (m != nil || x == "ActiveRecord::Base") {
+			ormCheck(len(args) == 0 && b != nil)
+			return c.v.ormTransaction(b), true
+		}
+		if name == "create!" && m != nil {
+			ormCheck(len(args) == 1 && b == nil)
+			r := &relation{v: c.v, model: m}
+			return r.createRecord(ormHash(args[0])), true
+		}
+		if m != nil {
+			return c.relate(&relation{v: c.v, model: m}, name, args, b)
+		}
+	case *list:
+		if name == "as_json" && b == nil {
+			return c.listJSON(x, args)
+		}
+	case *relation:
+		// A model class is present regardless of its row count. Only
+		// a relation tests its contents, preserving the receiver for chains.
+		switch name {
+		case "present?", "blank?", "presence":
+			ormCheck(!x.negate && len(args) == 0)
+			empty := len(*x.records()) == 0
+			if name == "blank?" {
+				return empty, true
+			}
+			if name == "present?" {
+				return !empty, true
+			}
+			if empty {
+				return nil, true
+			}
+			return x, true
+		}
+		return c.relate(x, name, args, b)
+	case *object:
+		// A destroyed instance still exposes its frozen attributes.
+		if m := c.v.models[x.name]; m != nil && (x.persisted || x.primary != "") {
+			return c.modelMethod(m, x, name, args, b)
+		}
+	}
+	return nil, false
+}
+
+func ormAttr(x *object, column string) any {
+	value, ok := x.attrs.Data[column]
+	ormCheck(ok)
+	return value
+}
+
+func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b block) (any, bool) {
+	switch name {
+	case "slice":
+		ormCheck(b == nil)
+		return c.projectRecord(x, args, false), true
+	case "[]":
+		ormCheck(len(args) == 1)
+		return ormAttr(x, ormName(args[0])), true
+	case "destroy!":
+		ormCheck(x.persisted && len(args) == 0 && b == nil)
+		r := &relation{v: c.v, model: m}
+		r.destroyRecord(x)
+		return x, true
+	case "update!":
+		ormCheck(x.persisted && len(args) == 1 && b == nil)
+		r := &relation{v: c.v, model: m}
+		r.updateRecord(x, ormHash(args[0]))
+		return true, true
+	case "reload":
+		ormCheck(x.persisted && len(args) == 0 && b == nil && x.originalID == ormAttr(x, m.pk))
+		r := &relation{v: c.v, model: m}
+		x.attrs = r.find(x.originalID).attrs
+		delete(m.dirty, x)
+		delete(m.loaded, x)
+		return x, true
+	}
+	if len(args) == 0 && b == nil {
+		if name == "id" {
+			id, found := x.attrs.Data[m.pk]
+			return id, found
+		}
+		if val, ok := x.attrs.Data[name]; ok {
+			return val, true
+		}
+		if _, ok := m.links[name]; ok {
+			ormCheck(x.persisted)
+			if val, found := m.loaded[x][name]; found {
+				return val, true
+			}
+			r := &relation{v: c.v, model: m}
+			rel, many := r.related(x, name)
+			if many {
+				return rel, true
+			}
+			if rel.scopeValue == nil {
+				return nil, true
+			}
+			return rel.first(), true
+		}
+	}
+	return nil, false
+}
+
+// A join and a preload use the same pair of columns, in opposite
+// directions for a collection and a reference.
+func (r *relation) link(name string) (*modelSpec, string, string, bool) {
+	l, ok := r.model.links[name]
+	target := r.v.models[l.target]
+	ormCheck(ok && target != nil)
+	if l.kind == "has_many" {
+		return target, r.model.pk, l.foreign, true
+	}
+	ormCheck(l.kind == "belongs_to")
+	return target, l.foreign, target.pk, false
+}
+
+func (r *relation) related(x *object, name string) (*relation, bool) {
+	m, local, remote, many := r.link(name)
+	value := ormAttr(x, local)
+	ormCheck(!many || value != nil)
+	q := &relation{v: r.v, model: m, scope: remote, scopeValue: value, order: r.model.links[name].order}
+	return q, many
+}
+
+// Read the associated records once per link, preserving their declared
+// order. Even an empty collection gets its own scoped relation for writes.
+func (r *relation) preload(records *list, name string) {
+	target, local, remote, many := r.link(name)
+	ids := array()
+	for _, row := range *records {
+		if id := ormAttr(row.(*object), local); id != nil {
+			*ids = append(*ids, id)
+		}
+	}
+	groups := map[any]*list{}
+	if len(*ids) > 0 {
+		q := &relation{v: r.v, model: target, order: r.model.links[name].order}
+		q.where(hash(remote, ids), false)
+		for _, row := range *q.records() {
+			id := ormAttr(row.(*object), remote)
+			if groups[id] == nil {
+				groups[id] = array()
+			}
+			*groups[id] = append(*groups[id], row)
+		}
+	}
+	if r.model.loaded == nil {
+		r.model.loaded = make(map[*object]map[string]any)
+	}
+	for _, row := range *records {
+		x := row.(*object)
+		if r.model.loaded[x] == nil {
+			r.model.loaded[x] = map[string]any{}
+		}
+		items := groups[ormAttr(x, local)]
+		var value any
+		if many {
+			q, _ := r.related(x, name)
+			if items == nil {
+				items = array()
+			}
+			q.loaded = items
+			value = q
+		} else if items != nil {
+			value = (*items)[0]
+		}
+		r.model.loaded[x][name] = value
+	}
+}
+
+// Active Record identifies persisted instances by model and primary key.
+// Rows from projections without a key keep pointer identity only.
+func (o *object) sameRecord(other any) bool {
+	y, ok := other.(*object)
+	if !ok || !o.persisted || !y.persisted || o.name != y.name || o.primary == "" || o.primary != y.primary {
+		return false
+	}
+	id := o.attrs.Data[o.primary]
+	return id != nil && id == y.attrs.Data[y.primary]
+}

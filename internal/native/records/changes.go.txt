@@ -1,0 +1,81 @@
+package main
+
+import "strings"
+
+// An instance keeps the values assigned in Ruby even if SQL fails.
+// Remember only the original values of touched columns. A nil original
+// is different from an attribute we have never changed.
+type originalValues map[*object]map[string]any
+
+func (values *originalValues) remember(x *object, column string, original any) {
+	if *values == nil {
+		*values = originalValues{}
+	}
+	row := (*values)[x]
+	if row == nil {
+		row = map[string]any{}
+		(*values)[x] = row
+	}
+	if _, seen := row[column]; !seen {
+		row[column] = original
+	}
+}
+
+func (r *relation) changedAttributes(x *object, data *dict) ([]string, map[string]any) {
+	m := r.model
+	if len(data.Keys) > 0 {
+		keys, input := ormAttributes(data)
+		for _, key := range keys {
+			_, loaded := x.attrs.Data[key]
+			_, column := m.columns[key]
+			ormCheck(loaded && column && !strings.EqualFold(key, m.pk))
+		}
+		for _, key := range keys {
+			m.dirty.remember(x, key, x.attrs.Data[key])
+			x.attrs.Put(key, ormCastText(input[key], m.columns[key]))
+		}
+	}
+
+	// A retry may supply only a subset or even an empty hash. Include any
+	// unsaved changes in column order, excluding assignments reverted by
+	// the caller. Do not overwrite unrelated columns on a stale instance.
+	var keys []string
+	values := map[string]any{}
+	for _, field := range x.attrs.Keys {
+		key, ok := field.(string)
+		before, tracked := m.dirty[x][key]
+		if ok && tracked && before != x.attrs.Data[key] {
+			keys = append(keys, key)
+			values[key] = x.attrs.Data[key]
+		}
+	}
+	if len(keys) == 0 {
+		delete(m.dirty, x)
+		return nil, nil
+	}
+	keys = r.updateTimes(x, keys, values)
+	for _, key := range keys {
+		m.dirty.remember(x, key, x.attrs.Data[key])
+		x.attrs.Put(key, values[key])
+		if r.v.tx != nil {
+			m.beforeTx.remember(x, key, m.dirty[x][key])
+		}
+	}
+	return keys, values
+}
+
+// Within a transaction each successful update resets its own dirty
+// state. Keep the first baseline separately until the transaction ends.
+func (m *modelSpec) finishUpdates(committed bool) {
+	if !committed {
+		for x, original := range m.beforeTx {
+			m.dirty[x] = original
+		}
+	}
+	m.beforeTx = nil
+	for x := range m.pending {
+		if !x.persisted {
+			delete(m.dirty, x)
+		}
+	}
+}

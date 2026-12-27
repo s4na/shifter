@@ -1,0 +1,359 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+type klass string
+type object struct {
+	name       string
+	attrs      *dict
+	persisted  bool
+	primary    string
+	originalID any
+}
+type block func(...any) any
+type method func(*frame, []any) any
+type frame struct {
+	v     *vm
+	self  any
+	owner string
+}
+type key struct {
+	owner, name string
+	static      bool
+}
+type definition struct {
+	public bool
+	body   method
+}
+
+// Unsupported translations must escape Ruby rescue handlers.
+func supported(ok bool) {
+	if !ok {
+		panic("unsupported operation")
+	}
+}
+
+type failure string
+type rescueHandler struct {
+	owner   string
+	classes []string
+	body    func(*frame) any
+}
+
+// Each request has its own controller, transaction, class variables and
+// lazily initialized constants. Only the connection pool crosses requests.
+type vm struct {
+	active             failure
+	db                 *sql.DB
+	ctx                context.Context
+	tx                 *sql.Tx
+	dialect            string
+	models             map[string]*modelSpec
+	parents            map[string]string
+	methods            map[key]definition
+	constants          map[string]func(*frame) any
+	values             map[string]any
+	loading            map[string]bool
+	attributes         map[key]any
+	callbacks          map[string][]callback
+	handlers           map[string][]rescueHandler
+	req                *http.Request
+	paths              []string
+	parameters         *dict
+	rawRead            bool
+	controller, action string
+	headers            http.Header
+	status             int
+	body               string
+	depth              int
+}
+
+func runtimeFor(db *sql.DB, dialect string, r *http.Request) *vm {
+	v := &vm{
+		db: db, dialect: dialect, ctx: r.Context(), req: r, headers: make(http.Header),
+		models: map[string]*modelSpec{}, parents: exceptionParents(), methods: map[key]definition{},
+		constants: map[string]func(*frame) any{}, values: map[string]any{}, loading: map[string]bool{},
+		attributes: map[key]any{}, callbacks: map[string][]callback{}, handlers: map[string][]rescueHandler{},
+	}
+	install(v)
+	return v
+}
+
+// Application exceptions extend this request-local hierarchy. Rescue follows
+// actual parents, including exceptions outside StandardError, never a prefix.
+func exceptionParents() map[string]string {
+	return map[string]string{
+		"StandardError":                      "Exception",
+		"SystemStackError":                   "Exception",
+		"RuntimeError":                       "StandardError",
+		"FrozenError":                        "RuntimeError",
+		"Timeout::Error":                     "RuntimeError",
+		"ArgumentError":                      "StandardError",
+		"IOError":                            "StandardError",
+		"NameError":                          "StandardError",
+		"RangeError":                         "StandardError",
+		"RegexpError":                        "StandardError",
+		"SocketError":                        "StandardError",
+		"SystemCallError":                    "StandardError",
+		"TypeError":                          "StandardError",
+		"ZeroDivisionError":                  "StandardError",
+		"IndexError":                         "StandardError",
+		"KeyError":                           "IndexError",
+		"ActionController::ParameterMissing": "KeyError",
+		"ActionDispatch::Http::Parameters::ParseError": "StandardError",
+		"ActiveModel::ForbiddenAttributesError":        "StandardError",
+		"ActiveRecord::ActiveRecordError":              "StandardError",
+		"ActiveRecord::Rollback":                       "ActiveRecord::ActiveRecordError",
+		"ActiveRecord::RecordNotFound":                 "ActiveRecord::ActiveRecordError",
+		"JSON::JSONError":                              "StandardError",
+		"JSON::NestingError":                           "JSON::ParserError",
+		"JSON::ParserError":                            "JSON::JSONError",
+		"JSON::GeneratorError":                         "JSON::JSONError",
+		"Net::HTTPBadResponse":                         "StandardError",
+		"Mysql2::Error":                                "StandardError",
+		"Redis::BaseError":                             "StandardError",
+	}
+}
+
+func (v *vm) define(name, parent string) { v.parents[name] = parent }
+func (v *vm) method(owner, name string, static, public bool, body method) {
+	v.methods[key{owner, name, static}] = definition{public, body}
+}
+func qualify(owner, name string) string {
+	if owner == "" {
+		return name
+	}
+	return owner + "::" + name
+}
+func (v *vm) constant(owner, name string, body func(*frame) any) {
+	v.constants[qualify(owner, name)] = body
+}
+func (v *vm) accessor(owner, name string) { v.attributes[key{owner, name, true}] = nil }
+func (v *vm) rescue(owner string, classes []string, body func(*frame) any) {
+	v.handlers[owner] = append(v.handlers[owner], rescueHandler{owner, classes, body})
+}
+func (v *vm) lineage(owner string) []string {
+	var chain []string
+	for owner != "" {
+		if len(chain) > len(v.parents) {
+			raise("NameError")
+		}
+		chain = append(chain, owner)
+		owner = v.parents[owner]
+	}
+	return chain
+}
+
+func (c *frame) constant(name string) any {
+	v := c.v
+	owner := c.owner
+	if strings.HasPrefix(name, "::") {
+		owner = ""
+		name = name[2:]
+	}
+	for {
+		full := qualify(owner, name)
+		if init, ok := v.constants[full]; ok {
+			if val, ok := v.values[full]; ok {
+				return val
+			}
+			if v.loading[full] {
+				raise("NameError")
+			}
+			v.loading[full] = true
+			defer delete(v.loading, full)
+			declaredBy := full[:strings.LastIndex(full, "::")]
+			val := init(&frame{v, klass(declaredBy), declaredBy})
+			v.values[full] = val
+			return val
+		}
+		if _, ok := v.parents[full]; ok {
+			return klass(full)
+		}
+		if owner == "" {
+			break
+		}
+		if i := strings.LastIndex(owner, "::"); i >= 0 {
+			owner = owner[:i]
+		} else {
+			owner = ""
+		}
+	}
+	switch name {
+	case "Symbol", "Float", "ENV", "JSON", "Redis", "Net::HTTP", "Net::HTTPSuccess", "Digest::SHA256", "String", "Hash", "Integer", "Array", "TrueClass", "FalseClass", "NilClass", "ActiveRecord::Base", "StandardError", "RuntimeError", "ArgumentError", "KeyError":
+		return klass(name)
+	}
+	raise("NameError")
+	return nil
+}
+
+func (c *frame) get(name string) any {
+	o, ok := c.self.(*object)
+	if !ok {
+		raise("TypeError")
+	}
+	return o.attrs.Data[name]
+}
+func (c *frame) set(name string, x any) any {
+	o, ok := c.self.(*object)
+	if !ok {
+		raise("TypeError")
+	}
+	o.attrs.Put(name, x)
+	return x
+}
+
+func raise(name string) { panic(failure(name)) }
+func (v *vm) matches(err any, names []string) bool {
+	e, ok := err.(failure)
+	if !ok {
+		return false
+	}
+	for _, owner := range v.lineage(string(e)) {
+		if slices.Contains(names, owner) {
+			return true
+		}
+	}
+	return false
+}
+func (v *vm) rescuing(err any, handler func() any) any {
+	previous := v.active
+	v.active = err.(failure)
+	defer func() { v.active = previous }()
+	return handler()
+}
+func (c *frame) protect(body func() any, names []string, handler func() any) (out any) {
+	defer func() {
+		if err := recover(); err != nil {
+			if !c.v.matches(err, names) {
+				panic(err)
+			}
+			out = c.v.rescuing(err, handler)
+		}
+	}()
+	return body()
+}
+func arg(args []any, i int) any {
+	if i >= len(args) {
+		return nil
+	}
+	return args[i]
+}
+func unpack(args []any) []any {
+	if xs, ok := arg(args, 0).(*list); len(args) == 1 && ok {
+		return *xs
+	}
+	return args
+}
+
+func (c *frame) invoke(name string, args []any, b block) any {
+	return c.dispatch(c.self, name, args, b, true)
+}
+func (c *frame) send(receiver any, name string, args []any, b block) any {
+	return c.dispatch(receiver, name, args, b, false)
+}
+func (c *frame) lookup(receiver any, name string) (*frame, definition) {
+	owner, static := "", false
+	switch recv := receiver.(type) {
+	case klass:
+		owner, static = string(recv), true
+	case *object:
+		owner = recv.name
+	}
+	for _, base := range c.v.lineage(owner) {
+		if def, ok := c.v.methods[key{base, name, static}]; ok {
+			return &frame{c.v, receiver, base}, def
+		}
+	}
+	return nil, definition{}
+}
+func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bool) any {
+	v := c.v
+	if v.depth >= 512 {
+		raise("SystemStackError")
+	}
+	v.depth++
+	defer func() { v.depth-- }()
+	if f, def := c.lookup(recv, name); f != nil {
+		if !implicit && !def.public && recv != c.self {
+			supported(false)
+		}
+		return def.body(f, args)
+	}
+	if implicit {
+		switch name {
+		case "raise":
+			if len(args) == 0 && v.active != "" {
+				panic(v.active)
+			}
+			if class, ok := arg(args, 0).(klass); ok {
+				if !slices.Contains(v.lineage(string(class)), "Exception") {
+					raise("TypeError")
+				}
+				raise(string(class))
+			}
+			if instance, ok := arg(args, 0).(*object); ok {
+				if !slices.Contains(v.lineage(instance.name), "Exception") {
+					raise("TypeError")
+				}
+				raise(instance.name)
+			}
+			raise("RuntimeError")
+		case "request":
+			return requestView{}
+		case "response":
+			return responseView{}
+		case "render":
+			return v.render(args)
+		case "head":
+			return v.head(args)
+		case "params":
+			return v.params()
+		case "URI":
+			return endpointURI(str(arg(args, 0)))
+		}
+	}
+	if class, ok := recv.(klass); ok {
+		k := key{string(class), strings.TrimSuffix(name, "="), true}
+		if val, ok := v.attributes[k]; ok {
+			if strings.HasSuffix(name, "=") {
+				v.attributes[k] = arg(args, 0)
+				return arg(args, 0)
+			}
+			return val
+		}
+		if _, ok := v.parents[string(class)]; ok && name == "new" && v.models[string(class)] == nil {
+			obj := &object{name: string(class), attrs: hash()}
+			if f, init := c.lookup(obj, "initialize"); f != nil {
+				init.body(f, args)
+			} else if len(args) != 0 {
+				raise("ArgumentError")
+			}
+			return obj
+		}
+	}
+	switch recv.(type) {
+	case klass, *object, *relation, *list:
+		if x, ok := c.record(recv, name, args, b); ok {
+			return x
+		}
+	case parameters:
+		return recv.(parameters).read(name, args, b)
+	case requestView, responseView, bodyView:
+		return v.web(recv, name, args)
+	}
+	if x, ok := c.service(recv, name, args, b); ok {
+		return x
+	}
+	if x, ok := c.primitive(recv, name, args, b); ok {
+		return x
+	}
+	supported(false)
+	return nil
+}

@@ -1,0 +1,154 @@
+package main
+
+import (
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestStrongParameters(t *testing.T) {
+	req := httptest.NewRequest("PATCH", "/?shade=blue", strings.NewReader(
+		`{"stamp":{"shade":"gold","title":null,"active":false,"extra":{},"label":"private"},"shade":"red","id":99}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.SetPathValue("id", "7")
+	v := runtimeFor(nil, "sqlite3", req)
+	v.paths = []string{"id"}
+	p := v.params()
+	if p.read("[]", []any{"shade"}, nil) != "blue" || p.read("[]", []any{sym("id")}, nil) != "7" {
+		t.Fatal("expected path over query over body")
+	}
+	stamp := v.params().read("require", []any{sym("stamp")}, nil).(parameters)
+	if v.params().read("dig", []any{"stamp", sym("shade")}, nil) != "gold" {
+		t.Fatal("nested field did not survive a second lookup")
+	}
+	if stamp.read("require", []any{"active"}, nil) != false {
+		t.Fatal("false is a permitted required value")
+	}
+	for _, access := range []string{"[]", "dig", "fetch"} {
+		if _, ok := p.read(access, []any{"stamp"}, nil).(parameters); !ok {
+			t.Fatal("unfiltered object was exposed as a hash")
+		}
+	}
+	allowed := stamp.read("permit", []any{sym("extra"), "title", sym("active"), sym("shade")}, nil).(parameters)
+	c := &frame{v: v}
+	missing := c.protect(func() any {
+		return allowed.read("fetch", []any{sym("label")}, nil)
+	}, []string{"ActionController::ParameterMissing"}, func() any { return true })
+	if allowed.read("fetch", []any{sym("label")}, func(args ...any) any { return len(args) }) != 0 {
+		t.Fatal("fetch fallback received the missing key")
+	}
+	if missing != true {
+		t.Fatal("missing key did not raise ParameterMissing")
+	}
+	if !reflect.DeepEqual(ormHash(allowed).Data, map[any]any{"shade": "gold", "title": nil, "active": false}) {
+		t.Fatal("unexpected permitted keys")
+	}
+}
+
+func TestRubyRescueHierarchy(t *testing.T) {
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	v.define("Unready", "StandardError")
+	v.define("StillLoading", "Unready")
+	for _, tc := range []struct {
+		err     failure
+		handler string
+		want    bool
+	}{
+		{"Timeout::Error", "RuntimeError", true},
+		{"SystemStackError", "Exception", true},
+		{"SystemStackError", "StandardError", false},
+		{"ActionController::ParameterMissing", "IndexError", true},
+		{"ActionController::ParameterMissing", "RuntimeError", false},
+		{"JSON::NestingError", "JSON::ParserError", true},
+		{"JSON::GeneratorError", "JSON::ParserError", false},
+		{"JSON::NestingError", "StandardError", true},
+		{"ActiveRecord::RecordNotFound", "ActiveRecord::ActiveRecordError", true},
+		{"ActiveRecord::Rollback", "StandardError", true},
+		{"ActiveRecord::Unrelated", "ActiveRecord::ActiveRecordError", false},
+		{"Redis::Unrelated", "Redis::BaseError", false},
+		{"StillLoading", "Unready", true},
+		{"StillLoading", "StandardError", true},
+		{"StillLoading", "RuntimeError", false},
+	} {
+		if got := v.matches(tc.err, []string{tc.handler}); got != tc.want {
+			t.Errorf("rescue %s for %s = %t, want %t", tc.handler, tc.err, got, tc.want)
+		}
+	}
+	if v.matches("unsupported operation", []string{"Exception"}) {
+		t.Fatal("an internal panic reached a Ruby handler")
+	}
+}
+
+func TestRubyRescueDispatch(t *testing.T) {
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	c := &frame{v: v}
+	got := c.protect(func() any {
+		d := hash()
+		c.send(d, "freeze", nil, nil)
+		return c.send(d, "[]=", []any{"size", int64(2)}, nil)
+	}, []string{"RuntimeError"}, func() any { return v.active })
+	if got != failure("FrozenError") || v.active != "" {
+		t.Fatalf("wrong frozen write handler: %v, active %s", got, v.active)
+	}
+	got = c.protect(func() any {
+		return c.invoke("raise", []any{klass("String")}, nil)
+	}, []string{"TypeError"}, func() any { return v.active })
+	if got != failure("TypeError") {
+		t.Fatalf("raising a non-exception class gave %v", got)
+	}
+
+	v.define("ProbeController", "ActionController::API")
+	v.method("ProbeController", "probe", false, true, func(f *frame, _ []any) any {
+		f.v.depth = 512
+		return f.invoke("overflow", nil, nil)
+	})
+	v.rescue("ProbeController", []string{"Exception"}, func(f *frame) any {
+		return f.v.head([]any{sym("bad_request")})
+	})
+	v.rescue("ProbeController", []string{"StandardError"}, func(f *frame) any {
+		return f.v.head([]any{sym("ok")})
+	})
+	v.execute(binding{owner: "ProbeController", action: "probe"})
+	if v.status != 400 {
+		t.Fatalf("stack error should pass StandardError and reach Exception: %d", v.status)
+	}
+}
+
+func TestSkipBeforeAction(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{"removed", "action"},
+		{"only", "test action"},
+		{"except", "test filter action"},
+		{"unless", "skip action"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+			v.define("Parent", "ActionController::API")
+			v.define("Child", "Parent")
+			var events string
+			v.method("Child", "show", false, true, func(*frame, []any) any { events += "action"; return v.head([]any{sym("ok")}) })
+			v.method("Parent", "guard", false, false, func(*frame, []any) any { events += "filter "; return nil })
+			v.before("Parent", "guard", nil, nil, false, func(*frame) any { events += "test "; return true }, tc.mode == "unless")
+			skip := func(*frame) any { events += "skip "; return true }
+			switch tc.mode {
+			case "removed":
+				v.before("Parent", "guard", nil, nil, true, skip, false)
+				v.before("Child", "guard", nil, nil, true, nil, false)
+			case "only":
+				v.before("Child", "guard", []string{"show"}, nil, true, nil, false)
+			case "except":
+				v.before("Child", "guard", nil, []string{"show"}, true, nil, false)
+			case "unless":
+				v.before("Child", "guard", nil, nil, true, skip, true)
+			}
+			v.execute(binding{owner: "Child", action: "show"})
+			if v.status != 200 || events != tc.want {
+				t.Fatalf("status %d, callbacks %q", v.status, events)
+			}
+		})
+	}
+}

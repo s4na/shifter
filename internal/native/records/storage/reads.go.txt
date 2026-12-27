@@ -1,0 +1,275 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type ormDatabase interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (v *vm) ormDB() ormDatabase {
+	ormCheck(v.db != nil && (v.dialect == "sqlite3" || v.dialect == "mysql"))
+	if v.tx != nil {
+		return v.tx
+	}
+	return v.db
+}
+
+var ormIdentifier = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
+
+func ormName(x any) string {
+	if symbol, ok := x.(sym); ok {
+		x = string(symbol)
+	}
+	name, ok := x.(string)
+	ormCheck(ok && ormIdentifier.MatchString(name))
+	return name
+}
+
+func ormQuote(s string) string                  { return "`" + ormName(s) + "`" }
+func (m *modelSpec) field(column string) string { return ormQuote(m.table) + "." + ormQuote(column) }
+
+func ormScalar(value any) any {
+	switch value.(type) {
+	case int64, string, bool, nil:
+		return value
+	}
+	raise("ActiveRecord::ActiveRecordError")
+	return nil
+}
+
+// Values, including every member of IN, are sent separately. Rails
+// treats nil in a list as a separate IS NULL alternative.
+func (r *relation) compare(column string, value any) string {
+	if value == nil {
+		return column + " IS NULL"
+	}
+	items, multi := value.(*list)
+	if !multi {
+		r.params = append(r.params, ormScalar(value))
+		return column + " = ?"
+	}
+	parts := []string{}
+	null := false
+	for _, item := range *items {
+		if item == nil {
+			null = true
+			continue
+		}
+		parts = append(parts, "?")
+		r.params = append(r.params, ormScalar(item))
+	}
+	if len(parts) == 0 {
+		if null {
+			return column + " IS NULL"
+		}
+		return "1 = 0"
+	}
+	test := column + " IN (" + strings.Join(parts, ", ") + ")"
+	if null {
+		return "(" + test + " OR " + column + " IS NULL)"
+	}
+	return test
+}
+
+func (r *relation) where(fields *dict, negative bool) {
+	ormCheck(len(fields.Keys) > 0)
+	var parts []string
+	for _, key := range fields.Keys {
+		parts = append(parts, r.compare(r.model.field(ormName(key)), fields.Data[key]))
+	}
+	expr := strings.Join(parts, " AND ")
+	if negative {
+		expr = "NOT (" + expr + ")"
+	}
+	if r.conditions != "" {
+		r.conditions += " AND "
+	}
+	r.conditions += expr
+}
+
+func (r *relation) filter() (string, []any) {
+	test, args := r.conditions, r.params
+	if r.scope != "" {
+		if test != "" {
+			test = " AND " + test
+		}
+		test = r.model.field(r.scope) + " = ?" + test
+		args = append([]any{ormScalar(r.scopeValue)}, args...)
+	}
+	if test == "" {
+		return "", nil
+	}
+	return " WHERE " + test, args
+}
+
+// Pluck accepts an unqualified name or one column on the joined table.
+// Never treat a caller-supplied string as an SQL expression.
+func (r *relation) projection(field any) (*modelSpec, string) {
+	if text, ok := field.(string); ok {
+		if table, key, qualified := strings.Cut(text, "."); qualified {
+			m := r.model
+			if table != m.table {
+				ormCheck(r.join != "")
+				m, _, _, _ = r.link(r.join)
+				ormCheck(m.table == table)
+			}
+			return m, ormName(key)
+		}
+	}
+	return r.model, ormName(field)
+}
+
+func (r *relation) selectSQL(fields []any, count bool) (string, []any) {
+	ormCheck(r.group == "" || count)
+	var columns []string
+	for _, x := range fields {
+		m, k := r.projection(x)
+		columns = append(columns, m.field(k))
+	}
+	if count {
+		columns = append(columns, "COUNT(*)")
+	}
+	table := ormQuote(r.model.table)
+	if len(columns) == 0 {
+		columns = []string{table + ".*"}
+	}
+	query := "SELECT " + strings.Join(columns, ", ") + " FROM " + table
+	if r.join != "" {
+		target, local, remote, _ := r.link(r.join)
+		ormCheck(target.table != r.model.table)
+		query += " INNER JOIN " + ormQuote(target.table) + " ON " + target.field(remote) + " = " + r.model.field(local)
+	}
+	filter, args := r.filter()
+	query += filter
+	if r.group != "" {
+		query += " GROUP BY " + r.model.field(r.group)
+	}
+	if r.order != "" {
+		query += " ORDER BY " + r.model.field(r.order) + " ASC"
+	}
+	if r.limit != nil {
+		query += " LIMIT ?"
+		args = append(args, *r.limit)
+	}
+	if r.lock && r.v.dialect == "mysql" {
+		query += " FOR UPDATE"
+	}
+	return query, args
+}
+
+// The MySQL wire type alone cannot distinguish booleans. Load column
+// types and the ordered primary key together, once per request and model.
+// Finish reading metadata before starting a query on the same transaction.
+func (v *vm) ormColumns(m *modelSpec) {
+	if m.columns != nil {
+		return
+	}
+	query := "SELECT name, type, pk FROM pragma_table_info(?) ORDER BY pk"
+	if v.dialect == "mysql" {
+		query = `SELECT c.COLUMN_NAME, c.COLUMN_TYPE, COALESCE(k.ORDINAL_POSITION, 0)
+FROM information_schema.COLUMNS c
+LEFT JOIN information_schema.KEY_COLUMN_USAGE k
+  ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
+  AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY'
+WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = ? ORDER BY 3`
+	}
+	rows, err := v.ormDB().QueryContext(v.ctx, query, ormName(m.table))
+	ormCheck(err == nil)
+	defer rows.Close()
+	columns := map[string]string{}
+	var primary []string
+	for rows.Next() {
+		var name, kind string
+		var pos int
+		ormCheck(rows.Scan(&name, &kind, &pos) == nil)
+		columns[name] = strings.ToUpper(kind)
+		if pos > 0 {
+			ormCheck(pos == len(primary)+1)
+			primary = append(primary, ormName(name))
+		}
+	}
+	ormCheck(rows.Err() == nil && len(columns) > 0)
+	m.columns, m.primary = columns, primary
+}
+
+func ormValue(value any, typ string, boolean bool) any {
+	if value == nil {
+		return nil
+	}
+	if stamp, ok := value.(time.Time); ok {
+		ormCheck(!stamp.IsZero())
+		return ormTimeValue(stamp.UTC(), typ)
+	}
+	if b, ok := value.([]byte); ok {
+		value = string(b)
+	}
+	if u, ok := value.(uint64); ok {
+		ormCheck(int64(u) >= 0)
+		value = int64(u)
+	}
+	if text, ok := value.(string); ok {
+		switch typ {
+		case "TINYINT", "SMALLINT", "MEDIUMINT", "INT", "INTEGER", "BIGINT", "BOOLEAN", "BOOL":
+			n, err := strconv.ParseInt(text, 10, 64)
+			ormCheck(err == nil)
+			value = n
+		}
+	}
+	if boolean || typ == "BOOLEAN" || typ == "BOOL" {
+		if n, ok := value.(int64); ok {
+			return n != 0
+		}
+		_, ok := value.(bool)
+		ormCheck(ok)
+	}
+	return ormScalar(value)
+}
+
+func (r *relation) read(fields []any, count bool, emit func([]string, []any)) {
+	query, args := r.selectSQL(fields, count)
+	if r.v.dialect == "mysql" {
+		if len(fields) == 0 && !count {
+			r.v.ormColumns(r.model)
+		}
+		for _, field := range fields {
+			m, _ := r.projection(field)
+			r.v.ormColumns(m)
+		}
+	}
+	rows, err := r.v.ormDB().QueryContext(r.v.ctx, query, args...)
+	ormCheck(err == nil)
+	defer rows.Close()
+	columns, err := rows.Columns()
+	ormCheck(err == nil)
+	types, err := rows.ColumnTypes()
+	ormCheck(err == nil)
+	boolean := make([]bool, len(columns))
+	for i, col := range columns {
+		m := r.model
+		if i < len(fields) {
+			m, col = r.projection(fields[i])
+		}
+		boolean[i] = r.v.dialect == "mysql" && m.columns[col] == "TINYINT(1)"
+	}
+	for rows.Next() {
+		values := make([]any, len(columns))
+		dst := make([]any, len(columns))
+		for i := range dst {
+			dst[i] = &values[i]
+		}
+		ormCheck(rows.Scan(dst...) == nil)
+		for i, x := range values {
+			values[i] = ormValue(x, strings.ToUpper(types[i].DatabaseTypeName()), boolean[i])
+		}
+		emit(columns, values)
+	}
+	ormCheck(rows.Err() == nil)
+}

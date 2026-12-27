@@ -1,0 +1,212 @@
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+func jsonCall(name string, args []any) (any, bool) {
+	switch name {
+	case "generate":
+		if len(args) == 1 {
+			return jsonText(args[0]), true
+		}
+	case "parse":
+		s, ok := arg(args, 0).(string)
+		if !ok {
+			raise("TypeError")
+		}
+		if len(args) == 1 {
+			return parseJSON(s), true
+		}
+		options, ok := arg(args, 1).(*dict)
+		if ok && len(args) == 2 && len(options.Keys) == 1 {
+			if duplicate, ok := options.Data[sym("allow_duplicate_key")].(bool); ok {
+				return decodeJSON(s, duplicate), true
+			}
+		}
+	}
+	return nil, false
+}
+
+func parseJSON(s string) any { return decodeJSON(s, false) }
+
+func decodeJSON(s string, duplicate bool) any {
+	if !utf8.ValidString(s) || !json.Valid([]byte(s)) || !pairedSurrogates(s) {
+		raise("JSON::ParserError")
+	}
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	return readJSONValue(dec, duplicate, 0)
+}
+
+// encoding/json replaces an unpaired surrogate with U+FFFD. Reject it
+// before decoding. JSON syntax, including escape lengths, is already valid.
+func pairedSurrogates(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		i++
+		if s[i] != 'u' {
+			continue
+		}
+		n, _ := strconv.ParseUint(s[i+1:i+5], 16, 16)
+		i += 4
+		if n < 0xd800 || n > 0xdfff {
+			continue
+		}
+		if n >= 0xdc00 || !strings.HasPrefix(s[i+1:], "\\u") {
+			return false
+		}
+		low, _ := strconv.ParseUint(s[i+3:i+7], 16, 16)
+		if low < 0xdc00 || low > 0xdfff {
+			return false
+		}
+		i += 6
+	}
+	return true
+}
+
+func readJSONValue(d *json.Decoder, duplicate bool, depth int) any {
+	token, err := d.Token()
+	if err != nil {
+		raise("JSON::ParserError")
+	}
+	switch x := token.(type) {
+	case json.Number:
+		if strings.ContainsAny(x.String(), ".Ee") {
+			n, err := x.Float64()
+			if err != nil {
+				raise("JSON::ParserError")
+			}
+			return n
+		}
+		n, err := x.Int64()
+		if err != nil {
+			raise("JSON::ParserError")
+		}
+		return n
+	case json.Delim:
+		if depth >= 100 {
+			raise("JSON::NestingError")
+		}
+		if x == '[' {
+			values := array()
+			for d.More() {
+				*values = append(*values, readJSONValue(d, duplicate, depth+1))
+			}
+			_, _ = d.Token()
+			return values
+		}
+		object := hash()
+		for d.More() {
+			key, _ := d.Token()
+			if _, exists := object.Data[key]; exists && !duplicate {
+				raise("JSON::ParserError")
+			}
+			object.Put(key, readJSONValue(d, duplicate, depth+1))
+		}
+		_, _ = d.Token()
+		return object
+	}
+	return token
+}
+
+// JSON.generate preserves insertion order and leaves HTML and Unicode
+// characters untouched. Rails response escaping happens separately.
+func jsonText(value any) string {
+	var out strings.Builder
+	writeJSONValue(&out, value, 0)
+	return out.String()
+}
+
+func writeJSONValue(out *strings.Builder, value any, depth int) {
+	if depth >= 100 {
+		switch value.(type) {
+		case *dict, *list:
+			raise("JSON::NestingError")
+		}
+	}
+	switch v := value.(type) {
+	case nil:
+		out.WriteString("null")
+	case string, sym:
+		writeJSONString(out, str(v))
+	case int64, float64, bool:
+		out.WriteString(str(v))
+	case *list:
+		out.WriteByte('[')
+		for i, item := range *v {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			writeJSONValue(out, item, depth+1)
+		}
+		out.WriteByte(']')
+	case *dict:
+		out.WriteByte('{')
+		seen := make(map[string]bool)
+		for i, k := range v.Keys {
+			name := str(k)
+			if seen[name] {
+				raise("JSON::GeneratorError")
+			}
+			seen[name] = true
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			writeJSONString(out, name)
+			out.WriteByte(':')
+			writeJSONValue(out, v.Data[k], depth+1)
+		}
+		out.WriteByte('}')
+	default:
+		raise("JSON::GeneratorError")
+	}
+}
+
+func jsonFloat(f float64) string {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		raise("JSON::GeneratorError")
+	}
+	if n := math.Abs(f); n >= 1e15 || n != 0 && n < 1e-9 {
+		return strconv.FormatFloat(f, 'e', -1, 64)
+	}
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
+func writeJSONString(out *strings.Builder, s string) {
+	if !utf8.ValidString(s) {
+		raise("JSON::GeneratorError")
+	}
+	const hex = "0123456789abcdef"
+	out.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		switch b {
+		case '\\', '"':
+			out.WriteByte('\\')
+			out.WriteByte(b)
+		case '\b', '\f', '\n', '\r', '\t':
+			out.WriteByte('\\')
+			out.WriteByte("bfnrt"[strings.IndexByte("\b\f\n\r\t", b)])
+		default:
+			if b < 32 {
+				out.WriteString("\\u00")
+				out.WriteByte(hex[b>>4])
+				out.WriteByte(hex[b&15])
+			} else {
+				out.WriteByte(b)
+			}
+		}
+	}
+	out.WriteByte('"')
+}

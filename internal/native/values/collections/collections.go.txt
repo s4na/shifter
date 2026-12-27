@@ -1,0 +1,276 @@
+package main
+
+type list []any
+
+type dict struct {
+	Keys        []any
+	Data        map[any]any
+	frozen      bool
+	indifferent bool
+}
+
+func array(items ...any) *list {
+	values := append(list(nil), items...)
+	return &values
+}
+
+func hash(pairs ...any) *dict {
+	if len(pairs)%2 != 0 {
+		raise("ArgumentError")
+	}
+	d := &dict{Data: make(map[any]any)}
+	for i := 0; i < len(pairs); i += 2 {
+		d.Put(pairs[i], pairs[i+1])
+	}
+	return d
+}
+
+// Replacing a key retains its original position. Strings and symbols differ.
+func (d *dict) key(k any) any {
+	if value, ok := k.(sym); ok && d.indifferent {
+		return string(value)
+	}
+	return k
+}
+func (d *dict) Put(k, v any) {
+	k = d.key(k)
+	if d.frozen {
+		raise("FrozenError")
+	}
+	switch k.(type) {
+	case nil, bool, int64, string, sym:
+	default:
+		raise("TypeError")
+	}
+	if _, exists := d.Data[k]; !exists {
+		d.Keys = append(d.Keys, k)
+	}
+	d.Data[k] = v
+}
+
+func valueFetch(value any, found bool, args []any, b block, failure string) any {
+	if found {
+		return value
+	}
+	if b != nil {
+		return b(args[0])
+	}
+	if len(args) == 2 {
+		return args[1]
+	}
+	raise(failure)
+	return nil
+}
+
+// The two-argument form returns a fresh, shallow array. At exactly the
+// end Ruby returns an empty array, but past the end it returns nil.
+func listSlice(values *list, start, length any) any {
+	index, count := valueInt(start), valueInt(length)
+	size := int64(len(*values))
+	if index < 0 {
+		index += size
+	}
+	if index < 0 || index > size || count < 0 {
+		return nil
+	}
+	return array((*values)[index : index+min(count, size-index)]...)
+}
+
+func checkArity(args []any, low, high int) {
+	if len(args) < low || len(args) > high {
+		raise("ArgumentError")
+	}
+}
+
+func listValue(values *list, key any) (any, bool) {
+	index := valueInt(key)
+	if index < 0 {
+		index += int64(len(*values))
+	}
+	if index >= 0 && index < int64(len(*values)) {
+		return (*values)[index], true
+	}
+	return nil, false
+}
+
+func valueDig(value any, args []any) any {
+	for _, k := range args {
+		switch v := value.(type) {
+		case *dict:
+			value = v.Data[v.key(k)]
+		case *list:
+			value, _ = listValue(v, k)
+		case nil:
+			return nil
+		default:
+			raise("TypeError")
+		}
+	}
+	return value
+}
+
+func dictCall(d *dict, name string, args []any, b block) (any, bool) {
+	key := d.key(arg(args, 0))
+	switch name {
+	case "freeze":
+		checkArity(args, 0, 0)
+		d.frozen = true
+		return d, true
+	case "[]":
+		checkArity(args, 1, 1)
+		return d.Data[key], true
+	case "[]=":
+		checkArity(args, 2, 2)
+		value := arg(args, 1)
+		d.Put(key, value)
+		return value, true
+	case "fetch":
+		checkArity(args, 1, 2)
+		value, found := d.Data[key]
+		return valueFetch(value, found, args, b, "KeyError"), true
+	case "key?", "include?":
+		checkArity(args, 1, 1)
+		_, ok := d.Data[key]
+		return ok, true
+	case "dig":
+		checkArity(args, 1, len(args))
+		return valueDig(d, args), true
+	case "keys":
+		checkArity(args, 0, 0)
+		return array(d.Keys...), true
+	case "length", "size":
+		checkArity(args, 0, 0)
+		return int64(len(d.Keys)), true
+	case "empty?":
+		checkArity(args, 0, 0)
+		return len(d.Keys) == 0, true
+	case "slice":
+		out := hash()
+		out.indifferent = d.indifferent
+		for _, k := range args {
+			k = d.key(k)
+			if v, found := d.Data[k]; found {
+				out.Put(k, v)
+			}
+		}
+		return out, true
+	case "merge":
+		out := hash()
+		out.indifferent = d.indifferent
+		for _, src := range append([]any{d}, args...) {
+			other, ok := src.(*dict)
+			if !ok {
+				raise("TypeError")
+			}
+			for _, k := range other.Keys {
+				value := other.Data[k]
+				if previous, exists := out.Data[k]; exists && b != nil {
+					value = b(k, previous, value)
+				}
+				out.Put(k, value)
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// Blocks may append to the receiver. Read its current length and backing
+// slice at each iteration, including after an append reallocates the slice.
+func (c *frame) listCall(values *list, name string, args []any, b block) (any, bool) {
+	key := arg(args, 0)
+	switch name {
+	case "[]", "slice", "fetch":
+		checkArity(args, 1, 2)
+		if name != "fetch" && len(args) == 2 {
+			return listSlice(values, key, args[1]), true
+		}
+		v, ok := listValue(values, key)
+		if name == "fetch" {
+			v = valueFetch(v, ok, args, b, "IndexError")
+		}
+		return v, true
+	case "dig":
+		checkArity(args, 1, len(args))
+		return valueDig(values, args), true
+	case "<<":
+		checkArity(args, 1, 1)
+		*values = append(*values, key)
+		return values, true
+	case "length", "size":
+		checkArity(args, 0, 0)
+		return int64(len(*values)), true
+	case "empty?":
+		checkArity(args, 0, 0)
+		return len(*values) == 0, true
+	case "include?", "any?":
+		if name == "any?" && len(args) != 0 || name == "include?" && len(args) != 1 {
+			return nil, false
+		}
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
+			if name == "include?" && c.equalMember(x, key, 0) {
+				return true, true
+			}
+			if name == "any?" {
+				if b != nil {
+					x = b(x)
+				}
+				if truth(x) {
+					return true, true
+				}
+			}
+		}
+		return false, true
+	case "map", "each", "index_by":
+		checkArity(args, 0, 0)
+		if b == nil {
+			return nil, false
+		}
+		out, index := array(), hash()
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
+			y := b(x)
+			if name == "index_by" {
+				index.Put(y, x)
+			} else if name == "map" {
+				*out = append(*out, y)
+			}
+		}
+		if name == "index_by" {
+			return index, true
+		}
+		if name == "each" {
+			return values, true
+		}
+		return out, true
+	case "min":
+		if len(args) != 0 {
+			return nil, false
+		}
+		if len(*values) == 0 {
+			return nil, true
+		}
+		smallest := valueInt((*values)[0])
+		for _, x := range (*values)[1:] {
+			smallest = min(smallest, valueInt(x))
+		}
+		return smallest, true
+	case "sum":
+		checkArity(args, 0, 1)
+		total := int64(0)
+		if len(args) != 0 {
+			total = valueInt(key)
+		}
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
+			if b != nil {
+				x = b(x)
+			}
+			n, _ := integerCall(total, "+", []any{valueInt(x)})
+			total = n.(int64)
+		}
+		return total, true
+	}
+	return nil, false
+}

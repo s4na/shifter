@@ -1,0 +1,179 @@
+# Compile a Rails API to Go
+
+**English** · [日本語](native.ja.md) · [Guides](README.md)
+
+Use `native to-go` for an API whose actions fit the subset below. Shifter
+reads the routes and Ruby files under `app/` as text. It emits Go functions
+for the methods and binds every route. The server needs neither Ruby nor
+a running copy of the original application. If a declaration cannot be
+translated, the command exits with status 1 before writing the project.
+Use [project](projects.md) to inspect partial coverage.
+
+## Try five routes
+
+Set up [Go, Ruby, Rails and a C compiler](development.md). Run this example
+from the repository root. The download step fetches the pinned SQLite driver
+if needed. The tests run offline using a temporary database and loopback
+services. Keep the output directory outside the source tree.
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter native to-go testdata/native "$out/api"
+cat "$out/api/shifter-native.json"
+(cd "$out/api" && GOWORK=off go mod download github.com/mattn/go-sqlite3)
+go test -run '^TestNativeAPI$' ./internal/native
+```
+
+Expect `{"format":"shifter-native-v1","target":"to-go","routes":5}` and
+a passing test. The test generates a fresh copy. It checks the same 13
+cases in Rails and Go, including refused writes and rollback. Two more
+Go requests exercise a cache miss and a hit after a denied connection.
+Read `actions.go` for the translated functions and `shifted/routes.json`
+for the routes. An existing output directory is refused.
+
+To try just the clock, start the generated server in this shell.
+
+```sh
+(cd "$out/api" && GOWORK=off GOPROXY=off go run .)
+```
+
+In another shell, run the following command. Expect `{"hour":2}`. Stop
+the server with Ctrl+C.
+
+```sh
+curl -fsS 'http://127.0.0.1:8080/clock?minute=125'
+```
+
+## Review before running
+
+Use a trusted fixture, a clean environment and disposable data. Generated
+code contains source literals and can read environment variables. Never
+publish it or give it production credentials. Generation does not connect
+to any services. At runtime the server binds to `127.0.0.1:8080` unless
+`SHIFTER_ADDR` is set.
+
+- Set `SHIFTER_DSN` only for a test database with an existing schema.
+  Supplying a writable connection enables writes. SQLite is the default.
+  Use `_txlock=immediate` for write transactions. For MySQL, build with
+  `-tags mysql` and set `SHIFTER_DRIVER=mysql`. The build may download the
+  pinned driver and its dependency. Existing databases and stored rows are never migrated.
+- Redis and plain HTTP calls require an explicit comma-separated list of
+  allowed `host:port` pairs in `SHIFTER_NETWORK`. Use isolated test hosts.
+  Supply the translated application's URL variables separately. Redis
+  supports GET and SETEX. HTTP supports POST with no redirect following.
+  This list does not control database connections.
+- Inspect the router, inherited filters, error paths, SQL and response
+  bodies. Test denial, repeated updates, stored values and service failures.
+  Generation and a successful build cannot prove equivalent behavior.
+
+## Scope
+
+The compiler accepts static routes, constant Rack replies and public
+zero-argument actions derived from `ActionController::API`. It supports
+a subset of before filters and skips, rescue handlers, JSON and plain
+responses, flat query and path values, request headers and bounded body
+reads. Use either raw body reads or the JSON parameters below. Dynamic receiver types are
+checked at request time. An unhandled failure or missing reply returns
+500. Earlier effects outside a transaction can persist.
+
+For arrays, `items[index]` returns a single value and `items[start, length]`
+returns a shallow copy. Negative starts count from the end. A slice that
+starts at the end is empty. A start outside the array or a negative length
+returns `nil`. The same rules apply to `slice` with integer arguments.
+
+Models support simple primary keys, direct associations, one join,
+ascending order on one field, selected reads and aggregates, transactions,
+updates, inserts, upserts with explicit update columns and scoped deletes.
+`insert` and `upsert` do not return rows. Integers are signed 64-bit. Patterns
+use Go's regular expression syntax. Request bodies and service responses
+are limited to 8 MiB per read.
+
+On insert, the adapter fills standard creation and update timestamps
+(`created_at`, `created_on`, `updated_at`, `updated_on`) unless supplied.
+An `update!` or a conflicting upsert that changes stored values also
+sets update timestamps. Use UTC on the database and the connection.
+The adapter reads dates and times as strings. It does not implement
+Rails time arithmetic or custom timestamp settings. A table with
+`id: false` and a regular `id` column stops schema generation.
+
+Review all behavior outside that subset separately. The compiler does
+not translate boot configuration, middleware, initializers, sessions,
+views, background jobs, migrations or deployment settings. Custom
+inflections, nested form fields, parameter wrapping, malformed
+URLs, framework errors and database-specific coercions can differ.
+
+## Create a disposable SQLite database
+
+If `db/schema.rb` exists, Shifter also translates the supported schema
+into `schema.sql` and embeds it in the Go program. Review the file first.
+Unsupported declarations or constraints stop generation. The following
+example uses a new, private directory. The download step can fetch the
+SQLite driver. Use SQLite 3.33 or later with foreign keys enabled.
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter native to-go testdata/native-schema "$out/api"
+(cd "$out/api" && GOWORK=off go mod download github.com/mattn/go-sqlite3)
+(cd "$out/api" && GOWORK=off GOPROXY=off go run . init-sqlite bins.db)
+go test -run '^TestNativeSchema$' ./internal/native
+```
+
+Initialization exits with status 0 and leaves an empty database with
+two tables. The test checks a separate copy for uniqueness, a foreign
+key, a default and repeated requests. Use a private directory on a file
+system that supports hard links.
+Shifter publishes the closed database only if the path is new. It
+refuses existing files, symbolic links and SQLite companion files
+(`-wal`, `-shm`, `-journal`). To start the API in the same shell, run the
+following command and stop it with Ctrl+C.
+
+```sh
+(cd "$out/api" && SHIFTER_DSN='file:bins.db?mode=rw&_foreign_keys=on&_txlock=immediate' GOWORK=off GOPROXY=off go run .)
+```
+
+This path supports a subset of literal table, column, index and foreign
+key declarations. It never drops tables or copies existing rows, Rails
+migration history or a live database. Writes to a database created this
+way are real. A SQLite connection for an application with a generated
+schema must have foreign keys enabled. SQL type support does not extend
+the set of values supported by the model adapters.
+
+A direct model can inherit through a simple abstract record base that
+declares `primary_abstract_class` or `self.abstract_class = true`.
+A namespace can wrap classes in several files. Unreferenced job, mailer
+and channel classes in supported forms can coexist with the API.
+Shifter checks their declarations but does not generate these services.
+References to them from API code stop generation.
+
+## Check a JSON write API
+
+The example accepts a JSON object with a `stamp` key. The controller
+uses `params.require(:stamp).permit(:shade)` to select a scalar value.
+A request cannot set the primary key or the copy count through this
+filter. Missing or empty required objects raise
+`ActionController::ParameterMissing`. Use literal string or symbol keys.
+The request must include the root key. Parameter wrapping, array values,
+nested permit rules and combining raw reads with body parameters are
+unsupported. Path parameters take priority over query values, which
+take priority over the JSON body.
+
+`create!` returns the inserted record with its generated key and defaults.
+`destroy!` targets a single loaded record. Both require one integer primary
+key matching the model. Rendering a record directly exposes its columns.
+Use `slice` to select public fields. Custom record serialization is
+unsupported. Use SQLite 3.35 or newer for `RETURNING`. Callbacks,
+custom setters and model validations are outside this subset. Set a fixed
+table or key with a literal assignment to `self.table_name` or
+`self.primary_key`. Overrides of these methods stop conversion because the
+generated SQL uses the registered table and key directly.
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter native to-go testdata/native-crud "$out/api"
+(cd "$out/api" && GOWORK=off go mod download github.com/mattn/go-sqlite3)
+go test -run '^TestNativeCRUD$' ./internal/native
+```
+
+The test runs the same 13 requests against Rails and the generated Go
+server. It checks the status, response body and all stored rows after
+each request, including rejected fields and a repeated delete.

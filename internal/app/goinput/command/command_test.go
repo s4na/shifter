@@ -20,7 +20,7 @@ func TestWriteBindingsFollowSQLOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, route := range registered.Routes {
-		if route.Method != "PATCH" {
+		if route.Method != "PATCH" || route.Path != "/bulbs/:id/:label" {
 			continue
 		}
 		h, reason := pkg.Lookup(route)

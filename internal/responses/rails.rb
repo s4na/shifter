@@ -33,24 +33,11 @@ class RailsReplies
   end
 
   def controller(nodes)
-    visible, actions, hidden = true, [], []
-    nodes.each do |node|
-      if node.is_a?(Prism::CallNode) && !node.receiver && %i[private protected public].include?(node.name)
-        args = arguments(node)
-        args.each { |arg| reject_override(arg) if arg.is_a?(Prism::DefNode) }
-        if args.empty?
-          visible = node.name == :public
-        elsif node.name != :public
-          args.each { |arg| hidden << name(arg) unless arg.is_a?(Prism::DefNode) }
-        end
-      elsif node.is_a?(Prism::DefNode) && !node.receiver
-        reject_override(node)
-        actions << node if visible && !node.parameters && node.body
-      end
-    end
-    actions.each do |action|
-      next if hidden.include?(action.name.to_s)
-      @action = action.name.to_s
+    methods, visible = controller_methods(nodes)
+    methods.each_value { |node| reject_override(node) }
+    methods.each do |key, action|
+      next unless visible[key] && !action.parameters && action.body
+      @action = key
       scan(action.body)
     end
   rescue Unsupported => error

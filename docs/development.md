@@ -11,7 +11,7 @@ Install the following gems in an isolated Ruby environment. This step downloads
 packages. Railties brings in Action Pack. Ruby also needs Prism for parsing Rails code.
 
 ```sh
-gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' --no-document
 ```
 
 The [lamp demo](../demo/README.md) and [generated Go server](applications.md)

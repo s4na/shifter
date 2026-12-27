@@ -31,6 +31,38 @@ module Syntax
     node.unescaped
   end
 
+  # A bare visibility keyword changes the default for future definitions.
+  # Arguments change only the named methods, including an inline def.
+  def controller_methods(nodes)
+    definitions, visible, default = {}, {}, true
+    nodes.each do |node|
+      if node.is_a?(Prism::DefNode) && !node.receiver
+        visible[register_method(definitions, node)] = default
+      elsif node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+        case node.name
+        when :private, :protected, :public
+          args = arguments(node)
+          default = node.name == :public if args.empty?
+          args = args.first.elements if args.one? && args.first.is_a?(Prism::ArrayNode)
+          args.each do |arg|
+            key = arg.is_a?(Prism::DefNode) ? register_method(definitions, arg) : name(arg)
+            visible[key] = node.name == :public
+          end
+        when :define_method, :alias_method, :remove_method, :undef_method
+          raise Unsupported, "dynamic controller methods"
+        end
+      end
+    end
+    [definitions, visible]
+  end
+
+  def register_method(definitions, node)
+    key = node.name.to_s
+    raise Unsupported, "ambiguous controller method" if node.receiver || definitions.key?(key)
+    definitions[key] = node
+    key
+  end
+
   def pairs(node, options: false)
     unless node.is_a?(Prism::HashNode) || node.is_a?(Prism::KeywordHashNode)
       raise Unsupported, "expected a literal hash"

@@ -49,6 +49,30 @@ end`)
 	}
 }
 
+func TestRailsResolvesFinalVisibilityOfDirectActions(t *testing.T) {
+	dir := controllerSource(t, `class TilesController < ApplicationController
+  private
+  public def first; head 200; end
+  def second; head 201; end
+  def third; head 202; end
+  public :second, "third"
+  protected :third
+  def hidden; head 203; end
+  protected def later; head 204; end
+  public :later
+  def self.other; head 205; end
+end`)
+	r, err := Rails(dir)
+	if err != nil || len(r.Responses) != 3 || len(r.Issues) != 0 {
+		t.Fatal(err, r)
+	}
+	for i, action := range []string{"first", "second", "later"} {
+		if r.Responses[i].Action != action {
+			t.Fatal(r)
+		}
+	}
+}
+
 func TestRailsKeepsCallbacksAndOtherReceiversOutOfActions(t *testing.T) {
 	dir := controllerSource(t, `class TilesController < ApplicationController
   before_action { head :forbidden }

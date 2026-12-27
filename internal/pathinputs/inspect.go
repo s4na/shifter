@@ -45,7 +45,9 @@ type Source struct {
 	Name string `json:"name"`
 }
 
-func Inspect(pkg *gohandler.Package, plans []flows.Flow) Report {
+// Extract fills input metadata and splits checked declarations out of
+// compound hooks in plans. Later analyses must use these updated hooks.
+func Extract(pkg *gohandler.Package, plans []flows.Flow) Report {
 	r := Report{Inputs: []Input{}, Issues: []Issue{}}
 	handlers := map[string]gohandler.Handler{}
 	pkg.Registrations.Walk(func(site registration.Site) {
@@ -54,7 +56,8 @@ func Inspect(pkg *gohandler.Package, plans []flows.Flow) Report {
 			handlers[pkg.Pos.PositionFor(h.Body.Pos(), false).String()] = h
 		}
 	}, func(ast.Node, string) {})
-	for _, f := range plans {
+	for i := range plans {
+		f := &plans[i]
 		h := handlers[f.Source]
 		if h.Body == nil || h.Request == nil {
 			continue
@@ -69,7 +72,7 @@ type scanner struct {
 	*gohandler.Package
 	request types.Object
 	report  *Report
-	flow    flows.Flow
+	flow    *flows.Flow
 }
 
 func (s scanner) at(p token.Pos) string { return s.Pos.PositionFor(p, false).String() }
@@ -92,7 +95,7 @@ func (s scanner) scan(body *ast.BlockStmt) {
 					}
 					start, end := source.Point(file, h.Key), source.Point(file, h.End)
 					if start.IsValid() && c.Pos() >= start && c.End() <= end {
-						s.record(h, c, stack[len(stack)-1], entry, changed)
+						s.record(h, c, stack, entry, changed)
 						break
 					}
 				}
@@ -104,7 +107,7 @@ func (s scanner) scan(body *ast.BlockStmt) {
 	})
 }
 
-func (s scanner) record(h flows.Hook, c *ast.CallExpr, parent ast.Node, e Input, changed bool) {
+func (s scanner) record(h flows.Hook, c *ast.CallExpr, stack []ast.Node, e Input, changed bool) {
 	e.Binding, e.Hook, e.Key, e.End = s.flow.Binding, h.Key, s.at(c.Pos()), s.at(c.End())
 	problem := func(reason string) { s.report.Issues = append(s.report.Issues, Issue{e.Binding, e.Key, reason}) }
 	if changed {
@@ -132,15 +135,15 @@ func (s scanner) record(h flows.Hook, c *ast.CallExpr, parent ast.Node, e Input,
 		problem("no matching named path segment in this route")
 		return
 	}
-	if a, ok := parent.(*ast.AssignStmt); ok && len(a.Rhs) == 1 {
-		s.assignment(&e, h, a)
+	if a, ok := stack[len(stack)-1].(*ast.AssignStmt); ok && len(a.Rhs) == 1 {
+		s.assignment(&e, h, a, stack[len(stack)-2])
 	}
 	s.report.Inputs = append(s.report.Inputs, e)
 }
 
 // Only a complete local declaration can replace an entire comparison
 // hook. Compound hooks still need an explicit implementation.
-func (s scanner) assignment(e *Input, h flows.Hook, a *ast.AssignStmt) {
+func (s scanner) assignment(e *Input, h flows.Hook, a *ast.AssignStmt, parent ast.Node) {
 	pair := e.Integer && e.Helper == ""
 	if pair && len(a.Lhs) != 2 || !pair && len(a.Lhs) != 1 {
 		return
@@ -158,7 +161,13 @@ func (s scanner) assignment(e *Input, h flows.Hook, a *ast.AssignStmt) {
 		}
 		fresh = fresh && (id.Name == "_" || s.Info.Defs[id] != nil)
 	}
-	if !fresh || s.at(a.Pos()) != h.Key || s.at(a.End()) != h.End {
+	if !fresh || s.at(a.Pos()) != h.Key {
+		return
+	}
+	if s.at(a.End()) != h.End {
+		if h.Kind == "nil" && (!pair || e.Error == "_") {
+			e.Ready = s.separate(a, parent, h)
+		}
 		return
 	}
 	e.Ready = (pair && h.Kind == "nil" && h.Result == e.Error) || (!e.Integer && h.Kind == "text" && h.Result == e.Value)

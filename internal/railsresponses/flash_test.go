@@ -2,6 +2,25 @@ package railsresponses
 
 import "testing"
 
+func TestCustomFlashTypesOnAnAncestorRequireReview(t *testing.T) {
+	for _, change := range []string{
+		"self._flash_types = []",
+		"def self._flash_types; []; end",
+		"self._flash_types.clear",
+		"self._flash_types -= [:notice]",
+	} {
+		files := map[string]string{"controller.rb": "class BaseController < ActionController::Base\n" + change + `
+end
+class NotesController < BaseController
+  def show; redirect_to archive_path, notice: "Saved."; end
+end`}
+		r, err := InspectFiles(files, map[string]string{"archive": "/archive"})
+		if err != nil || len(r.Responses) != 0 || len(r.Issues) == 0 {
+			t.Fatal(change, r, err)
+		}
+	}
+}
+
 func TestFlashOnlyForNamedRedirectsWithKnownBaseAndOneLiteral(t *testing.T) {
 	files := map[string]string{"controller.rb": `class BaseController < ActionController::Base
 end

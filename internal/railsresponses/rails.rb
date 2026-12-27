@@ -10,7 +10,7 @@ class RailsReplies
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
       _, methods, visible, @review, @defined = index.lookup(controller)
-      @flash = !@paths.empty? && !@defined.key?("flash") && index.base_controller?(controller)
+      @flash = !@paths.empty? && standard_flash?(index, controller)
       start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
@@ -28,6 +28,20 @@ class RailsReplies
   end
 
   private
+
+  # A class can remove even the default notice and alert keys. Do not
+  # store a message when the controller changes the accepted types.
+  def standard_flash?(index, controller)
+    return false if %w[flash _flash_types _flash_types=].any? { |key| @defined.key?(key) }
+    index.base_controller?(controller) { |klass| !custom_flash_types?(klass.body) }
+  end
+
+  def custom_flash_types?(node)
+    return false unless node
+    return true if node.respond_to?(:name) && %i[_flash_types _flash_types=].include?(node.name)
+    return true if node.respond_to?(:write_name) && node.write_name == :_flash_types=
+    node.compact_child_nodes.any? { |child| custom_flash_types?(child) }
+  end
 
   def scan(node, responder: nil, format: nil)
     case node

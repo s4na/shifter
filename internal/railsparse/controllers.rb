@@ -51,6 +51,7 @@ class ControllerIndex
     key, _, klass = source(controller)
     while klass
       return false if seen[key] || !klass.is_a?(Prism::ClassNode) || !klass.superclass
+      return false if block_given? && !yield(klass)
       seen[key] = true
       key, _, klass = source(klass.superclass.slice, key)
     end

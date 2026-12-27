@@ -16,6 +16,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | Go や Rails のサーバーを生成する | [アプリの変換](applications.ja.md) |
 | サーバーとライブラリをまとめて生成する | [アプリの部分移植](projects.ja.md) |
 | 自分で書いた HTTP ハンドラーをつなぐ | [ルート](routes.ja.md) |
+| Go の応答を Rack で再利用する | [HTTP の応答](responses.ja.md) |
 | JSON の入力項目を絞り込む | [Rails の入力フィルター](parameters.ja.md) |
 | 関連先の行を取得する | [Rails の関連](associations.ja.md) |
 | 主キーで 1 行取り出す | [SQLite のレコード](records.ja.md) |

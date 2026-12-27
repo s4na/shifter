@@ -94,6 +94,13 @@ func (p *Project) include(name string, part layers.Inspection) {
 }
 
 func (p *Project) goParts(opts Options) error {
+	// Fully translated servers already include each response. Route tables
+	// alone do not identify the Go handler that sends a response.
+	if opts.Table == "" && len(p.Application.Issues) > 0 {
+		if err := p.add("responses", opts.Root); err != nil {
+			return err
+		}
+	}
 	root := opts.SQLRoot
 	if root == "" {
 		root = opts.Root

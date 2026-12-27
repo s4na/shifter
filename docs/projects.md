@@ -41,8 +41,12 @@ affect several layers. Do not add these counts together.
   [input filters](parameters.md).
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
   to select a different package for standalone queries and
-  [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions.
-  Use a regular file. These options do not connect separate packages into a handler.
+  [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions in a regular file. These options do not connect separate packages into a handler.
+  If the server report has issues, Shifter also looks for [individual
+  responses](responses.md) in the HTTP package, unless you use `--table`.
+  Some responses may belong to routes that already work. Use them only
+  after porting the surrounding checks and effects. No response is
+  attached to a handler automatically.
 - For a named Go [route table](routes.md), use `--table NAME`. This replaces
   registration discovery. Every entry needs an explicit implementation.
 - Shifter skips absent optional inputs. An available layer with no usable

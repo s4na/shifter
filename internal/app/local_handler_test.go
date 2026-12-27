@@ -47,9 +47,9 @@ func Handler(any) (http.Handler,error) {return router(),nil}
 	inputs := [][3]string{
 		{"GET", "/note", ""}, {"GET", "/note/7", ""}, {"GET", "/rate", ""}, {"POST", "/stop", ""},
 	}
-	before := healthResponses(t, root, inputs, true)
-	middle := healthResponses(t, rails, inputs, false)
-	after := healthResponses(t, back, inputs, true)
+	before := frameworkResponses(t, root, inputs, true)
+	middle := frameworkResponses(t, rails, inputs, false)
+	after := frameworkResponses(t, back, inputs, true)
 	if before[0].Body != "ready" || before[1].Body != "ready" || before[2].Body != "{\"rate\":7}\n" || before[3].Status != 204 {
 		t.Fatal(before)
 	}

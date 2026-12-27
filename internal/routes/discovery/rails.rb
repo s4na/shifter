@@ -8,7 +8,7 @@ require "active_support/core_ext/string/inflections"
 # Only this parser's own blocks run. The application's AST supplies data, never
 # calls, constants, blocks, regular expressions or interpolated strings.
 class RouteReader
-  class Unsupported < StandardError; end
+  include RouteRedirects
 
   FILE = "config/routes.rb"
   VERBS = %i[get post put patch delete options head].freeze
@@ -25,6 +25,7 @@ class RouteReader
   def initialize
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
+    @redirects = {}
     @lines = []
     @routes = []
     @named_paths = {}
@@ -82,11 +83,11 @@ class RouteReader
     when Prism::ArrayNode then node.elements.map { |item| literal(item) }
     when Prism::HashNode, Prism::KeywordHashNode
       node.elements.to_h do |pair|
-        raise Unsupported, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
+        raise RouteSyntaxError, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
         [literal(pair.key), literal(pair.value)]
       end
     else
-      raise Unsupported, "nonliteral route argument"
+      raise RouteSyntaxError, "nonliteral route argument"
     end
   end
 
@@ -96,42 +97,45 @@ class RouteReader
         ((val.is_a?(Symbol) && val.match?(/\A[a-zA-Z_]\w*\z/)) ||
          (val.is_a?(String) && val.valid_encoding? && !val.match?(/\p{Cc}|\A[[:space:]]*\z/)))
     }
-      raise Unsupported, "unsupported route defaults"
+      raise RouteSyntaxError, "unsupported route defaults"
     end
   end
 
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
-    options = nodes.last.is_a?(Prism::KeywordHashNode) ? literal(nodes.pop) : {}
+    options = {}
+    if nodes.last.is_a?(Prism::KeywordHashNode)
+      options = call.name == :get ? get_options(nodes.pop) : literal(nodes.pop)
+    end
     args = nodes.map { |node| literal(node) }
     unless args.all? { |v| v.is_a?(String) || v.is_a?(Symbol) }
-      raise Unsupported, "unsupported positional argument"
+      raise RouteSyntaxError, "unsupported positional argument"
     end
     if call.name == :defaults
-      raise Unsupported, "expected keyword defaults" unless args.empty?
+      raise RouteSyntaxError, "expected keyword defaults" unless args.empty?
       check_defaults(options)
       return [args, options]
     end
     paths = options.keys.grep(String)
     unless paths.empty? || (ENDPOINTS.include?(call.name) && paths.one? && args.empty?)
-      raise Unsupported, "ambiguous route mapping"
+      raise RouteSyntaxError, "ambiguous route mapping"
     end
     unless (options.keys - paths - OPTIONS).empty?
-      raise Unsupported, "unsupported option or constraint"
+      raise RouteSyntaxError, "unsupported option or constraint"
     end
     if options.key?(:on) && !%i[member collection new].include?(options[:on])
-      raise Unsupported, "unsupported route scope"
+      raise RouteSyntaxError, "unsupported route scope"
     end
     if options.key?(:via) && !Array(options[:via]).all? { |v| VERBS.include?(v.to_s.downcase.to_sym) }
-      raise Unsupported, "unsupported HTTP method"
+      raise RouteSyntaxError, "unsupported HTTP method"
     end
     if options.key?(:format) && options[:format] != false
-      raise Unsupported, "explicit format constraint"
+      raise RouteSyntaxError, "explicit format constraint"
     end
     if options.key?(:constraints)
       values = options[:constraints]
       unless values.is_a?(Hash) && values.keys == [:format] && extension?(values[:format])
-        raise Unsupported, "expected a single literal format constraint"
+        raise RouteSyntaxError, "expected a single literal format constraint"
       end
     end
     check_defaults(options[:defaults]) if options.key?(:defaults)
@@ -149,7 +153,7 @@ class RouteReader
         next
       end
       expand(call, line)
-    rescue Unsupported => error
+    rescue RouteSyntaxError => error
       issue(line, error.message)
     end
   end
@@ -158,11 +162,11 @@ class RouteReader
     name = call.name
     return if %i[direct resolve].include?(name)
     unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
-      raise Unsupported, "unsupported route macro"
+      raise RouteSyntaxError, "unsupported route macro"
     end
     if (call.block && (!plain_block?(call.block) || ENDPOINTS.include?(name))) ||
         (!call.block && SCOPES.include?(name))
-      raise Unsupported, "unsupported route block"
+      raise RouteSyntaxError, "unsupported route block"
     end
     args, options = arguments(call)
     first = @set.routes.size
@@ -197,8 +201,15 @@ class RouteReader
     end
     verbs = route.verb.split("|")
     controller, action = route.defaults.values_at(:controller, :action)
-    if !controller || !action || !(route.segment_keys & %i[controller action]).empty?
+    redirect = @redirects[route.app.app] if route.app.respond_to?(:app)
+    if ((!controller || !action) && !redirect) || !(route.segment_keys & %i[controller action]).empty?
       return issue(line, "dynamic target")
+    end
+    if redirect
+      key = redirect.split(":", 4)[3]
+      if controller || action || verbs != ["GET"] || (key && !path.split("/").include?(":#{key}"))
+        return issue(line, "unresolved redirect binding")
+      end
     end
     if verbs.empty? || path.match?(/[()]/) || path.match?(%r{\*[^/]+/}) || mixed_segment?(path)
       return issue(line, "unsupported route pattern")
@@ -215,12 +226,12 @@ class RouteReader
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
     remember_path(route.name, path) if defaults.empty? && !extension
     verbs.each do |method|
-      row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
+      row = { method:, path:, target: redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
       row[:extension] = extension.to_s if extension
       @routes << row
     end
-  rescue Unsupported => error
+  rescue RouteSyntaxError => error
     issue(line, error.message)
   end
 

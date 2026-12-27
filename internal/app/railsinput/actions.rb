@@ -1,16 +1,22 @@
 class Actions
   include Syntax
 
-  def initialize(input, files, health)
+  def initialize(input, files, framework)
     @input = input
     @classes = Declarations.new(files)
-    @health = Health.new(health, files) if health
+    @locked = framework && framework.fetch("locked")
+    @health = Health.new(framework, files) if framework && !framework.fetch("routes").empty?
   end
 
   def read
     endpoints, issues = [], []
     Array(@input.dig("routes", "routes")).each_with_index do |route, index|
       file, line = route.values_at("file", "line")
+      if route.fetch("target").match?(%r{\Aredirect:\d{3}:/[^#]+\z})
+        raise Unsupported, "unverified Rails redirect version in Gemfile.lock" unless @locked
+        endpoints << { route:, kind: "rails_redirect", status: route.fetch("target").split(":")[1].to_i }
+        next
+      end
       if @health&.match?(index)
         endpoints << @health.endpoint(index, route)
         next

@@ -157,3 +157,31 @@ end`)
 		t.Fatal(rule, err)
 	}
 }
+
+func TestGetRedirects(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  namespace :archive do
+    get "old", to: redirect("/latest", status: 308)
+  end
+  get "note/:slug" => redirect { |p, req| "#{req.script_name}/notes/#{p[:slug]}" }
+  get "miss/:key", to: redirect { |p, req| "#{req.script_name}/notes/#{p[:other]}" }
+  get "bad", to: redirect("//elsewhere.invalid/a")
+  get "macro", to: redirect("/users/%{id}")
+  get "status", to: redirect("/ok", status: 200)
+  get "danger/:key", to: redirect { |p, req| "#{req.script_name}/notes/#{exit; p[:key]}" }
+  get "move/:key", to: redirect { |p, req| "#{req.script_name}/notes/#{p[:key]}" if allowed? }
+  get "wrong/:key", to: redirect { |p, req| "#{p.script_name}/notes/#{p[:key]}" }
+  get "other", to: redirect("/new") { exit }
+  get "unsafe", to: redirect("/a", host: "example.invalid")
+  get "deep/:key", to: redirect { |p, req| "#{req.script_name}/notes/#{p[:key]}"; exit }
+  get "normal", to: "items#list"
+end`)
+	got, err := Rails(root)
+	if err != nil || len(got.Routes) != 3 || len(got.Issues) != 10 {
+		t.Fatal(err, got)
+	}
+	if got.Routes[0].Target != "redirect:308:/latest" || got.Routes[0].Path != "/archive/old" ||
+		got.Routes[1].Target != "redirect:301:/notes/:slug" || got.Routes[2].Target != "items#list" {
+		t.Fatal(got)
+	}
+}

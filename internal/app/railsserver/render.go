@@ -10,6 +10,9 @@ import (
 	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
+//go:embed redirect.rb.txt
+var redirectHandler string
+
 //go:embed handlers.rb.txt
 var handlers string
 
@@ -51,12 +54,11 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 			bindEmpty(&bindings, i, e)
 			continue
 		}
-		if e.Kind == endpoint.RailsHealth {
-			if goOrigin {
-				return nil, fmt.Errorf("expected a Rails health source")
+		if e.Kind == endpoint.RailsRedirect || e.Kind == endpoint.RailsHealth {
+			if err := bindFramework(files, &bindings, i, e, goOrigin); err != nil {
+				return nil, err
 			}
-			health = true
-			fmt.Fprintf(&bindings, "  \"endpoint%d\" => Rails::HealthController.action(:show),\n", i)
+			health = health || e.Kind == endpoint.RailsHealth
 			continue
 		}
 		bindAction(files, &bindings, i, e.PathChecks)
@@ -115,6 +117,9 @@ require_relative "commands"
 			open += enableActiveRecord + models.String()
 		}
 		code.WriteString("\n" + railsDatabase)
+	}
+	if files["config/redirect.rb"] != nil {
+		open += "require_relative \"redirect\"\n"
 	}
 	code.WriteString("end\n")
 	files["app/controllers/shifted_controller.rb"] = []byte(code.String())
@@ -201,4 +206,27 @@ func simpleReply(code *strings.Builder, e endpoint.Spec, goOrigin bool) {
 		body = endpoint.BodyJSON(e.Body, goOrigin)
 	}
 	fmt.Fprintf(code, "    reply(%d, %s, %s)\n", e.Status, rubyQuote(e.MediaType()), rubyQuote(body))
+}
+
+// These actions bypass the generated controller and bind Rack applications.
+func bindFramework(files map[string][]byte, bindings *strings.Builder, i int, e endpoint.Spec, goOrigin bool) error {
+	if goOrigin {
+		return fmt.Errorf("expected a Rails framework source")
+	}
+	if e.Kind == endpoint.RailsHealth {
+		fmt.Fprintf(bindings, "  \"endpoint%d\" => Rails::HealthController.action(:show),\n", i)
+		return nil
+	}
+	path, key, err := e.Redirect()
+	if err != nil {
+		return err
+	}
+	if files["config/redirect.rb"] == nil {
+		files["config/redirect.rb"] = []byte(strings.NewReplacer(
+			"ORIGIN_PATTERN", rubyQuote(`\A`+endpoint.OriginPattern+`\z`),
+			"SEGMENT_PATTERN", rubyQuote(`\A`+endpoint.SegmentPattern+`\z`),
+		).Replace(redirectHandler))
+	}
+	fmt.Fprintf(bindings, "  \"endpoint%d\" => ShiftedRedirect.build(%d, %s, %s),\n", i, e.Status, rubyQuote(path), rubyQuote(key))
+	return nil
 }

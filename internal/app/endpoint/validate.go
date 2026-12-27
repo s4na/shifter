@@ -36,6 +36,9 @@ func (e Spec) Validate() error {
 	switch e.Kind {
 	case "exec":
 		return validateExec(e)
+	case RailsRedirect:
+		_, _, err := e.Redirect()
+		return err
 	case RailsHealth:
 		return validateHealth(e)
 	case "write":

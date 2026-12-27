@@ -18,3 +18,18 @@ func TestNoDatabaseForPlainResponse(t *testing.T) {
 		t.Fatal("expected a standalone handler and no SQLite dependency")
 	}
 }
+
+func TestRailsHealthUsesOneHandlerAcrossAliases(t *testing.T) {
+	check := endpoint.Spec{Kind: endpoint.RailsHealth, Status: 200}
+	files, err := goserver.Render([]endpoint.Spec{check, check}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(files["main.go"], []byte("func railsHealth(")) != 1 ||
+		bytes.Count(files["main.go"], []byte("http.HandlerFunc(railsHealth)")) != 2 {
+		t.Fatal("expected two registrations of the standard health handler")
+	}
+	if _, err := goserver.Render([]endpoint.Spec{check}, true); err == nil {
+		t.Fatal("unexpected Rails health endpoint in a Go source")
+	}
+}

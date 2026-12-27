@@ -7,7 +7,7 @@ func (e Spec) MediaType() string {
 		return e.ContentType
 	}
 	switch e.Kind {
-	case "empty":
+	case "empty", RailsHealth:
 		return ""
 	case "text":
 		return "text/plain; charset=utf-8"

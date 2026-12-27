@@ -28,3 +28,17 @@ func TestGoReadsRequireAnExplicitFailureResponse(t *testing.T) {
 		t.Fatal("inferred a response for a database error")
 	}
 }
+
+func TestRailsHealthUsesTheFrameworkAction(t *testing.T) {
+	specs := []endpoint.Spec{{Status: 200, Kind: endpoint.RailsHealth}}
+	files, err := railsserver.Render(specs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(files["config/environment.rb"], []byte("Rails::HealthController.action(:show)")) {
+		t.Fatal("expected a framework binding")
+	}
+	if _, err := railsserver.Render(specs, true); err == nil {
+		t.Fatal("unexpected Rails health endpoint in a Go source")
+	}
+}

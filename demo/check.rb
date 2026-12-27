@@ -26,7 +26,7 @@ def check_rails(source, dir)
   Rails.application.routes.clear!
   if source == "rails"
     require_relative "rails/app/models/lamp"
-    require_relative "rails/controller"
+    require_relative "rails/app/controllers/lamps_controller"
     load File.join(__dir__, "rails/config/routes.rb")
   else
     require File.join(dir, "models/shifted_records")

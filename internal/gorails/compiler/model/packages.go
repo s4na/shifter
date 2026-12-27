@@ -1,0 +1,54 @@
+package model
+
+import (
+	"go/ast"
+	"slices"
+)
+
+// Keep direct calls and values in sync with the generated program. In
+// particular, an unknown package helper must not become a failed dispatch
+// after an earlier write has completed.
+var packageFunctions = map[string][]string{
+	"bytes":   {"NewReader"},
+	"context": {"Background", "TODO", "WithTimeout"},
+	"errors":  {"Is", "New"},
+	"fmt":     {"Fprint", "Fprintln", "Fprintf", "Sprintf", "Errorf"},
+	"http":    {"NewServeMux", "Handle", "HandleFunc", "ListenAndServe", "MaxBytesReader", "Error", "NotFound", "NewRequest", "NewRequestWithContext"},
+	"io":      {"ReadAll", "LimitReader", "WriteString"},
+	"json":    {"Marshal", "Unmarshal", "NewEncoder", "NewDecoder"},
+	"mime":    {"ParseMediaType"},
+	"sha256":  {"Sum256"},
+	"slices":  {"Contains"},
+	"strconv": {"Itoa", "Atoi"},
+	"strings": {"TrimSpace", "TrimSuffix", "TrimPrefix", "HasPrefix", "HasSuffix", "Contains", "CutPrefix", "ToUpper", "ToLower", "Join", "Split", "Repeat"},
+}
+
+var packageValues = map[string][]string{
+	"sql":   {"ErrNoRows", "ErrTxDone"},
+	"redis": {"Nil"},
+	"time":  {"Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour"},
+	"http": {"DefaultServeMux", "DefaultClient", "MethodGet", "MethodPost", "MethodPut", "MethodPatch", "MethodDelete", "MethodHead", "MethodOptions", "MethodConnect", "MethodTrace",
+		"StatusOK", "StatusCreated", "StatusAccepted", "StatusNoContent", "StatusMovedPermanently", "StatusFound", "StatusSeeOther", "StatusNotModified", "StatusBadRequest", "StatusUnauthorized", "StatusForbidden", "StatusNotFound", "StatusMethodNotAllowed", "StatusConflict", "StatusUnprocessableEntity", "StatusInternalServerError", "StatusServiceUnavailable"},
+}
+
+func (p *Program) CheckPackageValue(pkg string, n *ast.SelectorExpr) {
+	if !slices.Contains(packageValues[pkg], n.Sel.Name) {
+		p.Reject(n, "unsupported package value")
+	}
+}
+
+func (p *Program) CheckPackageCall(pkg, name string, c *ast.CallExpr) {
+	if slices.Contains(packageFunctions[pkg], name) {
+		return
+	}
+	// ListenAndServe transfers control to the generated server. Its enclosing
+	// Fatal never runs, unlike a standalone logging or termination call.
+	if pkg == "log" && name == "Fatal" && len(c.Args) == 1 {
+		if launch, ok := c.Args[0].(*ast.CallExpr); ok {
+			if f, ok := launch.Fun.(*ast.SelectorExpr); ok && p.Package(f.X, false) == "http" && f.Sel.Name == "ListenAndServe" {
+				return
+			}
+		}
+	}
+	p.Reject(c, "unsupported package function")
+}

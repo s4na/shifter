@@ -1,0 +1,227 @@
+package model
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Quote emits a Ruby string literal. Escaping '#' prevents interpolation,
+// including #@ and #$; byte escapes preserve Go strings that are not UTF-8.
+func Quote(s string) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < ' ' || b > '~' || b == '#' || b == '"' || b == '\\' {
+			fmt.Fprintf(&out, "\\x%02x", b)
+		} else {
+			out.WriteByte(b)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
+}
+
+type field struct {
+	name, typ, tag string
+	embedded       bool
+}
+type record struct {
+	alias  string
+	fields []field
+}
+
+func (p *Program) Type(e ast.Expr) string {
+	if e == nil {
+		return ""
+	}
+	switch n := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		p.Describe(n.Name)
+		return n.Name
+	case *ast.StarExpr:
+		return "*" + p.Type(n.X)
+	case *ast.Ellipsis:
+		return "[]" + p.Type(n.Elt)
+	case *ast.ArrayType:
+		if n.Len != nil {
+			p.Reject(n, "fixed length array")
+		}
+		return "[]" + p.Type(n.Elt)
+	case *ast.MapType:
+		return "map[" + p.Type(n.Key) + "]" + p.Type(n.Value)
+	case *ast.SelectorExpr:
+		pkg := p.Package(n.X, true)
+		if pkg == "" {
+			p.Reject(n, "unknown type qualifier")
+		}
+		return pkg + "." + n.Sel.Name
+	case *ast.StructType:
+		if id := p.anonymous[n]; id != "" {
+			return id
+		}
+		id := "@struct" + strconv.Itoa(len(p.anonymous))
+		p.anonymous[n] = id
+		p.define(id, n)
+		return id
+	case *ast.FuncType:
+		return "func"
+	case *ast.InterfaceType:
+		if len(n.Methods.List) == 0 {
+			return "any"
+		}
+	}
+	p.Reject(e, "unhandled type")
+	return ""
+}
+
+func (p *Program) Describe(name string) {
+	if underlying := p.Named[name]; underlying != nil && p.types[name] == nil {
+		p.define(name, underlying)
+	}
+}
+
+func (p *Program) define(name string, e ast.Expr) {
+	r := &record{}
+	p.types[name] = r
+	st, ok := e.(*ast.StructType)
+	if !ok {
+		r.alias = p.Type(e)
+		return
+	}
+	for _, decl := range st.Fields.List {
+		typ := p.Type(decl.Type)
+		tag := "nil"
+		if decl.Tag != nil {
+			if v, ok := reflect.StructTag(text(decl.Tag.Value)).Lookup("json"); ok {
+				tag = Quote(v)
+			}
+		}
+		if len(decl.Names) == 0 {
+			base := strings.TrimPrefix(typ, "*")
+			base = base[strings.LastIndexByte(base, '.')+1:]
+			r.fields = append(r.fields, field{base, typ, tag, true})
+		}
+		for _, id := range decl.Names {
+			r.fields = append(r.fields, field{id.Name, typ, tag, false})
+		}
+	}
+}
+
+func (p *Program) Descriptors() string {
+	var b strings.Builder
+	b.WriteString("@types = {}\n")
+	for _, name := range slices.Sorted(maps.Keys(p.types)) {
+		r := p.types[name]
+		fmt.Fprintf(&b, "@types[%s] = ", Quote(name))
+		if r.alias != "" {
+			b.WriteString(Quote(r.alias) + "\n")
+			continue
+		}
+		b.WriteString("[")
+		for _, f := range r.fields {
+			fmt.Fprintf(&b, "[%s,%s,%s,%t],", Quote(f.name), Quote(f.typ), f.tag, f.embedded)
+		}
+		b.WriteString("]\n")
+	}
+	return b.String()
+}
+
+func (p *Program) Underlying(name string) string {
+	for i := 0; i <= len(p.types); i++ {
+		r := p.types[name]
+		if r == nil || r.alias == "" {
+			return name
+		}
+		name = r.alias
+	}
+	panic(Issue{"cyclic type alias"})
+}
+
+func (p *Program) Element(typ string) string {
+	t := p.Underlying(typ)
+	if strings.HasPrefix(t, "[]") {
+		return t[2:]
+	}
+	if strings.HasPrefix(t, "map[") {
+		return t[strings.IndexByte(t, ']')+1:]
+	}
+	return ""
+}
+
+func (p *Program) Bind(id *ast.Ident, typ string) {
+	if id.Obj != nil && typ != "" {
+		p.locals[id.Obj] = typ
+	}
+}
+
+func (p *Program) Field(typ, key string) string {
+	if r := p.types[p.Underlying(strings.TrimPrefix(typ, "*"))]; r != nil {
+		for _, f := range r.fields {
+			if f.name == key {
+				return f.typ
+			}
+		}
+	}
+	return ""
+}
+
+func (p *Program) Result(e ast.Expr, pos int) string {
+	switch n := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		if t := p.locals[n.Obj]; t != "" {
+			return t
+		}
+		if v := p.Values[n.Name]; v != nil && !p.Local(n) {
+			return p.Type(v.Type)
+		}
+	case *ast.CompositeLit:
+		return p.Type(n.Type)
+	case *ast.SelectorExpr:
+		return p.Field(p.Result(n.X, 0), n.Sel.Name)
+	case *ast.IndexExpr:
+		return p.Element(p.Result(n.X, 0))
+	case *ast.UnaryExpr:
+		if n.Op == token.AND {
+			return "*" + p.Result(n.X, 0)
+		}
+	case *ast.StarExpr:
+		return strings.TrimPrefix(p.Result(n.X, 0), "*")
+	case *ast.TypeAssertExpr:
+		if pos == 0 {
+			return p.Type(n.Type)
+		}
+	case *ast.CallExpr:
+		var key Key
+		switch fun := n.Fun.(type) {
+		case *ast.Ident:
+			if p.Local(fun) {
+				return ""
+			}
+			if (fun.Name == "make" || fun.Name == "new") && len(n.Args) > 0 {
+				if fun.Name == "new" {
+					return "*" + p.Type(n.Args[0])
+				}
+				return p.Type(n.Args[0])
+			}
+			key = Key{Name: fun.Name}
+		case *ast.SelectorExpr:
+			key = Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
+		}
+		if decl := p.Functions[key]; decl != nil && decl.Type.Results != nil {
+			for _, f := range decl.Type.Results.List {
+				pos -= max(1, len(f.Names))
+				if pos < 0 {
+					return p.Type(f.Type)
+				}
+			}
+		}
+	}
+	return ""
+}

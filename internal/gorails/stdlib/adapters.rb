@@ -30,6 +30,12 @@ class ShiftedProgram
     return slog_function(name, args) if pkg == "slog"
 
     case [pkg, name]
+    when ["url", "QueryEscape"], ["url", "PathEscape"]
+      raise Unsupported unless args.size == 1 && args.first.is_a?(String)
+      url_escape(args.first, name == "QueryEscape")
+    when ["url", "QueryUnescape"], ["url", "PathUnescape"]
+      raise Unsupported unless args.size == 1 && args.first.is_a?(String)
+      url_unescape(args.first, name == "QueryUnescape")
     when ["strconv", "ParseInt"]
       raise Unsupported unless args.size == 3 && args[0].is_a?(String) && args[1].is_a?(Integer) && args[2].is_a?(Integer)
       parse_integer(*args)
@@ -91,7 +97,7 @@ class ShiftedProgram
     when OutboundClient
       raise Unsupported unless name == "Do" && args.size == 1
       outbound_response(args.first)
-    when IntegerParseError
+    when URLEscapeError, IntegerParseError
       raise Unsupported unless name == "Error" && args.empty?
       obj.message
     else raise Unsupported

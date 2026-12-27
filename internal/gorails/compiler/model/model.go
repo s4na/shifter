@@ -14,6 +14,8 @@ import (
 
 	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
+	"github.com/s4na/shifter/internal/gorails/linker"
+	"github.com/s4na/shifter/internal/gorails/module"
 )
 
 type Key struct{ Owner, Name string }
@@ -36,19 +38,27 @@ func (p *Program) Reject(n ast.Node, reason string) {
 }
 
 func Parse(files map[string]string, roots ...Key) *Program {
+	return ParseModule(files, nil, roots...)
+}
+
+func ParseModule(files map[string]string, src *module.Module, roots ...Key) *Program {
 	pos := token.NewFileSet()
 	var parsed []*ast.File
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(pos, "", files[name], 0)
+		file, err := parser.ParseFile(pos, "", files[name], parser.ParseComments)
 		if err != nil {
 			panic(diagnostic.Issue{Reason: "invalid Go source"})
 		}
 		parsed = append(parsed, file)
 	}
-	p := index(pos, parsed, false)
+	plan := linker.Bind(pos, parsed, src)
+	if plan.Unsafe > 0 {
+		panic(diagnostic.Issue{Reason: "unverified local dependency or initialization"})
+	}
+	p := index(pos, plan.Files, false)
 	if len(p.Roots) == 0 {
 		panic(diagnostic.Issue{Reason: "no handler registrations"})
 	}

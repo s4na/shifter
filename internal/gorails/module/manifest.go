@@ -9,7 +9,7 @@ import (
 var (
 	host          = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$`)
 	moduleVersion = regexp.MustCompile(`^v[0-9]+(\.[0-9]+){0,2}([-+][a-zA-Z0-9.+-]+)?$`)
-	goVersion     = regexp.MustCompile(`^1\.[0-9]+(\.[0-9]+|(?:rc|beta)[0-9]+)?$`)
+	goVersion     = regexp.MustCompile(`^1\.[0-9]+(\.[0-9]+)?$`)
 )
 
 // Read only unquoted directives. A require or replace under the selected

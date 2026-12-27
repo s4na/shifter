@@ -130,3 +130,19 @@ import _ "palette.example/studio/extra+"`), 0600); err != nil {
 		t.Fatal("ignored an unreadable local dependency")
 	}
 }
+
+func TestEntryInitializers(t *testing.T) {
+	for _, extra := range []string{
+		"package paint\nimport a \"palette.example/studio/labels\"\nvar _ = a.Decode(\"init\")",
+		"//go:debug httpmuxgo121=1\npackage paint",
+	} {
+		root := moduleTree(t, "")
+		file := filepath.Join(root, "cmd", "paint", "extra.go")
+		if err := os.WriteFile(file, []byte(extra), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := run([]string{"native", "--package", "cmd/paint", "to-rails", root, filepath.Join(t.TempDir(), "out")}); err == nil {
+			t.Fatal("ignored entry startup")
+		}
+	}
+}

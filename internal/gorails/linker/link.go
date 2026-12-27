@@ -57,6 +57,9 @@ func Bind(pos *token.FileSet, files []*ast.File, src *module.Module) Plan {
 		}
 	}
 	for _, file := range files {
+		if !helper.InertDeclarations(file) {
+			b.plan.Unsafe++
+		}
 		b.link(file)
 	}
 	return b.plan
@@ -105,6 +108,9 @@ func (b *binder) link(file *ast.File) {
 		if !b.src.Local(full) {
 			continue
 		}
+		// An unlinked symbol must never fall back to a built-in adapter
+		// just because a local package happens to have the same import path.
+		spec.Path.Value = strconv.Quote("@local/" + full)
 		dep := b.load(full)
 		if dep == nil {
 			continue

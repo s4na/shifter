@@ -48,7 +48,7 @@ func ParseModule(files map[string]string, src *module.Module, roots ...Key) *Pro
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(pos, "", files[name], 0)
+		file, err := parser.ParseFile(pos, "", files[name], parser.ParseComments)
 		if err != nil {
 			panic(diagnostic.Issue{Reason: "invalid Go source"})
 		}

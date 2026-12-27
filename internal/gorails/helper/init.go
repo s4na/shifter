@@ -36,25 +36,34 @@ func SafeInitialization(files []*ast.File) bool {
 				return false
 			}
 		}
-		for _, group := range file.Comments {
-			for _, line := range group.List {
-				if strings.HasPrefix(line.Text, "//go:embed") || strings.HasPrefix(line.Text, "//go:linkname") {
-					return false
-				}
+		if !InertDeclarations(file) {
+			return false
+		}
+	}
+	return true
+}
+
+// InertDeclarations checks startup effects even when the compiler never
+// reads a global. Server packages have a different import policy.
+func InertDeclarations(file *ast.File) bool {
+	for _, group := range file.Comments {
+		for _, line := range group.List {
+			if strings.HasPrefix(line.Text, "//go:debug") || strings.HasPrefix(line.Text, "//go:embed") || strings.HasPrefix(line.Text, "//go:linkname") {
+				return false
 			}
 		}
-		for _, decl := range file.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil && d.Name.Name == "init" {
-					return false
-				}
-			case *ast.GenDecl:
-				if d.Tok == token.VAR {
-					for _, spec := range d.Specs {
-						if len(spec.(*ast.ValueSpec).Values) != 0 {
-							return false
-						}
+	}
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.Name == "init" {
+				return false
+			}
+		case *ast.GenDecl:
+			if d.Tok == token.VAR {
+				for _, spec := range d.Specs {
+					if len(spec.(*ast.ValueSpec).Values) != 0 {
+						return false
 					}
 				}
 			}

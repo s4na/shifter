@@ -1,0 +1,200 @@
+package main
+
+// Query methods create a fresh relation. A collection's foreign key
+// survives filtering, joins and projections, including on deletion.
+type relation struct {
+	v                  *vm
+	model              *modelSpec
+	scope              string
+	scopeValue         any
+	conditions         string
+	params             []any
+	order, join, group string
+	includes           []string
+	limit              *int64
+	lock, negate       bool
+	loaded             *list
+}
+
+func ormHash(x any) *dict {
+	d, ok := x.(*dict)
+	ormCheck(ok && d != nil)
+	return d
+}
+
+func (r *relation) copy() *relation {
+	q := *r
+	q.params = append([]any(nil), r.params...)
+	q.loaded = nil
+	return &q
+}
+
+func (c *frame) relate(r *relation, name string, args []any, b block) (any, bool) {
+	ormCheck(!r.negate || name == "not")
+	switch name {
+	case "where", "not", "order", "joins", "preload", "lock", "group", "limit":
+		ormCheck(b == nil)
+		return r.chain(name, args), true
+	case "find":
+		ormCheck(len(args) == 1 && b == nil)
+		return r.copy().find(args[0]), true
+	case "find_by", "exists?":
+		ormCheck((len(args) == 1 || name == "exists?" && len(args) == 0) && b == nil)
+		q := r.copy()
+		if len(args) > 0 {
+			q.where(ormHash(args[0]), false)
+		}
+		result := q.first()
+		if name == "exists?" {
+			return result != nil, true
+		}
+		return result, true
+	case "first":
+		ormCheck(len(args) == 0 && b == nil)
+		q := r.copy()
+		if q.order == "" {
+			q.order = q.model.pk
+		}
+		return q.first(), true
+	case "pluck":
+		ormCheck(len(args) > 0 && b == nil)
+		return r.pluck(args), true
+	case "count":
+		ormCheck(len(args) == 0 && b == nil)
+		return r.count(), true
+	case "insert", "upsert":
+		ormCheck(b == nil)
+		return r.insert(name, args), true
+	case "delete_all":
+		ormCheck(len(args) == 0 && b == nil)
+		return r.deleteAll(), true
+	case "to_a":
+		ormCheck(len(args) == 0 && b == nil)
+		return r.records(), true
+	case "index_by", "map", "each", "sum", "as_json", "length", "size", "empty?", "any?", "include?":
+		return c.primitive(r.records(), name, args, b)
+	}
+	return nil, false
+}
+
+func (r *relation) chain(name string, args []any) *relation {
+	q := r.copy()
+	switch name {
+	case "where", "not":
+		if name == "where" && len(args) == 0 {
+			q.negate = true
+			return q
+		}
+		ormCheck((name == "where" || r.negate) && len(args) == 1)
+		q.negate = false
+		q.where(ormHash(args[0]), name == "not")
+	case "preload":
+		ormCheck(len(args) > 0)
+		q.includes = append([]string(nil), r.includes...)
+		for _, a := range args {
+			key := ormName(a)
+			q.link(key)
+			q.includes = append(q.includes, key)
+		}
+	case "lock":
+		ormCheck(len(args) == 0)
+		q.lock = true
+	default:
+		ormCheck(len(args) == 1)
+		switch name {
+		case "order":
+			ormCheck(q.order == "")
+			q.order = ormName(args[0])
+		case "group":
+			ormCheck(q.group == "")
+			q.group = ormName(args[0])
+		case "joins":
+			ormCheck(q.join == "")
+			q.join = ormName(args[0])
+			q.link(q.join)
+		case "limit":
+			n, ok := args[0].(int64)
+			ormCheck(ok && n >= 0)
+			q.limit = &n
+		}
+	}
+	return q
+}
+
+func (r *relation) find(id any) *object {
+	if id != nil {
+		r.where(hash(r.model.pk, ormScalar(id)), false)
+		if found := r.first(); found != nil {
+			return found.(*object)
+		}
+	}
+	raise("ActiveRecord::RecordNotFound")
+	return nil
+}
+
+func (r *relation) first() any {
+	if r.limit != nil && *r.limit == 0 {
+		return nil
+	}
+	n := int64(1)
+	r.limit = &n
+	items := r.records()
+	if len(*items) == 0 {
+		return nil
+	}
+	return (*items)[0]
+}
+
+func (r *relation) records() *list {
+	if r.loaded != nil {
+		return r.loaded
+	}
+	out := array()
+	r.read(nil, false, func(cols []string, values []any) {
+		d := hash()
+		for i, key := range cols {
+			d.Put(key, values[i])
+		}
+		*out = append(*out, &object{name: r.model.owner, attrs: d, persisted: true})
+	})
+	for _, name := range r.includes {
+		r.preload(out, name)
+	}
+	r.loaded = out
+	return out
+}
+
+func (r *relation) pluck(fields []any) *list {
+	out := array()
+	r.read(fields, false, func(_ []string, v []any) {
+		if len(v) == 1 {
+			*out = append(*out, v[0])
+		} else {
+			*out = append(*out, array(v...))
+		}
+	})
+	return out
+}
+
+func (r *relation) count() any {
+	ormCheck(r.limit == nil && r.order == "" && !r.lock)
+	var total int64
+	var fields []any
+	result := hash()
+	if r.group != "" {
+		fields = []any{r.group}
+	}
+	r.read(fields, true, func(_ []string, v []any) {
+		n, ok := v[len(v)-1].(int64)
+		ormCheck(ok)
+		if len(fields) > 0 {
+			result.Put(v[0], n)
+		} else {
+			total = n
+		}
+	})
+	if len(fields) > 0 {
+		return result
+	}
+	return total
+}

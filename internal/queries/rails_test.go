@@ -18,11 +18,26 @@ func modelFile(t *testing.T, dir, name, code string) {
 	}
 }
 
+func writeSchema(t *testing.T, root, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, "db"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "db/schema.rb"), []byte("ActiveRecord::Schema.define do\n"+body+"\nend"), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRailsScopeExpressions(t *testing.T) {
 	t.Setenv("RUBYOPT", "-rmissing_setup")
 	root := t.TempDir()
 	modelFile(t, root, "application_record.rb", `class ApplicationRecord < ActiveRecord::Base
   primary_abstract_class
+end`)
+	writeSchema(t, root, `create_table "supply_batches" do |t|
+ t.boolean "open"
+ t.string "label"
+ t.integer "cost"
 end`)
 	modelFile(t, root, "batch.rb", `class SupplyBatch < ApplicationRecord
   raise "do not load this model"
@@ -100,7 +115,7 @@ end`)
 func TestRailsInheritedDefaults(t *testing.T) {
 	root := t.TempDir()
 	modelFile(t, root, "bag.rb", `class Bag < ApplicationRecord
-  scope :ready, -> { where(open: true) }
+  scope :ready, -> { order(:id) }
 end`)
 	modelFile(t, root, "parent.rb", `class ApplicationRecord < ActiveRecord::Base
   primary_abstract_class
@@ -170,10 +185,10 @@ end`, 0},
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			modelFile(t, root, "bag.rb", `class Bag < ApplicationRecord
-  scope :ready, -> { where(open: true) }
+  scope :ready, -> { order(:id) }
 end
 class Parcel < ActiveRecord::Base
-  scope :ready, -> { where(open: true) }
+  scope :ready, -> { order(:id) }
 end`)
 			modelFile(t, root, "parent.rb", tt.base)
 			report, err := Rails(root)
@@ -247,5 +262,31 @@ end`)
 	r, err := Rails(root)
 	if err != nil || len(r.Queries) != 1 || r.Queries[0].Name != "tray_available" || len(r.Issues) != 2 {
 		t.Fatal(err, r)
+	}
+}
+
+func TestHashLiteralTypes(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "shelf.rb", `class Shelf < ActiveRecord::Base
+  scope :ambiguous, -> { where(quantity: "12items") }
+  scope :inverse, -> { where.not(visible: "false") }
+  scope :wrong, -> { where(label: 3) }
+  scope :typed, -> { where(quantity: 12, visible: false, label: "x") }
+  scope :bound, ->(quantity) { where(quantity:) }
+end`)
+	for _, present := range []bool{false, true} {
+		expected := 1
+		if present {
+			writeSchema(t, root, `create_table "shelves" do |t|
+ t.integer "quantity"
+ t.boolean "visible"
+ t.string "label"
+end`)
+			expected++
+		}
+		r, err := Rails(root)
+		if err != nil || len(r.Queries) != expected || len(r.Issues) != 5-expected || r.Queries[expected-1].Name != "shelf_bound" || present && r.Queries[0].Name != "shelf_typed" {
+			t.Fatal(err, r)
+		}
 	}
 }

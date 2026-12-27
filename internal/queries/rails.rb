@@ -13,8 +13,9 @@ class Scope
   COMPARISON = /\A(#{ID})\s*(=|<>|!=|<=|>=|<|>)\s*\?\z/
   ORDER = /\A(?:(?i:lower)\((#{ID})\)|(#{ID}))(?:\s+((?i:asc|desc)))?\z/
 
-  def initialize(model, fields)
+  def initialize(model, fields, schema)
     @table = identifier(ActiveSupport::Inflector.tableize(model))
+    @types = schema.fetch(@table, {})
     @fields = fields
     @args = []
     @conditions = []
@@ -89,6 +90,21 @@ class Scope
     end
   end
 
+  # Hash conditions are serialized by the model. A SQL fragment with a
+  # placeholder has no such column-specific casting step.
+  def typed_value(field, node)
+    node = node.value if node.is_a?(Prism::ImplicitNode)
+    kind = case node
+    when Prism::IntegerNode then "integer"
+    when Prism::StringNode then "string"
+    when Prism::TrueNode, Prism::FalseNode then "boolean"
+    end
+    if kind && @types[field[1...-1]] != kind
+      raise Unsupported, "literal requires a matching column type in db/schema.rb"
+    end
+    value(node)
+  end
+
   def predicate(args)
     if args.length == 2 && args.first.is_a?(Prism::StringNode) &&
         (match = COMPARISON.match(args.first.unescaped))
@@ -96,7 +112,7 @@ class Scope
     end
     raise Unsupported, "unsupported predicate" unless args.one?
     pairs(args.first).map do |field, node|
-      node.is_a?(Prism::NilNode) ? "#{field} IS NULL" : "#{field} = #{value(node)}"
+      node.is_a?(Prism::NilNode) ? "#{field} IS NULL" : "#{field} = #{typed_value(field, node)}"
     end.join(" AND ")
   end
 
@@ -198,7 +214,8 @@ class Reader
     node.child_nodes.compact.each { |child| collect(file, child, model, context) }
   end
 
-  def read(files)
+  def read(files, schema)
+    @schema = schema
     files.each do |file, source|
       result = Prism.parse(source)
       abort "#{file}:#{result.errors.first.location.start_line}: syntax error" unless result.success?
@@ -278,8 +295,8 @@ class Reader
     end
     raise Unsupported, "duplicate declaration" if @declarations[[model, args.first.unescaped]] > 1
     name = "#{ActiveSupport::Inflector.underscore(model.name.to_s)}_#{args.first.unescaped}"
-    Scope.new(model.name.to_s, fields).compile(args.last).merge(name:)
+    Scope.new(model.name.to_s, fields, @schema).compile(args.last).merge(name:)
   end
 end
 
-puts JSON.generate(Reader.new.read(JSON.parse(STDIN.read)))
+puts JSON.generate(Reader.new.read(*JSON.parse(STDIN.read)))

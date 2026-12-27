@@ -1,0 +1,167 @@
+package main
+
+import (
+	"bufio"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func nativeResponse(h http.Handler, verb, path, badge, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(verb, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if badge != "" {
+		req.Header.Set("X-Badge", badge)
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	return out
+}
+
+func TestRequests(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	sqlText, err := os.ReadFile("schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(sqlText)); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHandler(db, "sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][]any
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for i, args := range cases {
+		out := nativeResponse(h, args[0].(string), args[1].(string), args[2].(string), args[3].(string))
+		if out.Code != int(args[4].(float64)) || out.Body.String() != args[5] {
+			t.Fatalf("case %d returned %d %q", i, out.Code, out.Body.String())
+		}
+	}
+}
+
+func TestServices(t *testing.T) {
+	var calls atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil || string(data) != "north" || r.Method != "POST" || r.URL.Path != "/sample" {
+			t.Error("unexpected request")
+		}
+		calls.Add(1)
+		io.WriteString(w, forecast)
+	}))
+	defer site.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	t.Setenv("TIDE_SITE", site.URL+"/sample")
+	t.Setenv("TIDE_CACHE", "redis://"+ln.Addr().String())
+	t.Setenv("SHIFTER_NETWORK", "")
+	h, err := NewHandler(nil, "sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := nativeResponse(h, "GET", "/forecast", "blue", ""); out.Code != 500 {
+		t.Fatal(out.Code)
+	}
+	t.Setenv("SHIFTER_NETWORK", ln.Addr().String()+","+site.Listener.Addr().String())
+	done := make(chan error, 1)
+	go func() { done <- serveCache(ln) }()
+	for range 2 {
+		out := nativeResponse(h, "GET", "/forecast", "blue", "")
+		if out.Code != 200 || out.Body.String() != "{\"levels\":[6,14]}" || out.Header().Get("X-Region") != "north" {
+			t.Fatalf("%d %s", out.Code, out.Body.String())
+		}
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing cache request")
+	}
+	if calls.Load() != 1 {
+		t.Fatal("expected one HTTP call")
+	}
+}
+
+const forecast = "{\"levels\":[3,7]}"
+
+func serveCache(ln net.Listener) error {
+	get := "*2\r\n$3\r\nGET\r\n$4\r\ntide\r\n"
+	value := fmt.Sprintf("$%d\r\n%s\r\n", len(forecast), forecast)
+	save := "*4\r\n$5\r\nSETEX\r\n$4\r\ntide\r\n$2\r\n45\r\n" + value
+	for _, pair := range [][2]string{{get, "$-1\r\n"}, {save, "+OK\r\n"}, {get, value}} {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		buf := make([]byte, len(pair[0]))
+		if _, err := io.ReadFull(bufio.NewReader(conn), buf); err != nil {
+			return err
+		}
+		if string(buf) != pair[0] {
+			return fmt.Errorf("unexpected cache message")
+		}
+		if _, err := io.WriteString(conn, pair[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Translation gaps and unimplemented transport settings must not be caught
+// as Ruby application exceptions, even by a broad rescue.
+func TestRefuseUnsupported(t *testing.T) {
+	req := httptest.NewRequest("POST", "/?field=wrong", strings.NewReader("field=right"))
+	v := runtimeFor(nil, "sqlite3", req)
+	c := &frame{v, nil, ""}
+	t.Setenv("SHIFTER_NETWORK", "localhost:80")
+	for i, run := range []func(){
+		func() { v.params() },
+		func() { c.send(nil, "missing", nil, nil) },
+		func() { c.send(array("guest"), "any?", []any{"owner"}, nil) },
+		func() {
+			c.send(klass("Redis"), "new", []any{hash(sym("url"), "redis://localhost", sym("db"), int64(4))}, nil)
+		},
+		func() {
+			c.send(klass("Net::HTTP"), "start", []any{"localhost", int64(80), hash(sym("use_ssl"), true)}, func(...any) any { return nil })
+		},
+	} {
+		func() {
+			defer func() {
+				err := recover()
+				if err == nil || v.matches(err, []string{"StandardError"}) {
+					t.Errorf("operation %d was accepted or rescuable", i)
+				}
+			}()
+			run()
+		}()
+	}
+}

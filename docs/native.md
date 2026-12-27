@@ -76,6 +76,11 @@ reads. Use either raw body reads or the JSON parameters below. Dynamic receiver 
 checked at request time. An unhandled failure or missing reply returns
 500. Earlier effects outside a transaction can persist.
 
+For arrays, `items[index]` returns a single value and `items[start, length]`
+returns a shallow copy. Negative starts count from the end. A slice that
+starts at the end is empty. A start outside the array or a negative length
+returns `nil`. The same rules apply to `slice` with integer arguments.
+
 Models support simple primary keys, direct associations, one join,
 ascending order on one field, selected reads and aggregates, transactions,
 updates, inserts, upserts with explicit update columns and scoped deletes.

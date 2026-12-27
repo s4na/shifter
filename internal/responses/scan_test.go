@@ -42,6 +42,13 @@ func install(m *web.ServeMux) {
 
 func TestOnlyStaticTerminalCallsToOriginalWriter(t *testing.T) {
 	for name, body := range map[string]string{
+		"loop initializer":      `for w.WriteHeader(201); r.Method!=""; {w.Write([]byte("done"));return}`,
+		"loop condition":        `for guard(w) {w.Write([]byte("done"));return}`,
+		"loop post":             `for ; active; w.WriteHeader(201) {if ready {w.Write([]byte("done"));return}}`,
+		"range":                 `for range values(w){http.NotFound(w,r);return}`,
+		"switch":                `switch x:=before(w);x{case true: if ready{w.WriteHeader(201);return}}`,
+		"select":                `select{case <-done(w):{w.WriteHeader(204);return}}`,
+		"loop fallthrough":      `for i:=0;i<2;i++{use(w)};w.WriteHeader(204)`,
 		"later code":            `http.NotFound(w,r); trace()`,
 		"inner function":        `func(){http.NotFound(w,r)}()`,
 		"other request":         `http.NotFound(w,other)`,

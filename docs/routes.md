@@ -165,6 +165,32 @@ Run the [request tests](../internal/routes/router/formats_test.go) with syntheti
 go test -count=1 -run '^TestPathStyles$' ./internal/routes/router
 ```
 
+## Return a constant Rack response
+
+A GET route can point to a lambda with one required parameter. Its only
+statement must be a literal Rack response, for example
+`->(_) { [200, { "content-type" => "application/json" }, ["[]"]] }`.
+Use a status between 200 and 599 except 204, 205 and 304. The only header
+must be `content-type` with one of `application/json`,
+`text/plain; charset=utf-8` or `text/html; charset=utf-8`. The body is
+an array of fixed UTF-8 strings. Shifter joins them without parsing JSON.
+It never evaluates the lambda. The router records a target such as
+`rack:0`. Use [app](applications.md) or [project](projects.md) for the reply.
+
+With `scope format: false, constraints: { token: %r{[^/]+} }`, a single
+`:token` segment can include dots. The route uses the same `go` path style
+as a Go wildcard. The parser recognizes that literal spelling only. It
+does not run source regular expressions or combine this rule with a
+different kind of capture.
+
+```sh
+go test ./internal/app -run '^TestConstantRackRoundTrip$' -count=1
+```
+
+Expect `ok`. The [round trip](../internal/app/rack_test.go) compares
+seven requests across Rails, Go and the restored Rails application.
+It includes HEAD requests and path values with dots.
+
 ## Redirect a Rails GET route
 
 A route can send a visitor to a new path without calling a controller.

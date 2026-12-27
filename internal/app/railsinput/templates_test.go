@@ -48,7 +48,7 @@ end`,
 		}
 	}
 	files["app/views/items/variant.json.erb"] = "unrelated"
-	var registered routes.Report
+	var registered routes.Registry
 	add := func(target string) {
 		registered.Routes = append(registered.Routes, routes.Route{Method: "GET", Target: target, Path: "/items"})
 	}

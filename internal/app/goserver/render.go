@@ -96,6 +96,10 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 		case "empty":
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
 		case "text":
+			// Rack strips the body even when an in-process client sends HEAD.
+			if !goOrigin && strings.HasPrefix(e.Route.Target, "rack:") {
+				fmt.Fprintf(&set.actions, "if r.Method==http.MethodHead {send(w,%d,%q,\"\");return}\n", e.Status, e.MediaType())
+			}
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
 		case endpoint.GoCalculation:
 			if !goOrigin {

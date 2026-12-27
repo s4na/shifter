@@ -48,7 +48,7 @@ func Inspect(direction, root string) (Plan, error) {
 		p.Report, err = goinput.Inspect(root, r.Report)
 	} else {
 		p.Origin = "rails"
-		p.Report, err = railsinput.Inspect(root, r.Report)
+		p.Report, err = railsinput.Inspect(root, r)
 	}
 	if err != nil {
 		return Plan{}, err

@@ -44,7 +44,7 @@ end`,
 		"filter":   {"order(:id)", "where(hidden: true)"},
 		"load":     {"shelf.books", "shelf.books.first"},
 	}
-	var registered routes.Report
+	var registered routes.Registry
 	for name, replacement := range cases {
 		klass := strings.ToUpper(name[:1]) + name[1:] + "Controller"
 		s := strings.Replace(source, "BooksController", klass, 1)
@@ -70,7 +70,7 @@ end`,
 		path := mutation[0]
 		before := files[path]
 		files[path] = strings.Replace(before, mutation[1], mutation[2], 1)
-		report, err := Inspect(railsActionFiles(t, files), routes.Report{Routes: []routes.Route{e.Route}})
+		report, err := Inspect(railsActionFiles(t, files), routes.Registry{Report: routes.Report{Routes: []routes.Route{e.Route}}})
 		if err != nil || len(report.Endpoints) > 0 || len(report.Issues) == 0 {
 			t.Fatal(mutation, report, err)
 		}

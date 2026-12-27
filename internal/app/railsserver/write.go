@@ -22,32 +22,34 @@ end
 func writeRailsMutation(b, models *strings.Builder, e endpoint.Spec, index int) {
 	w := e.Write
 	klass := fmt.Sprintf("ShiftedRecord%d", index)
-	fmt.Fprintf(models, "class %s < ActiveRecord::Base\n  self.table_name = %s\nend\n", klass, rubyQuote(w.Table))
+	fmt.Fprintf(models, "class %s < ActiveRecord::Base\n  self.table_name = %s\n", klass, rubyQuote(w.Table))
+	for _, name := range w.RequiredStrings {
+		fmt.Fprintf(models, "  validates %s, presence: true\n", rubyQuote(name))
+	}
+	models.WriteString("end\n")
 	b.WriteString(`    return head(:service_unavailable) unless SHIFTED_WRITES
     return head(:bad_request) unless request.query_string.empty?
 `)
+	findFirst := len(w.RequiredStrings) > 0 && w.Action == "update"
 	if w.Filter != nil {
 		b.WriteString(`    return head(415) unless request.media_type == "application/json"
     return head(413) if request.content_length.to_i > 1_048_576
     input = ActionController::Parameters.new(request.request_parameters)
 `)
-		fields, root, _ := endpoint.Permitted(*w.Filter)
-		keys := make([]string, len(fields))
-		for i, f := range fields {
-			keys[i] = rubyQuote(f.Key)
+		if !findFirst {
+			b.WriteString(filteredAttributes(w))
 		}
-		if w.Filter.Mode == "expect" {
-			fmt.Fprintf(b, "    attrs = input.expect(%s => [%s])\n", rubyQuote(root), strings.Join(keys, ", "))
-		} else {
-			fmt.Fprintf(b, "    object = input.require(%s)\n    return head(:bad_request) unless object.is_a?(ActionController::Parameters)\n    attrs = object.permit(%s)\n", rubyQuote(root), strings.Join(keys, ", "))
-		}
-		fmt.Fprintf(b, "    return head(:bad_request) unless (attrs.keys - [%s]).empty?\n", strings.Join(keys, ", "))
 	}
 	fmt.Fprintf(b, "    body = %s.transaction do\n", klass)
 	if w.Action == "create" {
 		fmt.Fprintf(b, "      record = %s.create!(attrs)\n", klass)
 	} else {
 		fmt.Fprintf(b, "      record = %s.find(request.path_parameters.fetch(%s.to_sym))\n", klass, rubyQuote(w.PathKey))
+		if findFirst {
+			for line := range strings.Lines(filteredAttributes(w)) {
+				b.WriteString("  " + line)
+			}
+		}
 		if w.Action == "update" {
 			b.WriteString("      record.update!(attrs)\n")
 		} else {
@@ -59,13 +61,31 @@ func writeRailsMutation(b, models *strings.Builder, e endpoint.Spec, index int) 
 	} else {
 		b.WriteString("      \"\"\n")
 	}
-	fmt.Fprintf(b, `    end
-    reply(%d, %s, body)
-  rescue ActionController::ParameterMissing, ActionDispatch::Http::Parameters::ParseError
+	fmt.Fprintf(b, "    end\n    reply(%d, %s, body)\n", e.Status, rubyQuote(e.ContentType))
+	if len(w.RequiredStrings) > 0 {
+		fmt.Fprintf(b, "  rescue ActiveRecord::RecordInvalid => e\n    reply(422, %s, e.record.errors.to_json)\n", rubyQuote(e.ContentType))
+	}
+	b.WriteString(`  rescue ActionController::ParameterMissing, ActionDispatch::Http::Parameters::ParseError
     head :bad_request
   rescue ActiveRecord::RecordNotFound
     head :not_found
   rescue ActiveRecord::ActiveRecordError
     head :internal_server_error
-`, e.Status, rubyQuote(e.ContentType))
+`)
+}
+
+func filteredAttributes(w *endpoint.Write) string {
+	var b strings.Builder
+	fields, root, _ := endpoint.Permitted(*w.Filter)
+	keys := make([]string, len(fields))
+	for i, f := range fields {
+		keys[i] = rubyQuote(f.Key)
+	}
+	if w.Filter.Mode == "expect" {
+		fmt.Fprintf(&b, "    attrs = input.expect(%s => [%s])\n", rubyQuote(root), strings.Join(keys, ", "))
+	} else {
+		fmt.Fprintf(&b, "    object = input.require(%s)\n    return head(:bad_request) unless object.is_a?(ActionController::Parameters)\n    attrs = object.permit(%s)\n", rubyQuote(root), strings.Join(keys, ", "))
+	}
+	fmt.Fprintf(&b, "    return head(:bad_request) unless (attrs.keys - [%s]).empty?\n", strings.Join(keys, ", "))
+	return b.String()
 }

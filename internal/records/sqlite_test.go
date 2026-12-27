@@ -31,8 +31,8 @@ create table kinds (code TEXT, title TEXT, primary key(code)) without rowid
 		{"plans", "code", []Column{
 			{"code", "integer", false}, {"slug", "string", false}, {"comment", "string", true}, {"kind_id", "integer", true},
 			{"weight", "float", true}, {"published", "boolean", false}, {"payload", "binary", true}, {"updated", "datetime", true},
-		}},
-		{"kinds", "code", []Column{{"code", "string", false}, {"title", "string", true}}},
+		}, nil},
+		{"kinds", "code", []Column{{"code", "string", false}, {"title", "string", true}}, nil},
 	}
 	if err != nil || len(r.Issues) > 0 || !reflect.DeepEqual(r.Tables, want) {
 		t.Fatalf("%v %+v", err, r)

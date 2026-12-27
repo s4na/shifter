@@ -2,6 +2,7 @@
 # action name, a filter declaration or a model call in isolation.
 class RecordWrite
   include Syntax
+  include PresenceBranches
 
   RESERVED = %w[type lock_version created_at created_on updated_at updated_on].freeze
   IDENTIFIER = /\A[a-z_][a-z_0-9]*\z/
@@ -13,18 +14,24 @@ class RecordWrite
   end
 
   def compile(nodes)
-    code, record = response(nodes.last)
-    call, lookup = operation(nodes[0...-1], record)
+    conditional = nodes.last.is_a?(Prism::IfNode)
+    if conditional
+      code, record, steps = checked_write(nodes)
+    else
+      code, record = response(nodes.last)
+      steps = nodes[0...-1]
+    end
+    call, lookup = operation(steps, record)
     args = arguments(call)
     if @verb == "POST"
-      raise Unsupported, "expected create!" unless call.name == :create!
-      schema = table(call.receiver)
+      raise Unsupported, "expected record creation" unless call.name == (conditional ? :new : :create!)
+      schema, required = table(call.receiver)
       write = { action: "create" }
     else
       lookup ||= call.receiver
       parameter = single(arguments(lookup))
       raise Unsupported, "expected find by primary key" unless lookup.name == :find
-      schema = table(lookup.receiver)
+      schema, required = table(lookup.receiver)
       path_key = path(parameter)
       if @verb == "DELETE"
         unless %i[destroy destroy!].include?(call.name) && args.empty? && !record
@@ -32,11 +39,22 @@ class RecordWrite
         end
         write = { action: "destroy", path_key: }
       else
-        raise Unsupported, "expected update!" unless %w[PATCH PUT].include?(@verb) && call.name == :update!
+        unless %w[PATCH PUT].include?(@verb) && call.name == (conditional ? :update : :update!)
+          raise Unsupported, "expected record update"
+        end
         write = { action: "update", path_key: }
       end
     end
     fields = schema.fetch("columns")
+    if conditional
+      raise Unsupported, "missing presence validation" if required.empty?
+      if @verb == "POST" && required.intersect?(Array(schema["defaults"]))
+        raise Unsupported, "presence validation uses a column default"
+      end
+      write[:required_strings] = required
+    elsif @verb != "DELETE" && required.any?
+      raise Unsupported, "unhandled validation failure"
+    end
     write[:table] = schema.fetch("name")
     write[:record] = true if record
     write[:filter] = filter(single(args), fields) unless @verb == "DELETE"
@@ -83,11 +101,15 @@ class RecordWrite
   def table(node)
     raise Unsupported, "expected a direct model" unless node.is_a?(Prism::ConstantReadNode)
     model = node.name.to_s
-    _, scopes = @classes.model(model, ActiveSupport::Inflector.camelize(@controller) + "Controller")
-    raise Unsupported, "overridden model operation" if (scopes.keys & %w[create! find]).any?
     table = ActiveSupport::Inflector.tableize(model)
     schema = single(Array(@input.dig("records", "tables")).select { |t| t["name"] == table })
     fields = schema.fetch("columns")
+    controller = ActiveSupport::Inflector.camelize(@controller) + "Controller"
+    columns = fields.map { |f| f.fetch("name") }
+    _, scopes, required = @classes.model(model, controller, columns:)
+    raise Unsupported, "overridden model operation" if scopes.keys.intersect?(%w[create! find new validates])
+    strings = fields.select { |f| f["kind"] == "string" }.map { |f| f.fetch("name") }
+    raise Unsupported, "expected presence on a text column" unless (required - strings).empty?
     require "active_record"
     plain = fields.all? do |field|
       key = field.fetch("name")
@@ -97,7 +119,7 @@ class RecordWrite
     unless plain && schema["key"] == "id" && fields.any? { |f| f["name"] == "id" && f["kind"] == "integer" }
       raise Unsupported, "expected plain writable columns and integer primary key"
     end
-    schema
+    [schema, required]
   end
 
   def path(parameter)

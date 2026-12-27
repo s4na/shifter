@@ -11,6 +11,8 @@ type Table struct {
 	Name    string   `json:"name"`
 	Key     string   `json:"key"`
 	Columns []Column `json:"columns"`
+	// Defaults names Rails columns with a default option. Never evaluate its value.
+	Defaults []string `json:"defaults,omitempty"`
 }
 
 type Issue struct {

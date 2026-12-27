@@ -108,6 +108,7 @@ class SchemaReader
     end
     @key = nil
     @columns = {}
+    @defaults = []
     id = opts[:id]
     if id.is_a?(Prism::HashNode)
       id = options(id, %i[type default limit])[:type]
@@ -126,7 +127,9 @@ class SchemaReader
     end
     @line = block.location.start_line
     raise Unsupported, "missing single primary key" unless @key
-    { name:, key: @key, columns: @columns.values }
+    result = { name:, key: @key, columns: @columns.values }
+    result[:defaults] = @defaults unless @defaults.empty?
+    result
   end
 
   def read_column(call)
@@ -153,6 +156,7 @@ class SchemaReader
       type = "datetime"
     end
     raise Unsupported, "missing column name" if names.empty?
+    @defaults.concat(names) if opts.key?(:default)
     names.each { |name| add(name, type, primary || type == "primary_key", null) }
   end
 

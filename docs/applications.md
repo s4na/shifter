@@ -230,7 +230,7 @@ ruby demo/changes.rb
 
 Both generated servers reject writes with **503** by default. The demo
 checks this before enabling writes against disposable databases. It runs
-15 successive requests in the source Rails app, the generated Go server
+22 successive requests in the source Rails app, the generated Go server
 and the restored Rails API. A separate connection reads the stored rows
 after every request, including failures caused by a duplicate label or a
 missing parameter. For framework exceptions only the status and rows are
@@ -258,7 +258,18 @@ always rejects writes. The generated server runs one transaction per write.
   columns and exclude the primary key. Send values matching the column
   types. Implicit casts, automatic wrapping, malformed payloads, default
   values and error bodies may differ.
-- Model validations, automatic timestamps, callbacks, optimistic locking,
+- For required text, use `validates :label, presence: true` on the model.
+  Create with `new` followed by `if record.save`, or find by id and use
+  `if record.update(attributes)`. Render the record with 201 on creation
+  or 200 on update. In the else branch render that record's `errors` as
+  JSON with 422. The report lists these columns in `write.required_strings`.
+  On update, the server checks omitted fields against the stored row in
+  the same transaction. An absent row produces 404 before a parameter
+  error for a well-formed JSON object. A blank value leaves the row unchanged.
+  The demo covers null, empty, omitted and whitespace-only values.
+  Use the standard English messages and no defaults on required fields
+  for creation. Custom messages and conditional validators are unsupported.
+- Other model validations, automatic timestamps, callbacks, optimistic locking,
   scoped lookups, tenant checks and transactions spanning multiple writes
   are unsupported. Check triggers and cascading deletes separately.
 

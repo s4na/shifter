@@ -54,6 +54,18 @@ func validateWrite(e Spec) error {
 	if columns["id"] != "integer" || columns["type"] != "" || columns["lock_version"] != "" {
 		return fmt.Errorf("expected plain integer primary key")
 	}
+	if w.RequiredStrings != nil {
+		if !w.Record || len(w.RequiredStrings) == 0 || w.Action == "create" && e.Status != 201 || w.Action == "update" && e.Status != 200 {
+			return fmt.Errorf("expected conditional record response")
+		}
+		seen := map[string]bool{}
+		for _, name := range w.RequiredStrings {
+			if columns[name] != "string" || seen[name] {
+				return fmt.Errorf("expected distinct required text columns")
+			}
+			seen[name] = true
+		}
+	}
 	if w.Action == "destroy" {
 		return nil
 	}

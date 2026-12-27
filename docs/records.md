@@ -37,7 +37,10 @@ go test -count=1 ./internal/records
 Each direction produces source for one table and a `records.json` report.
 For an existing app, pass a schema file describing the final database state.
 Omit the destination to inspect tables, primary keys, columns, types, nullability
-and issues as JSON. Unsupported declarations stop generation. After review,
+and issues as JSON. For Rails, `defaults` lists the names of explicitly
+declared columns with a `default:` option. Shifter does not read the value
+into the report or run expressions to compute it.
+Unsupported declarations stop generation. After review,
 `records --partial to-go` or `records --partial to-rails` can generate a subset.
 Keep both inputs and outputs private.
 

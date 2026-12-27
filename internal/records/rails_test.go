@@ -43,18 +43,18 @@ end`))
 			{"details", "json", true},
 			{"created_at", "datetime", false},
 			{"updated_at", "datetime", false},
-		}},
+		}, []string{"locked", "details"}},
 		{"parcels", "tracking", []Column{
 			{"tracking", "uuid", false},
 			{"seal", "binary", true},
 			{"arrival", "date", false},
 			{"parent_ref", "uuid", true},
 			{"note", "string", true},
-		}},
+		}, nil},
 		{"counters", "label", []Column{
 			{"label", "string", false},
 			{"total", "integer", false},
-		}},
+		}, nil},
 	}
 	if !reflect.DeepEqual(report.Tables, want) {
 		t.Fatalf("got %+v, want %+v", report.Tables, want)

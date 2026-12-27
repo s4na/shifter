@@ -153,9 +153,13 @@ class Declarations
     else raise Unsupported, "untranslated model inheritance"
     end
     # Even a read can run callbacks or use custom JSON serialization.
-    scopes = {}
+    scopes, required = {}, []
     statements(klass.body).each do |decl|
       args = arguments(decl)
+      if decl.name == :validates && !decl.receiver
+        required.concat(presence_fields(args, columns))
+        next
+      end
       if %i[has_many belongs_to].include?(decl.name) && !decl.receiver && args.one? && args.first.is_a?(Prism::SymbolNode)
         label = name(args.first)
         if columns.include?(label) || %w[attributes as_json serializable_hash read_attribute to_json].include?(label)
@@ -173,6 +177,41 @@ class Declarations
       raise Unsupported, "ambiguous scope" if scopes.key?(scope_name)
       scopes[scope_name] = decl
     end
-    [file, scopes]
+    raise Unsupported, "duplicate presence validation" unless required.uniq == required
+    verify_presence_validator(key, klass.superclass.slice) if required.any?
+    [file, scopes, required]
+  end
+
+  private
+
+  # Rails resolves the validator constant on the model. A declaration in a
+  # second file can replace the built-in validator without reopening the model.
+  def verify_presence_validator(model, parent)
+    owners = [model, parent, "ActiveRecord::Base", "ActiveRecord::Validations", "ActiveModel::Validations"]
+    owners.each do |owner|
+      key = "#{owner}::PresenceValidator"
+      if declared?(key)
+        raise Unsupported, "overridden presence validator"
+      end
+    end
+  end
+
+  # Only explicit presence declarations. Conditions, custom messages and
+  # extra validators can change when a write fails or what errors it returns.
+  def presence_fields(args, columns)
+    options = args.last
+    unless args.size >= 2 && options.is_a?(Prism::KeywordHashNode)
+      raise Unsupported, "expected literal presence validation"
+    end
+    rules = pairs(options, options: true)
+    unless rules.keys == ["presence"] && rules["presence"].is_a?(Prism::TrueNode)
+      raise Unsupported, "unsupported validation options"
+    end
+    args[0...-1].map do |key|
+      unless key.is_a?(Prism::SymbolNode) && columns.include?(key.unescaped)
+        raise Unsupported, "expected validation on a known column"
+      end
+      key.unescaped
+    end
   end
 end

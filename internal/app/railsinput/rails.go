@@ -7,6 +7,7 @@ import (
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/railsinput/catalog"
 	"github.com/s4na/shifter/internal/app/railsinput/read"
+	"github.com/s4na/shifter/internal/app/railsinput/write"
 	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
@@ -17,16 +18,13 @@ var declarations string
 //go:embed record_loader.rb
 var recordLoader string
 
-//go:embed record_write.rb
-var recordWrite string
-
 //go:embed health.rb
 var health string
 
 //go:embed actions.rb
 var actions string
 
-var railsActions = railsparse.WithSyntax(railsparse.CallbackSequence(), recordLoader, declarations, read.Program(), recordWrite, health, actions)
+var railsActions = railsparse.WithSyntax(railsparse.CallbackSequence(), recordLoader, declarations, read.Program(), write.Program(), health, actions)
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.

@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/s4na/shifter/internal/routes/gopattern"
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -624,8 +625,8 @@ func (g *goScan) register(c *ast.CallExpr, env goStrings) {
 		return
 	}
 	p := g.pos.PositionFor(c.Pos(), false)
-	method, path := goPattern(pattern)
-	route := Route{Method: method, Path: path, Target: target, File: p.Filename, Line: p.Line, PathStyle: goSegment}
+	parsed := gopattern.Parse(pattern)
+	route := Route{Method: parsed.Method, Path: parsed.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: goSegment}
 	if !portable(route) {
 		g.issue(c, "unsupported Go method or path")
 		return
@@ -647,7 +648,8 @@ func (g *goScan) register(c *ast.CallExpr, env goStrings) {
 				}
 				break
 			}
-			if overlapsGoRoute(prev, route) {
+			earlier := gopattern.Pattern{Method: prev.Method, Path: prev.Path}
+			if earlier.MayShadow(parsed) {
 				g.issue(c, "overlapping patterns may require more specific routes first")
 				break
 			}
@@ -684,69 +686,4 @@ func (g *goScan) handler(x ast.Expr) string {
 		}
 	}
 	return ""
-}
-
-func goPattern(pattern string) (string, string) {
-	i := strings.IndexAny(pattern, " \t")
-	if i == -1 {
-		return "", ""
-	}
-	method, path := pattern[:i], strings.TrimLeft(pattern[i:], " \t")
-	if path == "/{$}" {
-		return method, "/"
-	}
-	if path == "/" || strings.ContainsAny(path, ":*") {
-		return "", ""
-	}
-	parts := strings.Split(path, "/")
-	for i, part := range parts {
-		if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
-			key := part[1 : len(part)-1]
-			if name, tail := strings.CutSuffix(key, "..."); tail {
-				parts[i] = "*" + name
-			} else {
-				parts[i] = ":" + key
-			}
-		}
-	}
-	return method, strings.Join(parts, "/")
-}
-
-// Warn when an earlier path could consume a later, more specific path or
-// when two patterns conflict under ServeMux's specificity rules.
-func overlapsGoRoute(a, b Route) bool {
-	if a.Method != b.Method && !(a.Method == "GET" && b.Method == "HEAD") {
-		return false
-	}
-	x, y := a.Path[1:], b.Path[1:]
-	first, second := false, a.Method != b.Method
-	for {
-		u, restX, moreX := strings.Cut(x, "/")
-		v, restY, moreY := strings.Cut(y, "/")
-		if strings.HasPrefix(u, "*") {
-			return true
-		}
-		if strings.HasPrefix(v, "*") {
-			return second
-		}
-		if (u == "") != (v == "") {
-			return false
-		}
-		left, right := strings.HasPrefix(u, ":"), strings.HasPrefix(v, ":")
-		switch {
-		case !left && !right && u != v:
-			return false
-		case left && !right:
-			second = true
-		case !left && right:
-			first = true
-		}
-		if moreX != moreY {
-			return false
-		}
-		if !moreX {
-			return second || !first
-		}
-		x, y = restX, restY
-	}
 }

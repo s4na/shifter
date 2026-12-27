@@ -42,6 +42,11 @@ end`,
 		"variant":     {list, block},
 		"ambiguous":   {list, `json.array! @items, partial: "items/row", as: :entry`},
 	}
+	for _, key := range []string{"output_buffer", "lookup_context", "view_renderer", "view_flow", "virtual_path", "current_template"} {
+		actions["reserved_"+key] = [2]string{
+			strings.ReplaceAll(list, "@items", "@"+key), strings.ReplaceAll(block, "@items", "@"+key),
+		}
+	}
 	files["app/views/items/variant.json.erb"] = "unrelated"
 	var registered routes.Report
 	add := func(target string) {

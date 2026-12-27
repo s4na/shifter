@@ -3,6 +3,11 @@
 class ViewProjection
   include Syntax
 
+  # These names belong to the Action View rendering context. Assigning
+  # a record there can replace the renderer or lose the record itself.
+  RESERVED = %i[@lookup_context @view_renderer @current_template @view_flow
+                @output_buffer @virtual_path @view_context_class @original_config].freeze
+
   def initialize(input, route, framework)
     @input, @route, @framework = input, route, framework
   end
@@ -15,7 +20,8 @@ class ViewProjection
         name(formats.elements.first) == "json"
       raise Unsupported, "expected a layout-free JSON template"
     end
-    unless assignment.is_a?(Prism::InstanceVariableWriteNode) && assignment.name.to_s.match?(/\A@[a-z]\w*\z/)
+    unless assignment.is_a?(Prism::InstanceVariableWriteNode) &&
+        !RESERVED.include?(assignment.name) && assignment.name.to_s.match?(/\A@[a-z]\w*\z/)
       raise Unsupported, "expected a view instance variable"
     end
 

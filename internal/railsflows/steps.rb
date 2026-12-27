@@ -102,7 +102,9 @@ class ActionSteps
       segment = hook("segment", arg, nil, inspect_expression(arg))
       "origin"
     end
-    { op: "reply", reply: at(node), key: option && hook(option, node), segment: }
+    key = option && hook(option, node)
+    flash = hook("flash", node, "flash") if r["flash"]
+    { op: "reply", reply: at(node), key:, segment:, flash: }.compact
   end
 
   def branch(node, terminal, depth)

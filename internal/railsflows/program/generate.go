@@ -24,8 +24,8 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters, Paths, Views, Bodies, Rescues bool
-	Data                                            string
+	Replies, Filters, Paths, Views, Bodies, Rescues, Flashes bool
+	Data                                                     string
 }
 
 func (l libraries) Inputs() bool { return l.Filters || l.Paths }
@@ -119,6 +119,7 @@ func (report Report) Generate() (map[string][]byte, error) {
 		}
 		output.Rescues = output.Rescues || len(f.Rescues) != 0
 		output.Replies = output.Replies || v.replies
+		output.Flashes = output.Flashes || v.flashes
 	}
 	data, err := json.Marshal(report.Flows)
 	if err != nil {
@@ -146,6 +147,7 @@ func (report Report) Generate() (map[string][]byte, error) {
 type verifier struct {
 	hooks     map[string]string
 	replies   bool
+	flashes   bool
 	operation bool
 }
 
@@ -179,6 +181,13 @@ func (v *verifier) check(steps []Step, depth int) bool {
 				return false
 			}
 			delete(v.hooks, step.Segment)
+		}
+		if step.Flash != "" {
+			if step.Op != "reply" || kind != "origin" || v.hooks[step.Flash] != "flash" {
+				return false
+			}
+			delete(v.hooks, step.Flash)
+			v.flashes = true
 		}
 		switch step.Op {
 		case "if", "unless":

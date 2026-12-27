@@ -142,6 +142,20 @@ SHIFTER_FLOWS
   end
   private_constant :Check
 
+  # The lexical loop key distinguishes nested declarations, including
+  # loops that reuse a variable name. Keep frame data request-local.
+  ITEMS = Object.new.freeze
+  private_constant :ITEMS
+
+  def self.item(state, key)
+    state.fetch(ITEMS).fetch(key)
+  end
+
+  def self.indexed(rows)
+    return unless rows.is_a?(Array)
+    rows.each_with_index.map { |row, index| [index, row] }
+  end
+
   class Request
     def initialize(env, calls, replies, shared)
       @env, @calls, @replies = env, calls, replies
@@ -166,6 +180,9 @@ SHIFTER_FLOWS
     def run(steps, checked = nil)
       steps.each do |step|
         case step.fetch("op")
+        when "range"
+          result = iterate(step)
+          return result if result
         when "run"
           invoke(step)
         when "input"
@@ -185,6 +202,26 @@ SHIFTER_FLOWS
           result = run(step.fetch(branch, []), value)
           return result if result
         end
+      end
+      nil
+    end
+
+    def iterate(step)
+      key = step.fetch("key")
+      header = step.fetch("range")
+      pairs = header.key?("strings") ? ShiftedFlows.indexed(header.fetch("strings")) : invoke(step)
+      return [501, {}, []] unless pairs.is_a?(Array) && pairs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
+
+      items = @state[ITEMS] ||= {}
+      begin
+        pairs.each do |pair|
+          items[key] = pair.dup.freeze
+          result = run(step.fetch("then"))
+          return result if result
+        end
+      ensure
+        items.delete(key)
+        @state.delete(ITEMS) if items.empty?
       end
       nil
     end

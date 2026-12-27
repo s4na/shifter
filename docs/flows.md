@@ -274,6 +274,38 @@ entries must be callable. Continue to bind the outer wrapper and other
 hooks. A different receiver, a changed argument or extra work in the
 branch requires an individual hook.
 
+## Keep the order of a range loop
+
+From the repository root, run the [nested loop test](../internal/flows/iteration_test.go).
+
+```sh
+go test -count=1 -run '^TestNestedRangesReturnFromHandler$' ./internal/flows
+```
+
+Expect the test to pass. It compares Go and Rack status and body for 10
+GET and POST requests, including empty input, duplicate values and an early
+return from the inner loop.
+
+A `range` step names the loop variables in `range.index` and `range.value`.
+Its `then` steps run once per pair. A `return` exits the handler, including
+all outer loops. Use the following rules when binding hooks.
+
+- A plain `[]string` literal with constant UTF-8 values and no explicit
+  indices supplies its own pairs. Look for `range.strings`.
+- Otherwise the `range` hook supplies an array of `[key, value]` pairs in
+  iteration order. Use `ShiftedFlows.indexed(rows)` for an array of rows.
+  Pass nil as the value if only a key is declared. Invalid pairs stop
+  execution with 501 before entering the loop.
+- Inside any body hook, `ShiftedFlows.item(state, key)` returns the current
+  pair for the loop with that step's `key`. Use the outer key to read an
+  outer pair. No pair remains after its loop exits.
+
+Use fresh variables declared with `:=`. Reassignment, taking a variable's
+address, `break` and `continue` are unsupported. Only bind finite inputs.
+Check the actual type, iteration order, effects and any changes to the
+source collection yourself. A map has no fixed order. Avoid channels and
+iterator functions, especially when Shifter cannot infer a type.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one
@@ -281,11 +313,10 @@ local wrapper are considered. Shifter can keep `if`, `else if`, `else`
 and `return`. It can compare the request method with a string or a
 standard Go constant such as `http.MethodGet`. It can check the result
 of the preceding assignment against nil, a boolean or a string. More complex
-conditions need a predicate hook. A plan requires at least one branch
-and at least one supported comparison, early return check, display call
-or fixed reply.
+conditions need a predicate hook. A plan requires a supported range loop or a branch
+with a supported comparison, early return check, display call or fixed reply.
 
-Loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
+Other loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
 nested more than 24 levels are excluded. Review skipped entries under
 `parts.flows.report.issues`. For those routes, supply a complete handler.
 There is no standalone flows command or reverse conversion.

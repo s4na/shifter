@@ -3,6 +3,8 @@ package flows
 import (
 	"fmt"
 	"go/ast"
+
+	"github.com/s4na/shifter/internal/flows/iteration"
 )
 
 // Preserve lexical order. Runs of opaque statements are a single hook.
@@ -16,18 +18,10 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 	var pending []ast.Stmt
 	falls := true
 	flush := func(kind string) {
-		if len(pending) == 0 {
-			return
+		if len(pending) > 0 {
+			steps = append(steps, b.opaque(kind, pending))
+			pending = nil
 		}
-		key := b.hook(kind, pending[0].Pos(), pending[len(pending)-1].End(), "")
-		if kind == "finish" && len(pending) == 1 {
-			if render := b.render(pending[0]); render != nil {
-				b.flow.Hooks[len(b.flow.Hooks)-1].Render = render
-				b.automatic++
-			}
-		}
-		steps = append(steps, Step{Op: kind, Key: key})
-		pending = nil
 	}
 	for i := 0; i < len(list); i++ {
 		stmt := list[i]
@@ -44,6 +38,13 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			}
 			flush("finish")
 			falls = false
+		case *ast.RangeStmt:
+			flush("run")
+			loop, err := b.loop(n, depth)
+			if err != nil {
+				return nil, false, err
+			}
+			steps = append(steps, loop)
 		case *ast.IfStmt:
 			if n.Init != nil {
 				if !simple(n.Init) {
@@ -135,4 +136,33 @@ func simple(stmt ast.Stmt) bool {
 		return true
 	}
 	return false
+}
+
+func (b *builder) opaque(kind string, pending []ast.Stmt) Step {
+	key := b.hook(kind, pending[0].Pos(), pending[len(pending)-1].End(), "")
+	if kind == "finish" && len(pending) == 1 {
+		if render := b.render(pending[0]); render != nil {
+			b.flow.Hooks[len(b.flow.Hooks)-1].Render = render
+			b.automatic++
+		}
+	}
+	return Step{Op: kind, Key: key}
+}
+
+// A return exits the entire handler, but the next statement after the
+// loop is always reachable when the range has no elements.
+func (b *builder) loop(n *ast.RangeStmt, depth int) (Step, error) {
+	header := iteration.Parse(b.Package, n)
+	if header == nil {
+		return Step{}, fmt.Errorf("unsupported range declaration or variable mutation")
+	}
+	step := Step{Op: "range", Key: b.at(n.Pos()), Range: header}
+	if header.Strings == nil {
+		b.hook("range", n.Pos(), n.X.End(), "")
+	}
+	b.branches++
+	b.automatic++
+	body, _, err := b.block(n.Body.List, depth+1)
+	step.Then = body
+	return step, err
 }

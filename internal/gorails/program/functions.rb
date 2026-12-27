@@ -193,8 +193,11 @@ class ShiftedProgram
 
   def write_string(writer, text)
     obj = deref(writer)
-    if obj.is_a?(Row) && @methods.key?([obj.type, "WriteString"])
-      return typed_call(obj.type, writer, "WriteString", text)
+    if obj.is_a?(Row) && @string_writers
+      mode = @string_writers[obj.type]
+      if mode == :value || (mode == :pointer && writer.is_a?(Ref))
+        return typed_call(obj.type, writer, "WriteString", text)
+      end
     end
     call(writer, "Write", text.b)
   end

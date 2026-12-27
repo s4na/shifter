@@ -74,6 +74,9 @@ func CompileServer(files map[string]string, cfg startup.Config, roots ...model.K
 	for _, key := range p.Reachable() {
 		decl := p.Functions[key]
 		w.CheckFunction(decl)
+		if mode := w.StringWriter(decl); mode != "" {
+			w.line("(@string_writers ||= {})[" + quote(key.Owner) + "] = :" + mode)
+		}
 		callback := w.function(decl.Recv, decl.Type, decl.Body)
 		w.line(ruby("register", quote(key.Owner), quote(key.Name), callback))
 	}

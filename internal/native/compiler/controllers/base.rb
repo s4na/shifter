@@ -71,8 +71,26 @@ module BaseControllers
     used_views << binding
   end
 
+  # Rails can include any *Helper in its view context. Inlining a render
+  # must not bypass an application definition of render or its dependencies.
+  def standard_view_context?
+    return false unless defined?(ActionView::Base)
+    @types.none? do |name, node|
+      next true if name == "ActionView" || name.start_with?("ActionView::")
+      next false unless name.end_with?("Helper")
+      statements(node.body).any? do |member|
+        case member
+        when Prism::DefNode
+          member.receiver || ActionView::Base.method_defined?(member.name) ||
+            ActionView::Base.private_method_defined?(member.name)
+        when Prism::CallNode then !%i[private protected public].include?(member.name)
+        end
+      end
+    end
+  end
+
   def implicit_view?(binding, owner, body)
-    return false unless @available_views&.key?(binding)
+    return false unless @available_views&.key?(binding) && standard_view_context?
     path = binding.partition("#").first
     return false unless ActiveSupport::Inflector.underscore(owner.delete_suffix("Controller")) == path
     chain = lineage(owner)

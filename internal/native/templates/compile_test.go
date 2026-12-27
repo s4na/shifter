@@ -14,7 +14,7 @@ func TestCompileHTML(t *testing.T) {
 		"  <% else %>\n" +
 		"  <% unless @hidden %>none<% end %>\n" +
 		"  <% end %>\n"
-	got, err := Compile(input, "view1")
+	got, err := Compile(input, "view1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestCompileEachScope(t *testing.T) {
 <% c.each do |c| %><%= c.name %><% end %>
 <%= c %><%= @footer %>
 <% end %>`
-	got, err := Compile(input, "nested")
+	got, err := Compile(input, "nested", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestCompileEachScope(t *testing.T) {
 }
 
 func TestLiteralCannotIntroduceGoDeclarations(t *testing.T) {
-	got, err := Compile("\\`\")\n}\nfunc injected() { //\n<%= @name %>", "page")
+	got, err := Compile("\\`\")\n}\nfunc injected() { //\n<%= @name %>", "page", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestCompileRefusesUnsupportedTags(t *testing.T) {
 		"<%= current_user %>", "<%= @output_buffer %>", "<%= @_request %>",
 		"<%= '<%= @name %>' %>", "<%# <%= @name %> %>", "<%= private_call() %>",
 	} {
-		got, err := Compile("private-input\n"+input, "privateIdentifier")
+		got, err := Compile("private-input\n"+input, "privateIdentifier", nil)
 		if err == nil || got != "" || strings.Contains(err.Error(), "private") {
 			t.Errorf("expected no code and a source-free error for %q: %q, %v", input, got, err)
 		}
@@ -97,8 +97,51 @@ func TestCompileRefusesUnsupportedTags(t *testing.T) {
 
 func TestCompileRejectsInvalidIdentifiers(t *testing.T) {
 	for _, name := range []string{"", "_", "init", "main", "func", "page(){}\nfunc injected"} {
-		if got, err := Compile("hello", name); err == nil || got != "" {
+		if got, err := Compile("hello", name, nil); err == nil || got != "" {
 			t.Errorf("expected no generated declarations for %q", name)
 		}
+	}
+}
+
+func TestRejectUnsupportedPartialCalls(t *testing.T) {
+	for _, tag := range []string{
+		`<%= render "label" %>`, `<%= render "cards/_label" %>`, `<%= render "/cards/label" %>`,
+		`<%= render "../cards/label" %>`, `<%= render "cards/../label" %>`, `<%= render "cards//label" %>`,
+		`<%= render "cards/label.html" %>`, `<%= render "cards/#{@name}" %>`, `<%= render "cards/label' %>`,
+		`<%= render "cards/label", name: @name %>`, `<%= render @card %>`, `<%= render partial: "cards/label" %>`,
+		`<%= render "cards/label" -%>`, `<% render "cards/label" %>`, `<%== render "cards/label" %>`,
+		`<% @items.each do |render| %><%= render "cards/label" %><% end %>`,
+	} {
+		got, err := Compile(tag, "page", func(string) (string, error) {
+			t.Fatalf("unexpected lookup for %q", tag)
+			return "", nil
+		})
+		if err == nil || got != "" {
+			t.Fatalf("accepted unsupported partial call %q", tag)
+		}
+	}
+}
+
+func TestRejectNonliteralPartial(t *testing.T) {
+	for _, text := range []string{"\xff", `<%= @name %>`, `<%= render "cards/label" %>`, `<%# comment %>`, `a<%`} {
+		got, err := Compile(`<%= render "cards/label" %>`, "page", func(string) (string, error) { return text, nil })
+		if err == nil || got != "" {
+			t.Fatalf("accepted nonliteral partial %q", text)
+		}
+	}
+}
+
+func TestCompileReusesPartialAcrossBlocks(t *testing.T) {
+	const call = `<%= render "shared/cards/note" %>`
+	const text = `<strong>Card & "note"</strong>`
+	source := "<% if @visible %>" + call + "<% end %>" + strings.Repeat(call, 10)
+	code, err := Compile(source, "page", func(name string) (string, error) {
+		if name != "shared/cards/note" {
+			t.Fatalf("unexpected partial path %q", name)
+		}
+		return text, nil
+	})
+	if err != nil || strings.Count(code, "<strong>") != 1 {
+		t.Fatalf("expected only one copy of the partial, got %q, %v", code, err)
 	}
 }

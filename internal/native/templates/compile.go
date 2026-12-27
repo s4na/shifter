@@ -22,7 +22,8 @@ type block struct {
 
 // Compile returns a Go function for a single template. The caller provides
 // the strings import and the native view runtime in the generated package.
-func Compile(source, identifier string) (string, error) {
+// A nil resolver disallows render. A partial must contain only literal text.
+func Compile(source, identifier string, partial func(string) (string, error)) (string, error) {
 	if !token.IsIdentifier(identifier) {
 		return "", errors.New("invalid view identifier")
 	}
@@ -35,7 +36,9 @@ func Compile(source, identifier string) (string, error) {
 	}
 
 	var c compiler
-	fmt.Fprintf(&c.code, "func %s(c *frame) string {\nvar out strings.Builder\n", identifier)
+	var header strings.Builder
+	fmt.Fprintf(&header, "func %s(c *frame) string {\nvar out strings.Builder\n", identifier)
+	partials := map[string]int{}
 	source = strings.ReplaceAll(source, "\r\n", "\n")
 	line, atStart := 1, true
 	for {
@@ -62,7 +65,30 @@ func Compile(source, identifier string) (string, error) {
 			}
 		}
 		c.literal(left)
-		if !c.emit(strings.Trim(body, " \t"), output) {
+		body = strings.Trim(body, " \t")
+		if match := render.FindStringSubmatch(body); output && match != nil {
+			if partial == nil || match[1] != match[3] || c.expression("render") != "" {
+				return "", fmt.Errorf("unsupported render at line %d", line)
+			}
+			// Declare each literal once at function scope, including when
+			// its first occurrence is inside a conditional or a loop.
+			name := match[2]
+			index, known := partials[name]
+			if !known {
+				text, err := partial(name)
+				if err != nil {
+					return "", err
+				}
+				if !utf8.ValidString(text) || strings.Contains(text, "<%") {
+					return "", fmt.Errorf("unsupported partial at line %d", line)
+				}
+				index = len(partials)
+				partials[name] = index
+				fmt.Fprintf(&header, "const partial%d = %q\n", index, strings.ReplaceAll(text, "\r\n", "\n"))
+			}
+			// A render returns safe HTML and keeps output-tag whitespace.
+			fmt.Fprintf(&c.code, "out.WriteString(partial%d)\n", index)
+		} else if !c.emit(body, output) {
 			return "", fmt.Errorf("unsupported ERB tag at line %d", line)
 		}
 		if atStart {
@@ -74,7 +100,7 @@ func Compile(source, identifier string) (string, error) {
 		return "", errors.New("unclosed ERB block")
 	}
 	c.code.WriteString("return out.String()\n}\n")
-	return c.code.String(), nil
+	return header.String() + c.code.String(), nil
 }
 
 func (c *compiler) literal(text string) {
@@ -84,6 +110,7 @@ func (c *compiler) literal(text string) {
 }
 
 var (
+	render    = regexp.MustCompile(`^render[ \t]+(["'])((?:[a-z][a-z0-9_]*/)+[a-z][a-z0-9_]*)(["'])$`)
 	condition = regexp.MustCompile(`^(if|unless)[ \t]+(.+)$`)
 	iteration = regexp.MustCompile(`^(.+)\.each[ \t]+do[ \t]*\|[ \t]*([a-z][a-zA-Z0-9_]*)[ \t]*\|$`)
 	read      = regexp.MustCompile(`^(@?[a-z][a-zA-Z0-9_]*)(?:\.([a-z][a-zA-Z0-9_]*))?$`)

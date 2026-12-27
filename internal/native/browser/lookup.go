@@ -34,6 +34,7 @@ const (
 var (
 	bindingName  = regexp.MustCompile(`^[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*#[a-z][a-zA-Z0-9_]*$`)
 	errReadViews = errors.New("cannot safely read Rails views")
+	errNoView    = errors.New("missing or ambiguous Rails view")
 )
 
 // Lookup supplies candidates for implicit renders. The controller compiler
@@ -43,7 +44,7 @@ func Lookup(dir *os.Root, actions map[string]string) (map[string]View, error) {
 	if len(actions) == 0 {
 		return views, nil
 	}
-	files, layouts, err := candidates(dir, actions)
+	files, layouts, err := candidates(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -66,24 +67,38 @@ func Lookup(dir *os.Root, actions map[string]string) (map[string]View, error) {
 		}
 	}
 
-	for binding, paths := range files {
-		if len(paths) != 1 || !bindingName.MatchString(binding) {
+	partials := map[string]string{}
+	resolve := func(name string) (string, error) {
+		if text, ok := partials[name]; ok {
+			return text, nil
+		}
+		prefix, base := path.Split(name)
+		text, err := files.read(dir, prefix+"_"+base)
+		if err == nil {
+			partials[name] = text
+		}
+		return text, err
+	}
+	for binding := range actions {
+		if !bindingName.MatchString(binding) {
 			continue
 		}
-		controller, action, _ := strings.Cut(binding, "#")
-		if paths[0] != viewRoot+"/"+controller+"/"+action+".html.erb" {
+		data, err := files.read(dir, strings.Replace(binding, "#", "/", 1))
+		if errors.Is(err, errNoView) {
 			continue
 		}
-		data, err := dir.ReadFile(paths[0])
 		if err != nil {
-			return nil, errReadViews
+			return nil, err
 		}
 		name := Identifier(binding)
 		body := name
 		if hasLayout {
 			body += "_body"
 		}
-		code, err := templates.Compile(string(data), body)
+		code, err := templates.Compile(data, body, resolve)
+		if errors.Is(err, errReadViews) {
+			return nil, err
+		}
 		if err != nil {
 			continue
 		}
@@ -97,10 +112,24 @@ func Lookup(dir *os.Root, actions map[string]string) (map[string]View, error) {
 	return views, nil
 }
 
+type viewFiles map[string][]string
+
+func (files viewFiles) read(dir *os.Root, stem string) (string, error) {
+	paths := files[stem]
+	if len(paths) != 1 || paths[0] != viewRoot+"/"+stem+".html.erb" {
+		return "", errNoView
+	}
+	data, err := dir.ReadFile(paths[0])
+	if err != nil {
+		return "", errReadViews
+	}
+	return string(data), nil
+}
+
 // Account for all competing locales, formats, handlers and variants before
 // reading any templates. Never follow a link to a file or directory.
-func candidates(dir *os.Root, actions map[string]string) (map[string][]string, []string, error) {
-	files := map[string][]string{}
+func candidates(dir *os.Root) (viewFiles, []string, error) {
+	files := viewFiles{}
 	var layouts []string
 	// Start at the app root to check both ancestors of every template by
 	// their exact names, including on case-insensitive filesystems.
@@ -135,10 +164,8 @@ func candidates(dir *os.Root, actions map[string]string) (map[string][]string, [
 		if i := strings.IndexAny(name, ".+"); i >= 0 {
 			name = name[:i]
 		}
-		binding := strings.TrimSuffix(controller, "/") + "#" + name
-		if _, ok := actions[binding]; ok {
-			files[binding] = append(files[binding], file)
-		}
+		stem := controller + name
+		files[stem] = append(files[stem], file)
 		return nil
 	})
 	return files, layouts, err

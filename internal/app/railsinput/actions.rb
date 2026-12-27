@@ -1,15 +1,20 @@
 class Actions
   include Syntax
 
-  def initialize(input, files)
+  def initialize(input, files, health)
     @input = input
     @classes = Declarations.new(files)
+    @health = Health.new(health, files) if health
   end
 
   def read
     endpoints, issues = [], []
-    Array(@input.dig("routes", "routes")).each do |route|
+    Array(@input.dig("routes", "routes")).each_with_index do |route, index|
       file, line = route.values_at("file", "line")
+      if @health&.match?(index)
+        endpoints << @health.endpoint(index, route)
+        next
+      end
       @route = route
       writing = %w[POST PUT PATCH DELETE].include?(route["method"])
       raise Unsupported, "unsupported HTTP method" unless writing || route["method"] == "GET"

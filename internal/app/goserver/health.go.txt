@@ -1,0 +1,61 @@
+
+// Only the standard health action of a running application is translated.
+// No database or external service is queried by this handler.
+func (application) railsHealth(w http.ResponseWriter, r *http.Request) {
+	media, status, vary := healthMedia(r)
+	if vary {
+		w.Header().Set("Vary", "Accept, X-Requested-With")
+	}
+	body := ""
+	if status == http.StatusOK && r.Method != "HEAD" {
+		if media == "application/json; charset=utf-8" {
+			body = fmt.Sprintf(`{"status":"up","timestamp":"%s"}`, time.Now().UTC().Format(time.RFC3339))
+		} else {
+			body = `<!DOCTYPE html><html><body style="background-color: green"></body></html>`
+		}
+	}
+	send(w, status, media, body)
+}
+
+// Path captures and route defaults take priority over the query, then Accept.
+// Unknown negotiation rules must not report success to a health monitor.
+func healthMedia(r *http.Request) (string, int, bool) {
+	const html = "text/html; charset=utf-8"
+	const jsonType = "application/json; charset=utf-8"
+	if r.ContentLength != 0 || r.ParseForm() != nil {
+		return "", http.StatusNotImplemented, false
+	}
+	format := r.PathValue("format")
+	if format == "" {
+		for name := range r.Form {
+			if strings.HasPrefix(name, "format[") {
+				return "", http.StatusNotImplemented, false
+			}
+		}
+		if values, ok := r.Form["format"]; ok {
+			if len(values) != 1 || values[0] == "" {
+				return "", http.StatusNotImplemented, false
+			}
+			format = values[0]
+		}
+	}
+	switch format {
+	case "html":
+		return html, http.StatusOK, false
+	case "json":
+		return jsonType, http.StatusOK, false
+	case "":
+		if len(r.Header.Values("Accept")) > 1 || r.Header.Get("X-Requested-With") != "" {
+			return "", http.StatusNotImplemented, false
+		}
+		switch strings.TrimSpace(r.Header.Get("Accept")) {
+		case "", "*/*", "text/html":
+			return html, http.StatusOK, true
+		case "application/json":
+			return jsonType, http.StatusOK, true
+		case "text/plain":
+			return "text/html; charset=UTF-8", http.StatusNotAcceptable, false
+		}
+	}
+	return "", http.StatusNotImplemented, false
+}

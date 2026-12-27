@@ -16,6 +16,8 @@ func (e Spec) Validate() error {
 		return fmt.Errorf("unexpected write mapping")
 	}
 	switch e.Kind {
+	case RailsHealth:
+		return validateHealth(e)
 	case "write":
 		return validateWrite(e)
 	case "json", "empty":

@@ -158,3 +158,25 @@ func TestValidateDefaultsBeforeEmission(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectUntrustedExtensionLists(t *testing.T) {
+	for _, bad := range [][]string{
+		{}, {"one"}, {"one", "one"}, {"yes", ""}, {"yes", "a|b"}, {"yes", "a/b"},
+		{"yes", "#{raise}"}, {"yes", ".*"}, {"yes", "a\nb"}, {"yes", "友"},
+	} {
+		r := routes.Route{Method: "GET", Path: "/sample", Target: "notes#index", File: "config/routes.rb", Line: 4, PathStyle: routes.RailsFormat, Extensions: bad}
+		for _, direction := range []string{"to-rails", "to-go"} {
+			if _, err := Generate(direction, routes.Report{Routes: []routes.Route{r}}, false); err == nil {
+				t.Fatalf("%s accepted %#v", direction, bad)
+			}
+		}
+	}
+	r := routes.Route{Method: "GET", Path: "/sample", Target: "notes#index", PathStyle: routes.GoSegment, Extensions: []string{"xml", "rss"}}
+	if r.Portable() {
+		t.Fatal("accepted a format list on a Go path")
+	}
+	r.PathStyle, r.Extension = routes.RailsFormat, "xml"
+	if r.Portable() {
+		t.Fatal("accepted both format constraint fields")
+	}
+}

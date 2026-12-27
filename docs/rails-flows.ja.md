@@ -1,0 +1,129 @@
+# Rails のアクションを少しずつ Go に移す
+
+[English](rails-flows.md) · **日本語** · [ガイド](README.ja.md)
+
+[アプリの部分移植](projects.ja.md)では、コントローラー内の分岐の順番と、一部の[固定応答](responses.ja.md)を Go に移せます。
+残りの処理は「フック」と呼ぶ Go の関数で補います。ハンドラーをつなぐまで、対象の経路は **501** を返します。
+
+## 権限のチェックを試す
+
+[開発環境](development.ja.md)を用意し、リポジトリのルートで小さなコントローラーを作ります。
+ログインの確認と会員かどうかの判定にはフックが必要です。Shifter はファイルを読み取るだけです。
+
+```sh
+out=$(mktemp -d)
+mkdir -p "$out/src/config"
+cat > "$out/src/config/routes.rb" <<'RUBY'
+Rails.application.routes.draw do
+  get "notes", to: "notes#show"
+end
+RUBY
+cat > "$out/src/controller.rb" <<'RUBY'
+class NotesController < ApplicationController
+  before_action :require_login
+  def show
+    return render(plain: "blocked", status: :forbidden) unless member?
+    render plain: "read"
+  end
+end
+RUBY
+go run ./cmd/shifter project --partial to-go "$out/src" "$out/app"
+```
+
+`$out/app/shifter-project.json` の `parts.flows.report.flows` を見てください。
+1 つのアクションに、経路が 1 件、フックが 2 件あります。
+`predicate` のキー `controller.rb:4:64` は `member?` の位置です。
+ファイル名、行番号、バイト単位の列番号を使います。行と列は 1 から始まり、終了位置の文字は含みません。
+ソースを変えたらキーを再確認してください。
+
+同じシェルで、テスト用に利用者の種類を変えて、両方の判定を試します。
+
+```sh
+cat > "$out/app/hooks_test.go" <<'GO'
+package main
+
+import (
+    "net/http"
+    "net/http/httptest"
+    "strconv"
+    "testing"
+
+    "example.invalid/translated/parts/flows"
+)
+
+func TestAccess(t *testing.T) {
+    key := flows.Binding{"GET", "/notes", "notes#show"}
+    for role, want := range map[string]int{
+        "missing": 501, "anonymous": 401, "visitor": 403, "member": 200,
+    } {
+        hooks := flows.Hooks{
+            Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+                if role == "anonymous" {
+                    return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
+                }
+                return next()
+            },
+            Steps: map[string]flows.Hook{
+                "controller.rb:4:64": func(*http.Request, flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: strconv.FormatBool(role == "member")}
+                },
+            },
+        }
+        if role == "missing" {
+            hooks.Steps = nil
+        }
+        w := httptest.NewRecorder()
+        flows.Bind(key, hooks).ServeHTTP(w, httptest.NewRequest("GET", "/notes", nil))
+        if w.Code != want {
+            t.Fatalf("%s got %d, want %d", role, w.Code, want)
+        }
+    }
+}
+GO
+(cd "$out/app" && go test -v -run '^TestAccess$' .)
+```
+
+`TestAccess` が成功します。フックが欠けていればアクション全体が 501 で止まります。
+ログイン前なら前処理が 401 を返します。ログイン後は一般の利用者に 403、会員に 200 を返します。
+この例ではテスト用に値を決めています。実際の利用者とその権限は、認証結果をもとにサーバー側で確認してください。
+
+## 処理の順番を読み、フックをつなぐ
+
+同じアクションへ複数の経路から到達できる場合も、処理の定義は 1 つです。
+`bindings` にある元のメソッド、パスのパターン、呼び出し先の 3 要素をそのままコードで指定します。
+キーやリダイレクトのオリジンにはリクエストの値を使わないでください。
+`handlers.go` の[ハンドラーの対応表](projects.ja.md#残りの処理を接続する)に `flows.Bind` の戻り値を登録します。
+パスの選択はルーターに任せます。関数はメソッドを検査し、GET に対する HEAD も受け付けます。
+
+コントローラー内にコールバックが見当たらなくても `Around` は必須です。
+継承元の処理、認可、ミドルウェア、例外、トランザクションを確認します。
+その場で応答するならハンドラーを返します。先に進むなら `next()` でアクションを 1 回実行し、
+必要に応じて返されたハンドラーに処理を加えます。`State` はリクエストごとに新しく作られ、フック間で共有できます。
+
+他のフックは通らない分岐も含め、`Steps` にキーごとに指定します。
+応答を返して終えるなら `Outcome{Stop: handler}` を使います。続ける場合は下表のとおり `Choice` だけを指定します。
+
+| フック | 実装すること |
+| --- | --- |
+| `predicate` | 条件式を評価し `"true"` または `"false"` を返します。`unless` の反転は Shifter が行います。 |
+| `run` | 元の文を実行し `"continue"` を返します。 |
+| `finish` | 暗黙の描画も含め、最後の処理と応答を `Stop` で渡します。 |
+| `format` | リクエストに応じて形式を選び、`"json"` など一覧にある名前を返します。 |
+| `head_format` | この応答の形式を `"html"`、`"json"`、`"text"` から選びます。 |
+| `origin` | 固定の遷移先に対する信頼できるオリジンを渡します。 |
+
+フック内の `params`、[入力フィルター](parameters.ja.md)の呼び出し、データを読む可能性がある箇所もレポートに載ります。
+メソッド名だけでは取得すべきレコードは分かりません。
+元のコードを確かめて、読み書きやエラー処理、入力チェックの順番を保ってください。
+
+## 移せる範囲を確認する
+
+コントローラーが直接定義した、引数のない公開アクションを 1 つ特定できる場合が対象です。
+単純な `if`、`unless`、早期リターン、末尾の `respond_to` で形式を列挙する場合に対応します。
+自動で呼び出せる固定応答は、そこで処理が終わるものに限ります。
+接続前に、メソッドの上書き、動的な定義、独自の描画を確認してください。
+候補が複数ある場合、繰り返しや例外処理、応答後に続く処理、移せる分岐や応答がないものなどは `issues` に残ります。
+
+フックが足りなければ、最初の処理を呼ぶ前に 501 になります。
+実行中に誤った値を返した場合も 501 になり得ますが、それまでの変更は自動で元に戻りません。
+公開前に、許可と拒否、エラー、保存内容、実行順、ステータス、ヘッダー、本文を隔離したテスト環境で比較してください。

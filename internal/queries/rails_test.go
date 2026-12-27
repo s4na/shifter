@@ -196,3 +196,29 @@ func TestRailsModelSymlink(t *testing.T) {
 		t.Fatal("accepted symlink")
 	}
 }
+
+func TestRailsNestedFields(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "shelf.rb", `class ApplicationRecord < ActiveRecord::Base
+ primary_abstract_class
+ if enabled?
+   alias_attribute :public_label, :label
+ end
+end
+class Shelf < ApplicationRecord
+ scope :aliased, -> { where(public_label: "ink") }
+ scope :custom, -> { order(:score) }
+ scope :secondary, -> { where(code: "a") }
+ scope :ordinary, -> { order(:id) }
+ attribute :score, :integer if enabled?
+ with_options(deterministic: true) { encrypts :label, :code }
+end
+class Item < ActiveRecord::Base
+ alias_attribute dynamic_name, :label
+ scope :ambiguous, -> { order(:id) }
+end`)
+	r, err := Rails(root)
+	if err != nil || len(r.Issues) != 4 || len(r.Queries) != 1 || r.Queries[0].Name != "shelf_ordinary" {
+		t.Fatal(err, r)
+	}
+}

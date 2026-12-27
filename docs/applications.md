@@ -78,7 +78,7 @@ contain sensitive data.
 For an `ActionController::Base` action, assign the relation to one instance
 variable and call `render formats: [:json], layout: false`. Use a list or a
 single record with a static 404 branch. See the
-[example controller](../demo/view_app/controller.rb).
+[example controller](../demo/view_app/app/controllers/lamps_controller.rb).
 
 Shifter can follow a single unambiguous `.json.jbuilder` view with direct
 attribute reads. It supports `json.extract!`, renamed keys, `json.array!`
@@ -97,6 +97,31 @@ example. Six GETs check status, media type, JSON and database contents in
 Rails, Go and Rails again. The tests check parsed JSON, including a renamed
 field and a missing record. They do not check key order or whitespace.
 Append `--equiv` for the [trace checks](demo.md).
+
+With [Equivalence](https://github.com/s4na/equivalence) on your path, check
+the source of each JSON field and reproduce the generated handlers. The
+example uses the conventional Rails directory layout. Use trusted local
+executables for these checks.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/input"
+cp -R demo/rails/. "$work/input/"
+cp -R demo/view_app/. "$work/input/"
+go build -o "$work/shifter" ./cmd/shifter
+equiv trace-rails --root "$work/input" \
+  --endpoint 'GET /halls/:hall/lamps' --endpoint 'GET /lamps/:id' \
+  --json "$work/paths.json"
+"$work/shifter" app to-go "$work/input" "$work/go"
+equiv inspect-shifter --root "$work/go" --source "$work/input" \
+  --shifter "$work/shifter" --ruby "$(ruby -rrbconfig -e 'print RbConfig.ruby')" \
+  --json "$work/bindings.json"
+```
+
+Expect `traced` for both endpoints and `candidates 2` for the generated
+Go app. Look for `power` coming from `watts` in `paths.json` and
+`reproduced_from_source` set to `true` in `bindings.json`. These are static
+checks. Run the demo above to compare responses and stored rows.
 
 ## Check the standard Rails health action
 

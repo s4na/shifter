@@ -70,7 +70,7 @@ SQL や応答に機密情報が含まれる可能性があるため、生成物�
 `ActionController::Base` のアクションで検索結果を 1 つのインスタンス変数に入れ、
 `render formats: [:json], layout: false` で返します。
 一覧と、見つからない場合に決まった 404 応答を返す単一レコードに対応します。
-[コントローラーの例](../demo/view_app/controller.rb)を参照してください。
+[コントローラーの例](../demo/view_app/app/controllers/lamps_controller.rb)を参照してください。
 
 `.json.jbuilder` が一意に決まり、各項目がモデルの属性を直接読む場合に変換できます。
 `json.extract!`、出力キーの変更、`json.array!` のブロック、1 段の部分テンプレートに対応します。
@@ -87,6 +87,30 @@ ruby demo/full.rb --views
 6 件の GET で元の Rails、生成した Go、復元した Rails のステータス、メディア型、JSON、DB の内容を確認します。
 キーの変更とレコードがない場合も含みます。JSON は読み取った値を比較し、キーの順序や空白は比較しません。
 [記録の比較](demo.ja.md)には `--equiv` を追加します。
+
+[Equivalence](https://github.com/s4na/equivalence) の `equiv` を使うと、
+どの列から JSON を作るかと、元の入力から Go のハンドラーを再生成できるかも確認できます。
+下の例は通常の Rails のディレクトリ構成を使います。自分で用意した信頼できる実行ファイルを使ってください。
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/input"
+cp -R demo/rails/. "$work/input/"
+cp -R demo/view_app/. "$work/input/"
+go build -o "$work/shifter" ./cmd/shifter
+equiv trace-rails --root "$work/input" \
+  --endpoint 'GET /halls/:hall/lamps' --endpoint 'GET /lamps/:id' \
+  --json "$work/paths.json"
+"$work/shifter" app to-go "$work/input" "$work/go"
+equiv inspect-shifter --root "$work/go" --source "$work/input" \
+  --shifter "$work/shifter" --ruby "$(ruby -rrbconfig -e 'print RbConfig.ruby')" \
+  --json "$work/bindings.json"
+```
+
+一覧と詳細の 2 件で `traced`、生成した Go で `candidates 2` と表示されます。
+`paths.json` で `power` が `watts` に由来すること、
+`bindings.json` で `reproduced_from_source` が `true` であることを確認します。
+どちらも静的な確認です。応答や DB の内容を比べるには上のデモを実行してください。
 
 ## Rails 標準のヘルスチェックを確認する
 

@@ -71,7 +71,7 @@ class Chain
         blocks << part.block
       elsif local_call?(part) && %i[include private protected public].include?(part.name)
         inspect_body(key, file, [part])
-      elsif !part.is_a?(Prism::DefNode)
+      elsif !part.is_a?(Prism::DefNode) || part.receiver
         issue(file, part.location.start_line, "unknown concern declaration")
       end
     end

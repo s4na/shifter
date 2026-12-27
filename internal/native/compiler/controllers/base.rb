@@ -77,7 +77,7 @@ module BaseControllers
     return false unless defined?(ActionView::Base)
     @types.none? do |name, node|
       next true if name == "ActionView" || name.start_with?("ActionView::")
-      next false unless name.end_with?("Helper")
+      next false unless node.is_a?(Prism::ModuleNode) && name.end_with?("Helper")
       statements(node.body).any? do |member|
         case member
         when Prism::DefNode

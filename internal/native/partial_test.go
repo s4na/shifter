@@ -34,6 +34,17 @@ func TestNativeLiteralPartials(t *testing.T) {
 <%= @name %><% end %>
 <% @labels.each do |label| %><%= render "marks/label" %><%= label %><% end %>
 <<%= render "marks/empty" %>%= @name %>`)
+	// A plain class cannot be included as a Rails view helper.
+	const support = `class CardHelper
+  def render(path); "unrelated"; end
+end
+module MarksHelper
+  def label_text; "other"; end
+end
+`
+	if err := os.WriteFile(filepath.Join(dir, "app/support.rb"), []byte(support), 0600); err != nil {
+		t.Fatal(err)
+	}
 	files, err := ToGo(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +67,7 @@ func TestPartial(t *testing.T) {
     t.Fatalf("unexpected partial response: %%d %%q", out.Code, out.Body.String())
   }
 }`, want)
-	check := exec.CommandContext(t.Context(), "ruby", "-raction_controller", "-rrack/mock", "-e", htmlController+`
+	check := exec.CommandContext(t.Context(), "ruby", "-raction_controller", "-rrack/mock", "-e", support+htmlController+`
 MarksController.prepend_view_path(ARGV.fetch(0))
 out = Rack::MockRequest.new(MarksController.action("show")).get("/marks?name=%3Ctag%3E", "HTTP_ACCEPT" => "text/html", input: "")
 abort "unexpected Rails partial response: #{out.status} #{out.body.inspect}" unless out.status == 200 && out.body == ARGV.fetch(1)

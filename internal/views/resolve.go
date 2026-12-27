@@ -36,6 +36,9 @@ func (r *Report) Resolve() {
 		helpers := map[string]bool{}
 		var needs Requirements
 		if !node.walk(func(n Node) bool {
+			if n.Op == "select_partial" {
+				helpers["partial!"] = true
+			}
 			if n.Op == "helper" {
 				helpers[n.Name] = true
 			}

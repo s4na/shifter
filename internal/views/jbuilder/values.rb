@@ -14,6 +14,11 @@ module Values
     when Prism::StringNode
       require_shape(node.unescaped.valid_encoding?)
       { op: "literal", literal: node.unescaped }
+    when Prism::InterpolatedStringNode
+      expr, suffix = node.parts
+      require_shape(node.parts.size == 2 && expr.is_a?(Prism::EmbeddedStatementsNode) &&
+                    suffix.is_a?(Prism::StringNode) && suffix.unescaped.valid_encoding?)
+      { op: "suffix", path: lookup(single(expr.statements)), name: suffix.unescaped }
     when Prism::IntegerNode
       { op: "literal", literal: node.value }
     when Prism::OrNode

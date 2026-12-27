@@ -4,18 +4,36 @@ class Template
   include Values
   attr_reader :line
 
+  def initialize(choices)
+    @choices = choices
+  end
+
   def compile(source)
     @line = 1
     tree = Prism.parse(source)
     require_shape(tree.success? && tree.data_loc.nil?, "invalid or incomplete view")
-    build(tree.value.statements)
+    body = tree.value.statements
+    first = body&.body&.first
+    return build(body) unless first.is_a?(Prism::LocalVariableWriteNode)
+
+    # One data alias at the start of a view. Preserve the lookup even if
+    # the only use is in a conditional branch that is not taken.
+    name = key(first.name)
+    path = lookup(first.value)
+    require_shape(!%w[json local_assigns].include?(name) && path.first != name)
+    { op: "bind", name:, path:, item: build_statements(body.body.drop(1)) }
   end
 
   def build(body)
     require_shape(body.is_a?(Prism::StatementsNode) && !body.body.empty?, "expected builder statements")
+    build_statements(body.body)
+  end
+
+  def build_statements(statements)
+    require_shape(!statements.empty?)
     fields = {}
     parts = []
-    body.body.each do |statement|
+    statements.each do |statement|
       @line = statement.location.start_line
       if statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
         parts << condition(statement)
@@ -36,7 +54,7 @@ class Template
         end
       when "partial!", "array!", "cache!"
         node = root(name, args, block)
-        return node if body.body.one?
+        return node if statements.one?
         require_shape(!%w[array collection].include?(node[:op]), "mixed root declarations")
         parts << node
       else
@@ -107,6 +125,9 @@ class Template
 
   def partial(op, view, local, source)
     require_shape(!%w[json local_assigns].include?(local))
+    if op == "partial" && view.is_a?(Prism::InterpolatedStringNode)
+      return select_partial(view, local, lookup(source))
+    end
     node = { op: op, view: partial_name(view), local: local }
     if op == "collection" && source.is_a?(Prism::CallNode) && source.name == :+
       node.merge(source: list(source))
@@ -115,6 +136,20 @@ class Template
     else
       node.merge(path: lookup(source))
     end
+  end
+
+  # Only one complete directory segment may vary. Every branch is a
+  # regular partial with a filename from the static input snapshot.
+  def select_partial(view, local, path)
+    prefix, segment, suffix = view.parts
+    require_shape(view.parts.size == 3 && prefix.is_a?(Prism::StringNode) &&
+                  segment.is_a?(Prism::EmbeddedStatementsNode) && suffix.is_a?(Prism::StringNode))
+    require_shape(prefix.unescaped.match?(%r{\A(?:[a-zA-Z0-9_-]+/)+\z}) &&
+                  suffix.unescaped.match?(%r{\A/[a-zA-Z0-9_-]+\z}))
+    choices = @choices[[prefix.unescaped, suffix.unescaped]]
+    require_shape(choices && !choices.empty?, "no matching partial")
+    fields = choices.transform_values { |name| { op: "partial", view: name, local:, path: } }
+    { op: "select_partial", path: lookup(single(segment.statements)), fields: }
   end
 
   def inline(args, op)
@@ -145,11 +180,19 @@ class Template
 end
 
 files = JSON.parse(STDIN.read)
+choices = {}
+files.each_key do |file|
+  name = file.delete_prefix("app/views/")
+  match = %r{\A((?:[a-zA-Z0-9_-]+/)+)([a-zA-Z0-9_-]+)/_([a-zA-Z0-9_-]+)\.json\.jbuilder\z}.match(name)
+  next unless match
+  group = choices[[match[1], "/#{match[3]}"]] ||= {}
+  group[match[2]] = name
+end
 views = {}
 issues = []
 files.each do |file, source|
   name = file.delete_prefix("app/views/")
-  reader = Template.new
+  reader = Template.new(choices)
   begin
     raise Unsupported, "expected a JSON view" unless name.end_with?(".json.jbuilder")
     views[name] = reader.compile(source)

@@ -92,3 +92,20 @@ func (s scope) concatenate(n Node, left any) (any, error) {
 	}
 	return slices.Concat(a, b), nil
 }
+
+// Only a reviewed branch can run. The key is never used as a file path.
+func (s scope) selectPartial(n Node, value any) (any, error) {
+	key, isString := value.(string)
+	branch, known := n.Fields[key]
+	if !isString || !known || branch.Op != "partial" || s.resolve == nil {
+		return nil, fmt.Errorf("expected a known partial and a resolver")
+	}
+	allowed, err := s.resolve(Call{Name: "partial!", Arguments: []any{key}, Keywords: map[string]any{"view": branch.View}})
+	if err != nil {
+		return nil, err
+	}
+	if allowed != true {
+		return nil, fmt.Errorf("partial was not approved")
+	}
+	return s.eval(branch)
+}

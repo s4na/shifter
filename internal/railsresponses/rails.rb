@@ -10,6 +10,7 @@ class RailsReplies
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
       _, methods, visible, @review, @defined = index.lookup(controller)
+      @flash = !@paths.empty? && !@defined.key?("flash") && index.base_controller?(controller)
       start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
@@ -107,10 +108,18 @@ class RailsReplies
     raise Unsupported, "expected a redirect path" unless (1..2).cover?(args.size)
     opts = args.size == 2 ? pairs(args.last, options: true) : {}
     code = opts.key?("status") ? status(opts.delete("status")) : 302
-    raise Unsupported, "unsupported redirect options" unless opts.empty?
     target = args.first
-    return { kind: "redirect", status: code, value: utf8(target) } if target.is_a?(Prism::StringNode)
-    route_helper(target).merge(status: code)
+    if target.is_a?(Prism::StringNode)
+      raise Unsupported, "unsupported redirect options" unless opts.empty?
+      return { kind: "redirect", status: code, value: utf8(target) }
+    end
+    redirect = route_helper(target).merge(status: code)
+    return redirect if opts.empty?
+    kind, value = opts.first
+    unless @flash && opts.one? && %w[notice alert].include?(kind) && value.is_a?(Prism::StringNode)
+      raise Unsupported, "unsupported redirect options"
+    end
+    redirect.merge(flash: { kind:, message: utf8(value) })
   end
 
   # Use paths derived from declarations only. A dynamic argument needs

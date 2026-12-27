@@ -35,6 +35,12 @@ Dir.mktmpdir("shifter-detector") do |dir|
     GO
     probe = Mutation.new(file: "probe.go", before: "= 0", after: "= 1", package: ".", test: "TestProbe",
                          assertion: /probe_test\.go:\d+: accepted invalid value$/)
+    if ARGV.any?
+      # The parent runs one case per changed detector, never the entire suite.
+      value, expected = ARGV
+      expect(probe.with(after: "= #{value}"), expected.to_sym)
+      exit
+    end
     expect(probe, :killed)
     expect(probe.with(after: "= 5"), :survived)
     expect(probe.with(test: "TestAbsent"), :invalid_baseline)

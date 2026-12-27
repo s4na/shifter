@@ -15,4 +15,5 @@ lint-modules:
 
 check-mutations:
 	ruby scripts/check_mutations_test.rb
+	ruby scripts/check_detector.rb
 	ruby scripts/check_mutations.rb

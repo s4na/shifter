@@ -85,6 +85,9 @@ stages with expected results. To reproduce a demo failure, follow the [demo guid
 
 With the gems above installed, run the same mutation tests that CI runs once
 on Ruby 3.3. The command first checks the detector on a temporary Go module.
+It also disables the survivor, assertion-message and abnormal-exit checks one at
+a time in temporary copies of the detector. Every change must trigger the
+expected test failure.
 
 ```sh
 make check-mutations

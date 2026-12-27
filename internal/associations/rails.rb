@@ -203,6 +203,7 @@ class Reader
       end
     when Prism::CallNode
       args = node.arguments&.arguments.to_a
+      on_self = !node.receiver || node.receiver.is_a?(Prism::SelfNode)
       if direct && !node.receiver && @definitions[model].first.is_a?(Prism::ModuleNode)
         if node.name == :extend && args.one? && args.first.slice == "ActiveSupport::Concern"
           @concerns[model] = true
@@ -214,12 +215,12 @@ class Reader
         end
       end
       if ASSOCIATIONS.include?(node.name)
-        @calls << [file, model, node, direct && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))]
+        @calls << [file, model, node, direct && on_self]
         @declarations[[model, literal(args.first)]] += 1 if args.first.is_a?(Prism::SymbolNode)
       elsif MAPPING.include?(node.name)
         owner = node.receiver.is_a?(Prism::ConstantReadNode) ? node.receiver.slice : model
         @hazards[owner] = "default scope or custom model mapping"
-      elsif ATTRIBUTES.include?(node.name) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+      elsif ATTRIBUTES.include?(node.name) && on_self
         fields = case node.name
         when :encrypts, :normalizes then args
         when :store_accessor then args.drop(1)
@@ -232,7 +233,7 @@ class Reader
             @hazards[model] = "dynamic attribute declaration"
           end
         end
-      elsif %i[include prepend].include?(node.name) && !node.receiver
+      elsif %i[include prepend].include?(node.name) && on_self
         if (direct || @concern_calls.key?(node)) && node.name == :include && !node.block
           @includes[model].concat(args.map(&:slice))
         else
@@ -240,7 +241,7 @@ class Reader
         end
       elsif %i[primary_abstract_class abstract_class=].include?(node.name) && model != "ApplicationRecord"
         @hazards[model] = "abstract model"
-      elsif %i[define_method alias_method].include?(node.name) && !node.receiver
+      elsif %i[define_method alias_method].include?(node.name) && on_self
         if args.first.is_a?(Prism::SymbolNode) || args.first.is_a?(Prism::StringNode)
           @methods[model] << literal(args.first)
         elsif !dynamic_writer?(args.first)

@@ -45,5 +45,8 @@ func (r Report) Focus(name string) (Focus, error) {
 	for _, path := range selected.Sources {
 		files[path] = r.Files[path]
 	}
+	for _, path := range selected.Embedded {
+		files[path] = r.Files[path]
+	}
 	return Focus{Module: selected, Files: files, Dependencies: closure(forward), Dependents: closure(reverse)}, nil
 }

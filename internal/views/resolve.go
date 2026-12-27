@@ -1,46 +1,18 @@
-// Package views translates the shape of Jbuilder JSON documents to Go.
-// It analyzes source text only. The caller owns data access and authorization.
+// Package views resolves JSON view programs and renders caller-supplied
+// data. Neither resolution nor rendering requires Ruby or a template parser.
 package views
 
 import (
-	_ "embed"
 	"maps"
-	"os"
 	"slices"
-
-	"github.com/s4na/shifter/internal/source/ruby"
 )
 
-//go:embed expression.rb
-var expression string
+// Names lists renderable templates in stable order.
+func (r Report) Names() []string { return slices.Sorted(maps.Keys(r.Views)) }
 
-//go:embed values.rb
-var values string
-
-//go:embed template.rb
-var template string
-
-func Rails(root string) (Report, error) {
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return Report{}, err
-	}
-	defer dir.Close()
-	files, err := (ruby.Scan{Suffix: ".jbuilder"}).Read(dir, "app/views")
-	if err != nil {
-		return Report{}, err
-	}
-	report, err := ruby.Parse[Report]("JSON view analysis", expression+"\n"+values+"\n"+template, files)
-	if err != nil {
-		return Report{}, err
-	}
-	report.resolve()
-	return report, nil
-}
-
-// A caller can only render a view if every partial it references is
-// available. Resolve the whole graph before returning any usable entries.
-func (r *Report) resolve() {
+// Resolve removes views with missing, recursive or conflicting partials
+// and collects the remaining helper and cache requirements.
+func (r *Report) Resolve() {
 	type visit uint8
 	const (
 		visiting visit = iota + 1
@@ -103,7 +75,7 @@ func (r *Report) resolve() {
 		seen[name] = supported
 		return true
 	}
-	for _, name := range slices.Sorted(maps.Keys(r.Views)) {
+	for _, name := range r.Names() {
 		if !check(name) {
 			delete(r.Views, name)
 			reason := "missing, unsupported or recursive partial"

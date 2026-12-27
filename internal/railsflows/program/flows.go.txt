@@ -25,7 +25,7 @@ type Outcome struct {
 }
 
 type Hook func(*http.Request, State) Outcome
-{{if .Inputs}}
+{{if or .Bodies .Inputs}}
 type input struct { Kind, Source, Filter, Path string }
 
 // Inputs exposes only call sites belonging to this hook.
@@ -33,6 +33,8 @@ type Inputs struct {
 	sites map[string]input
 	{{if .Paths}}request *http.Request{{end}}
 }
+{{end}}
+{{if .Inputs}}
 type InputHook func(*http.Request, State, Inputs) Outcome
 {{end}}
 {{if .Filters}}
@@ -56,6 +58,7 @@ type Hooks struct {
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
 	{{if .Views}}WithViews map[string]ViewHook{{end}}
+	{{if .Bodies}}WithBodies map[string]BodyHook{{end}}
 	{{if .Inputs}}WithInputs map[string]InputHook{{end}}
 }
 
@@ -68,7 +71,8 @@ type step struct {
 type operation struct {
 	Key, Kind string
 	{{if .Views}}View *viewSite{{end}}
-	{{if .Inputs}}Inputs []input{{end}}
+	{{if .Bodies}}Body *bodySite{{end}}
+	{{if or .Bodies .Inputs}}Inputs []input{{end}}
 }
 
 type action struct {
@@ -106,19 +110,69 @@ func unavailable(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-{{if .Inputs}}
-func (op operation) bindInputs(fn InputHook) Hook {
-	if fn == nil { return nil }
+{{if or .Views .Bodies}}
+func rendered(status int, media string, body []byte) Outcome {
+	return Outcome{Stop: func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", media+"; charset=utf-8")
+		w.WriteHeader(status)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(body)
+		}
+	}}
+}
+{{end}}
+
+{{if or .Bodies .Inputs}}
+func (op operation) inputs() Inputs {
 	sites := make(map[string]input)
 	for _, use := range op.Inputs {
 		if use.Kind == "filter" || use.Kind == "path" { sites[use.Source] = use }
 	}
-	if len(sites) == 0 { return nil }
+	return Inputs{sites:sites}
+}
+
+func (in Inputs) forRequest(r *http.Request) Inputs {
+	{{if .Paths}}in.request = r{{end}}
+	return in
+}
+{{end}}
+
+{{if .Inputs}}
+func (op operation) bindInputs(fn InputHook) Hook {
+	in := op.inputs()
+	if fn == nil || len(in.sites) == 0 { return nil }
 	return func(r *http.Request, state State) Outcome {
-		return fn(r,state,Inputs{sites:sites, {{if .Paths}}request:r,{{end}}})
+		return fn(r,state,in.forRequest(r))
 	}
 }
 {{end}}
+
+// A typed registration replaces one manual hook. Conflicts are errors,
+// even if the request would not reach that step.
+func (h Hooks) bind(op operation) (Hook, int) {
+	fn, manual := h.Steps[op.Key]
+	typed := 0
+	{{if .Inputs}}
+	if input, ok := h.WithInputs[op.Key]; ok {
+		fn = op.bindInputs(input)
+		typed++
+	}
+	{{end}}
+	{{if .Views}}
+	if view, ok := h.WithViews[op.Key]; ok {
+		fn = op.View.bind(view)
+		typed++
+	}
+	{{end}}
+	{{if .Bodies}}
+	if body, ok := h.WithBodies[op.Key]; ok {
+		fn = op.bindBody(body)
+		typed++
+	}
+	{{end}}
+	if typed > 1 || (manual && typed != 0) { return nil,0 }
+	return fn, typed
+}
 
 // Bind checks all paths before any hook can run. Never read keys from the request.
 func Bind(key Binding, h Hooks) http.HandlerFunc {
@@ -127,31 +181,15 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
-	{{if .Views}}viewsBound := 0{{end}}
-	{{if .Inputs}}bound := 0{{end}}
+	expected := 0 {{if .Inputs}}+len(h.WithInputs){{end}}{{if .Views}}+len(h.WithViews){{end}}{{if .Bodies}}+len(h.WithBodies){{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
-		fn := h.Steps[required.Key]
-		{{if .Inputs}}
-		if withInputs, ok := h.WithInputs[required.Key]; ok {
-			if _, manual := h.Steps[required.Key]; manual { return unavailable }
-			fn = required.bindInputs(withInputs)
-			bound++
-		}
-		{{end}}
-		{{if .Views}}
-		if view, ok := h.WithViews[required.Key]; ok {
-			if _, manual := h.Steps[required.Key]; manual { return unavailable }
-            {{if .Inputs}}if _, duplicate := h.WithInputs[required.Key]; duplicate { return unavailable }{{end}}
-			fn = required.View.bind(view)
-			viewsBound++
-		}
-		{{end}}
+		fn, used := h.bind(required)
 		if fn == nil { return unavailable }
+		expected -= used
 		hooks[required.Key] = fn
 	}
-	{{if .Inputs}}if bound != len(h.WithInputs) { return unavailable }{{end}}
-	{{if .Views}}if viewsBound != len(h.WithViews) { return unavailable }{{end}}
+	if expected != 0 { return unavailable }
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
 			unavailable(w,r)

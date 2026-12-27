@@ -1,4 +1,4 @@
-package views_test
+package jbuilder_test
 
 import (
 	"os"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/views"
+	"github.com/s4na/shifter/internal/views/jbuilder"
 )
 
 func inspect(t *testing.T, files map[string]string) views.Report {
@@ -21,7 +22,7 @@ func inspect(t *testing.T, files map[string]string) views.Report {
 			t.Fatal(err)
 		}
 	}
-	report, err := views.Rails(dir)
+	report, err := jbuilder.Inspect(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,10 +44,10 @@ func TestUnresolvedPartialBlocksEveryCaller(t *testing.T) {
 	if len(report.Views) != 2 || len(report.Issues) != 6 {
 		t.Fatal(report)
 	}
-	if _, err := views.Generate(report, false); err == nil {
+	if _, err := report.Generate(false); err == nil {
 		t.Fatal("expected partial review")
 	}
-	out, err := views.Generate(report, true)
+	out, err := report.Generate(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ not a builder call`,
 	if len(report.Views) > 0 || len(report.Issues) != len(inputs) {
 		t.Fatal(report)
 	}
-	if _, err := views.Generate(report, true); err == nil {
+	if _, err := report.Generate(true); err == nil {
 		t.Fatal("generated no templates")
 	}
 }

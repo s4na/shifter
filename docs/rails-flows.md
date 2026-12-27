@@ -154,7 +154,9 @@ by hooks on one request.
 
 Supply every other hook by key, including branches the current request may
 never take. Use `Steps` or, for hooks with a path value or parameter filter,
-[`WithInputs`](rails-inputs.md). Return `Outcome{Stop: handler}` for a terminal
+[`WithInputs`](rails-inputs.md). For a terminal `render`, check for a
+[generated view](#render-a-json-response) or a [body hook](#supply-json-or-text).
+Use one registration per key. Return `Outcome{Stop: handler}` for a terminal
 response or set only `Choice` as shown below. If the operation fails,
 you can [select a rescue clause](#select-a-rescue-clause).
 
@@ -289,6 +291,36 @@ Expect `16 Rails responses matched Go`. This compares status, content type
 and parsed JSON for readers and guests. The demo supplies permission and
 data hooks, calls the bound functions and also tests missing hooks and HEAD.
 It leaves all four routes unbound in the server.
+
+## Supply JSON or text
+
+If a final `render json:` or `render plain:` uses a variable or call,
+look for `body` on its `finish` hook. Check the expression at `body.source`,
+the format in `body.kind` and `body.status`. The status must be fixed and
+allow a body. Extra render options, conflicting media types and direct
+changes to the response can rule out this shortcut.
+
+Register a function in `WithBodies` under the **hook key**. It receives
+the request, the shared state and [inputs for this step](rails-inputs.md).
+Check permissions and supply the complete UTF-8 body as `[]byte`.
+For JSON, preserve the application's serialization, including field
+names and any omitted values. The handler sends the bytes as supplied,
+sets the status and Content-Type and omits the body on HEAD.
+
+An error, nil slice, invalid UTF-8 or malformed JSON returns 501. Use
+`[]byte("")` for empty text. To select a rescue clause or return your own
+error response, use `Steps` or `WithInputs` in place of `WithBodies`.
+
+Compare the [controller](../cmd/shifter/rails_bodies_test.go) and
+[Go hooks](../cmd/shifter/testdata/rails_bodies_test.go) from the repository root.
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsDynamicResponseBodies$'
+```
+
+Expect `ok` after 26 requests covering GET, HEAD, POST, denied access,
+path values and filtered parameters. The test also checks rejected hooks
+and invalid bodies.
 
 ## Select a rescue clause
 

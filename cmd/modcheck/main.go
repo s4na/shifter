@@ -14,9 +14,9 @@ import (
 
 func report(w io.Writer, r modcheck.Report) error {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "MODULE\tLINES\tDEFS\tGROUPS\tOUT\tIN")
+	fmt.Fprintln(table, "MODULE\tLINES\tINCL\tDEFS\tGROUPS\tOUT\tIN")
 	for _, m := range r.Modules {
-		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d\n", m.Name, m.Lines, m.Definitions, m.Groups, len(m.Imports), len(m.ImportedBy))
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d\t%d\n", m.Name, m.Lines, m.WithEmbedded, m.Definitions, m.Groups, len(m.Imports), len(m.ImportedBy))
 	}
 	if err := table.Flush(); err != nil {
 		return err

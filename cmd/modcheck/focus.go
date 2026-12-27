@@ -24,9 +24,12 @@ func showFocus(w io.Writer, name string, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(w).Encode(f)
 	}
-	fmt.Fprintf(w, "%s: lines=%d definitions=%d groups=%d\n", name, f.Lines, f.Definitions, f.Groups)
+	fmt.Fprintf(w, "%s: lines=%d including_embedded=%d definitions=%d groups=%d\n", name, f.Lines, f.WithEmbedded, f.Definitions, f.Groups)
 	for _, path := range f.Sources {
 		fmt.Fprintf(w, "  %5d  %s\n", f.Files[path], path)
+	}
+	for _, path := range f.Embedded {
+		fmt.Fprintf(w, "  %5d  %s (embedded)\n", f.Files[path], path)
 	}
 	for _, side := range []struct {
 		label       string

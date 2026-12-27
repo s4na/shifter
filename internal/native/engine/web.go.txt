@@ -73,6 +73,7 @@ func (cb callback) enabled(f *frame, action string, rest []callback) bool {
 func (f *frame) process(action string) {
 	v := f.v
 	chain := v.lineage(f.owner)
+	v.browser = slices.Contains(chain, "ActionController::Base")
 	defer func() {
 		if err := recover(); err != nil {
 			for _, base := range chain {
@@ -181,6 +182,11 @@ func (v *vm) head(args []any) any {
 		raise("ArgumentError")
 	}
 	v.status = statusCode(args[0])
+	if v.browser && v.status != 204 && v.status != 205 && v.status != 304 && v.headers.Get("Content-Type") == "" {
+		media := v.requestedMedia()
+		supported(media != "")
+		v.headers.Set("Content-Type", media)
+	}
 	return true
 }
 func (v *vm) render(args []any) any {
@@ -208,7 +214,9 @@ func (v *vm) render(args []any) any {
 	}
 	v.status = status
 	if status != 204 && status != 205 && status != 304 {
-		v.headers.Set("Content-Type", media)
+		if v.headers.Get("Content-Type") == "" {
+			v.headers.Set("Content-Type", media)
+		}
 		v.body = body
 	}
 	return body

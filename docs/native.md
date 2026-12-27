@@ -120,7 +120,9 @@ still have side effects. Review callbacks and database operations.
   Partials, helpers, raw output and general Ruby expressions are outside
   this grammar.
 - Request HTML with format `html`, an empty Accept header, `*/*` or
-  `text/html`. Other explicit formats and other Accept values without
+  `text/html`. A browser list starting with `text/html,` and containing `*/*`
+  also selects HTML. Format parameters follow path, query, then JSON body
+  precedence. Other explicit formats and other Accept values without
   a format return 406. Full negotiation, session handling, browser security
   headers and framework middleware are outside this translation.
 
@@ -187,7 +189,7 @@ Rails time arithmetic or custom timestamp settings. A table with
 
 Review all behavior outside that subset separately. The compiler does
 not translate boot configuration, middleware, initializers, sessions,
-views, background jobs, migrations or deployment settings. Custom
+other views, background jobs, migrations or deployment settings. Custom
 inflections, nested form fields, parameter wrapping, malformed
 URLs, framework errors and database-specific coercions can differ.
 

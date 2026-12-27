@@ -22,6 +22,14 @@ class MarksController < ApplicationController
   def plain
     render plain: "direct"
   end
+
+  def check
+    head :ok
+  end
+
+  def custom
+    @result = response.set_header("Content-Type", "text/plain")
+  end
 end
 `
 
@@ -42,11 +50,14 @@ func htmlInput(t *testing.T, view, layout string) string {
 	dir := t.TempDir()
 	files := map[string]string{
 		"app/controllers/marks_controller.rb":    htmlController,
+		"app/views/marks/custom.html.erb":        "<b>ok</b>",
 		"app/views/marks/plain.html.erb":         "<p>unused</p>",
 		"app/views/layouts/application.html.erb": layout,
 		"config/routes.rb": `Rails.application.routes.draw do
   get "/marks", to: "marks#show"
   get "/marks/plain", to: "marks#plain"
+  get "/marks/check", to: "marks#check"
+  get "/marks/custom", to: "marks#custom"
 end`,
 	}
 	if view != "" {
@@ -79,6 +90,8 @@ func TestNativeHTMLResponses(t *testing.T) {
 </main>`},
 		{"GET", "/marks?quiet=yes", "show", html, "<main><h1>Marks</h1>\n</main>"},
 		{"HEAD", "/marks", "show", html, ""},
+		{"GET", "/marks/check", "check", "text/html", ""},
+		{"GET", "/marks/custom", "custom", "text/plain", "<main><b>ok</b></main>"},
 		{"GET", "/marks/plain", "plain", "text/plain; charset=utf-8", "direct"},
 	})
 	if err != nil {
@@ -89,6 +102,7 @@ import (
   "encoding/json"
   "net/http/httptest"
   "os"
+  "strings"
   "testing"
 )
 func TestHTML(t *testing.T) {
@@ -106,6 +120,23 @@ func TestHTML(t *testing.T) {
     media := out.Header().Get("Content-Type")
     if out.Code != 200 || media != tc.Media || out.Body.String() != tc.Body {
       t.Errorf("%s %s: unexpected HTML response: %d %q %q", tc.Method, tc.Path, out.Code, media, out.Body.String())
+    }
+  }
+  for _, tc := range []struct{ path, body, accept string; status int }{
+    {"/marks?format=html&format=json", "", "text/html", 406},
+    {"/marks", "{\"format\":\"json\"}", "text/html", 406},
+    {"/marks", "", "application/json", 406},
+    {"/marks", "", "text/html,application/xhtml+xml,*/*;q=0.8", 200},
+    {"/marks?format=html", "{\"format\":\"json\"}", "application/json", 200},
+    {"/marks.html?format=json", "", "application/json", 200},
+  } {
+    request := httptest.NewRequest("GET", tc.path, strings.NewReader(tc.body))
+    request.Header.Set("Content-Type", "application/json")
+    request.Header.Set("Accept", tc.accept)
+    out := httptest.NewRecorder()
+    handler.ServeHTTP(out, request)
+    if out.Code != tc.status || tc.status == 406 && out.Body.Len() != 0 {
+      t.Errorf("unexpected negotiated response for %s: %d %q", tc.path, out.Code, out.Body.String())
     }
   }
 }`)

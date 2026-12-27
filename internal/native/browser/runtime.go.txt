@@ -46,18 +46,42 @@ func (c *frame) implicitHTML() {
 	if render == nil {
 		return
 	}
-	// Only serve HTML on requests for the supported format. Other MIME
-	// types and negotiation rules need explicit responses.
-	format := v.req.PathValue("format")
-	if format == "" {
-		format = v.req.URL.Query().Get("format")
-	}
-	accept := v.req.Header.Get("Accept")
-	if format != "" && format != "html" || format == "" && accept != "" && accept != "*/*" && accept != "text/html" {
+	if v.requestedMedia() != "text/html" {
 		v.status = 406
 		return
 	}
 	v.body = render(c)
-	v.headers.Set("Content-Type", "text/html; charset=utf-8")
+	if v.headers.Get("Content-Type") == "" {
+		v.headers.Set("Content-Type", "text/html; charset=utf-8")
+	}
 	v.status = 200
+}
+
+// Respect the same path, query and JSON precedence as controller params.
+func (v *vm) requestedMedia() string {
+	format := v.params().fields.Data["format"]
+	if format != nil {
+		switch format {
+		case "html":
+			return "text/html"
+		case "json":
+			return "application/json"
+		case "text", "txt":
+			return "text/plain"
+		case "xml":
+			return "application/xml"
+		}
+		return ""
+	}
+	accept := v.req.Header.Get("Accept")
+	switch accept {
+	case "", "*/*", "text/html":
+		return "text/html"
+	case "application/json", "text/plain", "application/xml":
+		return accept
+	}
+	if strings.HasPrefix(accept, "text/html,") && strings.Contains(accept, "*/*") {
+		return "text/html"
+	}
+	return ""
 }

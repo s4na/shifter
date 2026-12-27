@@ -71,6 +71,7 @@ type vm struct {
 	paths              []string
 	parameters         *dict
 	rawRead            bool
+	browser            bool
 	controller, action string
 	headers            http.Header
 	status             int

@@ -21,6 +21,34 @@ end`}
 	}
 }
 
+func TestFlashTypesInAnIncludedModuleOnlyAffectItsUsers(t *testing.T) {
+	files := map[string]string{
+		"module.rb": `module ChangeOnInclude
+  def self.included(base); base._flash_types -= [:notice]; end
+end
+module ChangeOnPrepend
+  def self.prepended(base); base._flash_types -= [:alert]; end
+end`,
+		"controller.rb": `class BaseController < ActionController::Base
+  include ChangeOnInclude
+end
+class NotesController < BaseController
+  def show; redirect_to archive_path, notice: "Saved."; end
+end
+class ItemsController < ActionController::Base
+  prepend ChangeOnPrepend
+  def show; redirect_to archive_path, alert: "Warn."; end
+end
+class OtherController < ActionController::Base
+  def show; redirect_to archive_path, notice: "Saved."; end
+end`,
+	}
+	r, err := InspectFiles(files, map[string]string{"archive": "/archive"})
+	if err != nil || len(r.Issues) != 2 || len(r.Responses) != 1 || r.Responses[0].Controller != "OtherController" {
+		t.Fatal(r, err)
+	}
+}
+
 func TestFlashOnlyForNamedRedirectsWithKnownBaseAndOneLiteral(t *testing.T) {
 	files := map[string]string{"controller.rb": `class BaseController < ActionController::Base
 end

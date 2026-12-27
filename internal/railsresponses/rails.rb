@@ -9,8 +9,11 @@ class RailsReplies
     index = ControllerIndex.new(files)
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
-      _, methods, visible, @review, @defined = index.lookup(controller)
-      @flash = !@paths.empty? && standard_flash?(index, controller)
+      defaults = !@paths.empty?
+      _, methods, visible, @review, @defined = index.lookup(controller) do |ancestor|
+        defaults &&= !custom_flash_types?(ancestor.body)
+      end
+      @flash = defaults && standard_flash?(index, controller)
       start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
@@ -33,7 +36,7 @@ class RailsReplies
   # store a message when the controller changes the accepted types.
   def standard_flash?(index, controller)
     return false if %w[flash _flash_types _flash_types=].any? { |key| @defined.key?(key) }
-    index.base_controller?(controller) { |klass| !custom_flash_types?(klass.body) }
+    index.base_controller?(controller)
   end
 
   def custom_flash_types?(node)

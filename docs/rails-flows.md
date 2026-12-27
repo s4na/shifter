@@ -271,6 +271,9 @@ A named redirect in a controller derived from `ActionController::Base`
 can carry one literal string in `notice:` or `alert:`. Check the `flash`
 entry in the response report. Interpolation, computed messages, `flash:`
 hashes and API-only controllers are outside this support.
+Shifter skips this message when a controller, its parent or a local
+mixin references `_flash_types`. Check external modules and any global
+changes to the set of accepted messages yourself.
 
 Register `WithFlash[site]` under the `flash` hook key, alongside the usual
 origin and any segment hooks. Your function receives the request, shared

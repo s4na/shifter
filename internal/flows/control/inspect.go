@@ -37,8 +37,15 @@ func Inspect(p *gohandler.Package, h gohandler.Handler) (Plan, bool) {
 		case *ast.AssignStmt:
 			return ops[x].Kind != "lookup"
 		case *ast.ForStmt:
-			ok = ops[x].Kind == "digits"
-			return false
+			if ops[x].Kind == "digits" {
+				return false
+			}
+			if !cursor(p, h, x) {
+				ok = false
+				return false
+			}
+			ops[x] = Operation{Kind: "cursor"}
+			// A cursor covers only the condition. Validate its body too.
 		case *ast.DeferStmt:
 			ok = p.LocalCleanup(h.Body, x.Call)
 		case *ast.SelectStmt:
@@ -46,7 +53,8 @@ func Inspect(p *gohandler.Package, h gohandler.Handler) (Plan, bool) {
 			ok = ret != nil
 			ops[x] = Operation{Kind: "acquire", Cancel: ret}
 			return false
-		case *ast.FuncLit, *ast.GoStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
+		case *ast.FuncLit, *ast.GoStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt,
+			*ast.SendStmt, *ast.IncDecStmt:
 			ok = false
 		}
 		return ok

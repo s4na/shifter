@@ -227,10 +227,23 @@ func (s httpSession) post(ctx context.Context, args []any) httpReply {
 	}
 	// Net::HTTP supplies the form media type unless a caller overrides it.
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("User-Agent", "Ruby")
+	if req.URL.Port() == "80" {
+		req.Host = strings.TrimSuffix(req.URL.Host, ":80")
+	}
 	if len(args) == 3 {
 		headers := args[2].(*dict)
 		for _, k := range headers.Keys {
-			req.Header.Set(str(k), str(headers.Data[k]))
+			key, value := str(k), str(headers.Data[k])
+			if strings.EqualFold(key, "Host") {
+				// The virtual host belongs in the HTTP request, never in
+				// the URL or the dialer's allowlisted connection address.
+				supported(value != "" && !strings.ContainsAny(value, " \t\r\n/\\@?#"))
+				req.Host = value
+				continue
+			}
+			req.Header.Set(key, value)
 		}
 	}
 	res, err := s.client.Do(req)

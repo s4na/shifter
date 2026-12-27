@@ -26,6 +26,7 @@ module Values
       { op: "choice", path: lookup(node.predicate),
         item: value(single(node.statements)), fallback: value(single(alternative.statements)) }
     when Prism::CallNode
+      return predicate(node) if node.name == :!
       return helper(node) if node.arguments
       if node.call_operator_loc&.slice == "&."
         require_shape(!node.block && !node.opening_loc)
@@ -39,6 +40,32 @@ module Values
     else
       { op: "lookup", path: lookup(node) }
     end
+  end
+
+  # Predicates operate on reviewed inputs. Do not permit arbitrary calls
+  # or an overloaded index operation on an application object.
+  def predicate(node)
+    case node
+    when Prism::ParenthesesNode
+      return predicate(single(node.body))
+    when Prism::AndNode, Prism::OrNode
+      op = node.is_a?(Prism::AndNode) ? "and" : "or"
+      return { op:, source: predicate(node.left), item: predicate(node.right) }
+    when Prism::CallNode
+      if node.name == :!
+        require_shape(node.receiver && !node.arguments && !node.block && !node.call_operator_loc)
+        return { op: "not", source: predicate(node.receiver) }
+      end
+      if node.name == :[]
+        require_shape(!node.block && !node.call_operator_loc && node.receiver&.slice == "local_assigns" &&
+                      node.arguments&.arguments&.one?)
+        name = symbol(node.arguments.arguments.first)
+        require_shape(!%w[json as cached collection locals partial layout handlers formats].include?(name))
+        require_shape(!name.end_with?("_counter", "_iteration"))
+        return { op: "local", name: }
+      end
+    end
+    { op: "lookup", path: lookup(node) }
   end
 
   def single(statements)

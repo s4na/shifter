@@ -58,14 +58,21 @@ class Template
       op = "unless"
     end
     require_shape(!other || other.is_a?(Prism::ElseNode), "expected a simple branch")
-    node = { op: op, checks: checks(statement.predicate), item: build(statement.statements) }
+    guard = predicate(statement.predicate)
+    node = { op: op, item: build(statement.statements) }
+    paths = checks(guard)
+    paths ? node[:checks] = paths : node[:source] = guard
     node[:fallback] = build(other.statements) if other
     node
   end
 
-  def checks(predicate)
-    return [lookup(predicate)] unless predicate.is_a?(Prism::AndNode)
-    checks(predicate.left) + checks(predicate.right)
+  # Keep the compact report for conjunctions of simple data paths.
+  def checks(node)
+    return [node[:path]] if node[:op] == "lookup"
+    return unless node[:op] == "and"
+    left = checks(node[:source])
+    right = checks(node[:item])
+    left + right if left && right
   end
 
   def add(fields, name, node)
@@ -99,7 +106,7 @@ class Template
   end
 
   def partial(op, view, local, source)
-    require_shape(local != "json")
+    require_shape(!%w[json local_assigns].include?(local))
     node = { op: op, view: partial_name(view), local: local }
     if source.is_a?(Prism::CallNode) && source.arguments
       node.merge(source: helper(source))
@@ -117,7 +124,7 @@ class Template
 
   def array(args, block)
     params = parameters(block)
-    require_shape(args.one? && params.size == 1 && params.first != "json")
+    require_shape(args.one? && params.size == 1 && !%w[json local_assigns].include?(params.first))
     { op: "array", path: lookup(args.first), local: params.first, item: build(block.body) }
   end
 

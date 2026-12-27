@@ -71,9 +71,12 @@ class Actions
   end
 
   def with_missing(found, absent)
-    unless found[:kind] == "one" && absent[:status] == 404 &&
+    unless (found[:kind] == "one" || found[:parent_table]) && absent[:status] == 404 &&
         (absent[:kind] == "empty" || (absent[:kind] == "json" && !absent[:body].nil?))
       raise Unsupported, "expected one record or a static 404"
+    end
+    if found[:parent_table] && !absent[:body].is_a?(Hash)
+      raise Unsupported, "expected a JSON object for a missing parent"
     end
     found.merge(missing_status: 404, missing: absent[:body])
   end
@@ -106,6 +109,9 @@ class Actions
     end
     value = opts.delete("json")
     raise Unsupported, "unsupported rendering options" unless value && (opts.keys - %w[only except]).empty?
+    if assignment && guarded && !local?(value, assignment)
+      return RelatedRead.new(@classes, @input, @route).compile(assignment, value, opts).merge(status: code)
+    end
     if assignment
       raise Unsupported, "untranslated assignment" unless local?(value, assignment)
       value = assignment.value

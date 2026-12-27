@@ -165,6 +165,35 @@ Run the [request tests](../internal/routes/router/formats_test.go) with syntheti
 go test -count=1 -run '^TestPathStyles$' ./internal/routes/router
 ```
 
+## Redirect a Rails GET route
+
+A route can send a visitor to a new path without calling a controller.
+For example, Shifter records these destinations as `redirect:301:/latest`
+and `redirect:307:/pages/:slug`.
+
+```ruby
+get "old", to: redirect("/latest")
+get "read/:slug", to: redirect(status: 307) { |p, r| "#{r.script_name}/pages/#{p[:slug]}" }
+```
+
+The router alone only records the target. [app](applications.md) and
+[project](projects.md) generate the response as `rails_redirect`. Set
+`SHIFTER_ORIGIN` to the trusted public origin of the original request, for
+example `https://example.invalid`, on both generated servers. Use a single
+HTTP(S) origin with no trailing slash, base path or default port. The
+servers ignore forwarding headers and the incoming host when redirecting.
+A missing origin or an unsupported value gives 501 without a Location.
+
+For GET and HEAD, the Location uses the configured origin and the new
+path, dropping the incoming query. The body is empty. Status defaults
+to 301. Numeric 302, 303, 307 and 308 are also accepted. Use one or more
+fixed segments with ASCII letters, digits, `_`, `-` or `~`. The block form
+above can append one captured segment with the same character set after
+decoding. For other values the generated handlers return 501.
+This assumes root deployment, standard Rails routing and no pending flash
+changes. Custom middleware, controller redirects and other blocks are out
+of scope.
+
 ## Connect Go handlers
 
 Add `router.go` as a separate package. Pass a resolver to `shifted.Bind`.

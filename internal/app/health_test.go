@@ -11,7 +11,7 @@ import (
 )
 
 //go:embed testdata/health_probe_test.go
-var healthProbe []byte
+var frameworkProbe []byte
 
 const railsProbe = `
 require_relative "config/environment"
@@ -23,7 +23,7 @@ travel_to(Time.utc(2000, 1, 1)) do
     headers = { "HTTP_HOST" => "127.0.0.1" }
     headers["HTTP_ACCEPT"] = accept unless accept.empty?
     res = client.request(method, path, headers)
-    { status: res.status, media: res["Content-Type"].to_s, vary: res["Vary"].to_s, body: res.body }
+    { status: res.status, media: res["Content-Type"].to_s, vary: res["Vary"].to_s, body: res.body, location: res["Location"].to_s }
   end
   puts JSON.generate(results)
 end
@@ -44,12 +44,12 @@ func serverFixture(t *testing.T, files map[string][]byte) string {
 	return dir
 }
 
-type healthResponse struct {
-	Status            int
-	Media, Vary, Body string
+type frameworkResponse struct {
+	Status                      int
+	Media, Vary, Body, Location string
 }
 
-func healthResponses(t *testing.T, dir string, input [][3]string, goTarget bool) []healthResponse {
+func frameworkResponses(t *testing.T, dir string, input [][3]string, goTarget bool) []frameworkResponse {
 	t.Helper()
 	requests, err := json.Marshal(input)
 	if err != nil {
@@ -57,7 +57,7 @@ func healthResponses(t *testing.T, dir string, input [][3]string, goTarget bool)
 	}
 	cmd := exec.Command("ruby", "-e", railsProbe)
 	if goTarget {
-		for name, content := range map[string][]byte{"probe_test.go": healthProbe, "requests.json": requests} {
+		for name, content := range map[string][]byte{"probe_test.go": frameworkProbe, "requests.json": requests} {
 			if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -79,26 +79,23 @@ func healthResponses(t *testing.T, dir string, input [][3]string, goTarget bool)
 			t.Fatal(err)
 		}
 	}
-	var replies []healthResponse
+	var replies []frameworkResponse
 	if err := json.Unmarshal(data, &replies); err != nil || len(replies) != len(input) {
 		t.Fatalf("invalid replies: %v %s", err, data)
 	}
 	return replies
 }
 
-func TestRailsHealthRoundTrip(t *testing.T) {
-	root := serverFixture(t, map[string][]byte{
+func frameworkSource(t *testing.T, routes string) string {
+	t.Helper()
+	return serverFixture(t, map[string][]byte{
 		"Gemfile.lock": []byte(`GEM
   remote: https://rubygems.org/
   specs:
     actionpack (8.1.4.1)
     railties (8.1.4.1)
 `),
-		"config/routes.rb": []byte(`Rails.application.routes.draw do
-  get "ready", to: "rails/health#show"
-  get "monitor" => "rails/health#show", defaults: { format: :json }
-  get "ping", to: "rails/health#show", format: false
-end`),
+		"config/routes.rb": []byte(routes),
 		"config/environment.rb": []byte(`require "rails"
 require "action_controller/railtie"
 class Example < Rails::Application
@@ -111,6 +108,14 @@ end
 Rails.application.initialize!
 `),
 	})
+}
+
+func TestRailsHealthRoundTrip(t *testing.T) {
+	root := frameworkSource(t, `Rails.application.routes.draw do
+  get "ready", to: "rails/health#show"
+  get "monitor" => "rails/health#show", defaults: { format: :json }
+  get "ping", to: "rails/health#show", format: false
+end`)
 	convert := func(dir, direction string) string {
 		t.Helper()
 		p, err := Inspect(direction, dir)
@@ -141,8 +146,8 @@ Rails.application.initialize!
 		{"HEAD", "/ready", ""},
 		{"HEAD", "/ready", "application/json"},
 	}
-	before := healthResponses(t, root, inputs, false)
-	after := healthResponses(t, restored, inputs, false)
+	before := frameworkResponses(t, root, inputs, false)
+	after := frameworkResponses(t, restored, inputs, false)
 	if before[0].Status != 200 || before[1].Body != `{"status":"up","timestamp":"2000-01-01T00:00:00Z"}` || before[5].Status != 406 {
 		t.Fatal("unexpected framework behavior", before)
 	}
@@ -154,7 +159,7 @@ Rails.application.initialize!
 		{"GET", "/ready?format=json&format=html", ""},
 		{"GET", "/ready?format[]=json", ""},
 	}
-	middle := healthResponses(t, goDir, append(inputs, unsupported...), true)
+	middle := frameworkResponses(t, goDir, append(inputs, unsupported...), true)
 	for i, input := range inputs {
 		if before[i] != middle[i] || before[i] != after[i] {
 			t.Errorf("%v: Rails %v, Go %v, restored %v", input, before[i], middle[i], after[i])

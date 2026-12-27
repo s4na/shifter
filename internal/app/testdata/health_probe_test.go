@@ -32,7 +32,7 @@ func TestHealth(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			replies = append(replies, map[string]any{
-				"status": w.Code, "media": w.Header().Get("Content-Type"),
+				"location": w.Header().Get("Location"), "status": w.Code, "media": w.Header().Get("Content-Type"),
 				"vary": w.Header().Get("Vary"), "body": w.Body.String(),
 			})
 		}

@@ -69,7 +69,11 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	functions, err := compiler.CompileWithInflections(source, actions, rules)
+	methods := map[string][]string{}
+	for _, route := range registry.Routes {
+		methods[route.Target] = append(methods[route.Target], route.Method)
+	}
+	functions, err := compiler.CompileHTTP(source, actions, rules, methods)
 	if err != nil {
 		return nil, err
 	}

@@ -301,3 +301,21 @@ end`,
 		blocked(t, "to-rails", root, "source")
 	})
 }
+
+func TestAuditBaseReadAndWriteShareAnAction(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "spindles", to: "spindles#index"
+  post "spindles", to: "spindles#index"
+end`,
+		"app/spindles_controller.rb": `class SpindlesController < ActionController::Base
+  def index
+    render plain: "read"
+  end
+end`,
+	})
+	r, _ := blocked(t, "to-go", root, "action")
+	if r.Routes != 2 || !slices.Equal(r.Blocked, []int{2}) || len(r.Pending) != 0 {
+		t.Fatalf("expected only the unsafe method to be blocked: %+v", r)
+	}
+}

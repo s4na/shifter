@@ -36,7 +36,7 @@ func (r *Report) rails(dir *os.Root) {
 	} else {
 		r.schema(native.CompileSchema(dir, rules))
 	}
-	actions := [][2]*string{}
+	actions := [][3]*string{}
 	reg, err := discovery.RailsWithInflections(dir, r.Production, rules)
 	if err != nil {
 		r.problem("routes", "could not read route declarations")
@@ -53,9 +53,9 @@ func (r *Report) rails(dir *os.Root) {
 			r.problem("bindings", "could not resolve route bindings")
 		} else {
 			for _, route := range reg.Routes {
-				var pair [2]*string
+				var pair [3]*string
 				if owner, ok := owners[route.Target]; ok {
-					pair = [2]*string{&route.Target, &owner}
+					pair = [3]*string{&route.Target, &owner, &route.Method}
 				}
 				actions = append(actions, pair)
 			}

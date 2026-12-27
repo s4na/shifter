@@ -39,13 +39,19 @@ func CompileRoutes(files map[string]string, actions map[string]string) (string, 
 }
 
 func CompileWithInflections(files map[string]string, actions map[string]string, rules string) (string, error) {
+	return CompileHTTP(files, actions, rules, nil)
+}
+
+// CompileHTTP passes all HTTP methods for each binding. The check cannot
+// infer read-only requests from action names.
+func CompileHTTP(files, actions map[string]string, rules string, methods map[string][]string) (string, error) {
 	for _, source := range files {
 		if !utf8.ValidString(source) {
 			return "", errors.New("invalid Ruby source encoding")
 		}
 	}
 	reader := Reader() + run
-	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions, rules})
+	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions, rules, methods})
 	if err != nil {
 		return "", err
 	}

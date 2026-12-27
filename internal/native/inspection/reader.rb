@@ -113,8 +113,9 @@ class Inspector < APICompiler
   # Report a broken action body separately from a declaration we were
   # unable to check. A static Rack response needs no controller method.
   def inspect_actions(actions, expanded, valid)
-    actions.each_with_index.filter_map do |(binding, owner), index|
+    actions.each_with_index.filter_map do |(binding, owner, verb), index|
       next unless binding
+      @request_methods = {binding => [verb]}
       n = index + 1
       if @types.key?(owner) && !valid.include?(owner)
         @pending << n

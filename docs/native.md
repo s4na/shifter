@@ -76,6 +76,16 @@ reads. Use either raw body reads or the JSON parameters below. Dynamic receiver 
 checked at request time. An unhandled failure or missing reply returns
 500. Earlier effects outside a transaction can persist.
 
+An API controller can use `include` with named modules that start with
+`extend ActiveSupport::Concern`. Shifter translates instance methods and
+one optional `included` block with supported `before_action`,
+`skip_before_action` and `rescue_from` calls. Dependencies run first.
+Separate `include` calls keep their order. In `include A, B`, B runs first.
+A concern already included by a parent or another dependency runs only
+once. Generation stops for dynamic includes, cycles, conflicting methods,
+class methods, constants declared inside a concern or concerns that no
+API controller includes.
+
 For arrays, `items[index]` returns a single value and `items[start, length]`
 returns a shallow copy. Negative starts count from the end. A slice that
 starts at the end is empty. A start outside the array or a negative length

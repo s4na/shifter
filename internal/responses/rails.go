@@ -50,7 +50,7 @@ var goReplies string
 
 // Rails reads explicit controller replies independently of route discovery.
 func Rails(root string) (RailsReport, error) {
-	program := railsparse.WithSyntax(replyReader)
+	program := railsparse.WithControllers(replyReader)
 	r, err := railsparse.Controllers[RailsReport](root, "Rails response analysis", program)
 	if err != nil {
 		return RailsReport{}, err

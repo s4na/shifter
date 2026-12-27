@@ -5,48 +5,22 @@ class RailsReplies
 
   def read(files)
     @responses, @issues = [], []
-    files.each do |file, source|
-      @file = file
-      parsed = Prism.parse(source)
-      abort "#{file}:#{parsed.errors.first.location.start_line}: syntax error" unless parsed.success?
-      declarations(parsed.value.statements, "")
+    index = ControllerIndex.new(files)
+    index.each_controller do |controller, file, node|
+      @file, @controller = file, controller
+      _, methods, visible = index.lookup(controller)
+      methods.each do |key, action|
+        next unless visible[key] && !action.parameters && action.body
+        @action = key
+        scan(action.body)
+      end
+    rescue Unsupported => error
+      issue(node, error.message)
     end
     { responses: @responses, issues: @issues }
   end
 
   private
-
-  def declarations(body, prefix)
-    return unless body.is_a?(Prism::StatementsNode)
-    body.body.each do |node|
-      next unless node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
-      name = node.constant_path.slice
-      next unless name.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
-      qualified = name.start_with?("::") ? name.delete_prefix("::") : prefix + name
-      if node.is_a?(Prism::ModuleNode)
-        declarations(node.body, qualified + "::")
-      elsif node.superclass && qualified.end_with?("Controller") && node.body.is_a?(Prism::StatementsNode)
-        @controller = qualified
-        controller(node.body.body)
-      end
-    end
-  end
-
-  def controller(nodes)
-    methods, visible = controller_methods(nodes)
-    methods.each_value { |node| reject_override(node) }
-    methods.each do |key, action|
-      next unless visible[key] && !action.parameters && action.body
-      @action = key
-      scan(action.body)
-    end
-  rescue Unsupported => error
-    issue(nodes.first, error.message)
-  end
-
-  def reject_override(node)
-    raise Unsupported, "controller overrides a response method" if %i[render head redirect_to].include?(node.name)
-  end
 
   def scan(node, responder = nil)
     case node

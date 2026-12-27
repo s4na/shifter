@@ -1,0 +1,297 @@
+package main
+
+import (
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type sym string
+
+// Ruby treats zero and empty strings and collections as true.
+func truth(x any) bool { return x != nil && x != false }
+
+func str(x any) string {
+	switch v := x.(type) {
+	case nil:
+		return ""
+	case sym:
+		return string(v)
+	case string:
+		return v
+	case bool:
+		return strconv.FormatBool(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case float64:
+		return jsonFloat(v)
+	case klass:
+		return string(v)
+	}
+	raise("TypeError")
+	return ""
+}
+
+func valueBlank(x any) bool {
+	switch v := x.(type) {
+	case string:
+		return strings.TrimSpace(v) == ""
+	case *list:
+		return len(*v) == 0
+	case *dict:
+		return len(v.Keys) == 0
+	}
+	return !truth(x)
+}
+
+func valueIsA(x any, candidate any) (any, bool) {
+	var ok bool
+	switch candidate {
+	case klass("TrueClass"):
+		ok = x == true
+	case klass("FalseClass"):
+		ok = x == false
+	case klass("NilClass"):
+		ok = x == nil
+	case klass("String"):
+		_, ok = x.(string)
+	case klass("Integer"):
+		_, ok = x.(int64)
+	case klass("Hash"):
+		_, ok = x.(*dict)
+	case klass("Array"):
+		_, ok = x.(*list)
+	case klass("Symbol"):
+		_, ok = x.(sym)
+	case klass("Float"):
+		_, ok = x.(float64)
+	default:
+		return nil, false
+	}
+	return ok, true
+}
+
+// Compare arrays element by element. Hash insertion order affects JSON,
+// but does not affect Ruby equality.
+func valueEqual(x, y any, depth int) bool {
+	if x == y {
+		return true
+	}
+	if depth >= 100 {
+		raise("SystemStackError")
+	}
+	switch a := x.(type) {
+	case *list:
+		b, ok := y.(*list)
+		if !ok || len(*a) != len(*b) {
+			return false
+		}
+		for i, v := range *a {
+			if !valueEqual(v, (*b)[i], depth+1) {
+				return false
+			}
+		}
+		return true
+	case *dict:
+		b, ok := y.(*dict)
+		if !ok || len(a.Keys) != len(b.Keys) {
+			return false
+		}
+		for _, k := range a.Keys {
+			if v, exists := b.Data[k]; !exists || !valueEqual(a.Data[k], v, depth+1) {
+				return false
+			}
+		}
+		return true
+	case float64:
+		n, ok := y.(int64)
+		return ok && int64(a) == n && float64(n) == a
+	case int64:
+		f, ok := y.(float64)
+		return ok && int64(f) == a && float64(a) == f
+	}
+	return false
+}
+
+func (c *frame) primitive(recv any, name string, args []any, b block) (any, bool) {
+	switch name {
+	case "is_a?":
+		return valueIsA(recv, arg(args, 0))
+	case "nil?":
+		return recv == nil, true
+	case "==", "!=":
+		return valueEqual(recv, arg(args, 0), 0) == (name == "=="), true
+	case "!":
+		return !truth(recv), true
+	case "to_s":
+		return str(recv), true
+	case "present?":
+		return !valueBlank(recv), true
+	case "blank?":
+		return valueBlank(recv), true
+	case "presence":
+		if valueBlank(recv) {
+			return nil, true
+		}
+		return recv, true
+	}
+	switch v := recv.(type) {
+	case klass:
+		if v == "JSON" {
+			return jsonCall(name, args)
+		}
+	case *list:
+		return listCall(v, name, args, b)
+	case *dict:
+		return dictCall(v, name, args, b)
+	case int64:
+		return integerCall(v, name, args)
+	case string:
+		return stringCall(v, name, args)
+	}
+	return nil, false
+}
+
+func regex(pattern string) any {
+	// Ruby's POSIX whitespace class under UTF-8 includes Unicode separators.
+	pattern = strings.ReplaceAll(pattern, "[[:space:]]", "[\\p{Z}\\t-\\r\\x{85}]")
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		raise("RegexpError")
+	}
+	return re
+}
+
+func stringCall(s, name string, args []any) (any, bool) {
+	switch name {
+	case "bytesize":
+		return int64(len(s)), true
+	case "length", "size":
+		return int64(utf8.RuneCountInString(s)), true
+	case "empty?":
+		return len(s) == 0, true
+	case "to_i":
+		if len(args) == 0 {
+			return decimalPrefix(s), true
+		}
+	case "+":
+		if rhs, ok := arg(args, 0).(string); ok {
+			return s + rhs, true
+		}
+	case "match?", "gsub":
+		re, ok := arg(args, 0).(*regexp.Regexp)
+		if !ok || !utf8.ValidString(s) {
+			raise("ArgumentError")
+		}
+		if name == "match?" && len(args) == 1 {
+			return re.MatchString(s), true
+		}
+		if replacement, ok := arg(args, 1).(string); ok && len(args) == 2 &&
+			name == "gsub" && !strings.Contains(replacement, "\\") {
+			return re.ReplaceAllLiteralString(s, replacement), true
+		}
+	}
+	return nil, false
+}
+
+// String#to_i consumes an optional sign and the initial decimal digits,
+// allowing single underscores between them. No leading digits means zero.
+func decimalPrefix(s string) int64 {
+	s = strings.TrimLeft(s, " \r\n\t\v\f")
+	start := 0
+	if len(s) > 0 && (s[0] == '-' || s[0] == '+') {
+		start++
+	}
+	i := start
+	for i < len(s) {
+		if s[i] == '_' && i > start && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
+			i++
+		}
+		if s[i] < '0' || s[i] > '9' {
+			break
+		}
+		i++
+	}
+	if i == start {
+		return 0
+	}
+	value, err := strconv.ParseInt(strings.ReplaceAll(s[:i], "_", ""), 10, 64)
+	if err != nil {
+		raise("RangeError")
+	}
+	return value
+}
+
+func valueInt(x any) int64 {
+	n, ok := x.(int64)
+	if !ok {
+		raise("TypeError")
+	}
+	return n
+}
+
+// Ruby integers do not wrap. Reject results outside the supported range.
+func integerCall(x int64, name string, args []any) (any, bool) {
+	switch name {
+	case "to_i":
+		return x, true
+	case "zero?":
+		return x == 0, true
+	case "between?":
+		lo, hi := valueInt(arg(args, 0)), valueInt(arg(args, 1))
+		return lo <= x && x <= hi, true
+	case "-@":
+		return integerCall(0, "-", []any{x})
+	}
+	y, ok := arg(args, 0).(int64)
+	if !ok {
+		return nil, false
+	}
+	switch name {
+	case ">":
+		return x > y, true
+	case ">=":
+		return x >= y, true
+	case "<":
+		return x < y, true
+	case "<=":
+		return x <= y, true
+	case "+":
+		n := x + y
+		if y > 0 && n < x || y < 0 && n > x {
+			raise("RangeError")
+		}
+		return n, true
+	case "-":
+		n := x - y
+		if y < 0 && n < x || y > 0 && n > x {
+			raise("RangeError")
+		}
+		return n, true
+	case "*":
+		n := x * y
+		if y != 0 && (n/y != x || y == -1 && x == math.MinInt64) {
+			raise("RangeError")
+		}
+		return n, true
+	case "/", "%":
+		if y == 0 {
+			raise("ZeroDivisionError")
+		}
+		if x == math.MinInt64 && y == -1 && name == "/" {
+			raise("RangeError")
+		}
+		q, r := x/y, x%y
+		if r != 0 && (r < 0) != (y < 0) {
+			q--
+			r += y
+		}
+		if name == "%" {
+			return r, true
+		}
+		return q, true
+	}
+	return nil, false
+}

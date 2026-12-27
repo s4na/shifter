@@ -32,7 +32,7 @@ func serve(w http.ResponseWriter,r *http.Request){
 	}
 	p := app.Plan{Routes: r.Routes}
 	for n := 0; n <= 2; n++ {
-		parts, err := goparts.Handlers(root, p)
+		parts, err := goparts.Handlers(root, p, "", nil)
 		if err != nil || parts["responses"].Count != 2 || parts["flows"].Count != 2-n {
 			t.Fatal(n, parts, err)
 		}

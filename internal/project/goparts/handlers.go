@@ -9,11 +9,12 @@ import (
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
+	"github.com/s4na/shifter/internal/sqllinks"
 )
 
 // Only generate control flow for unresolved bindings. Never add an
 // incomplete handler to the list of application endpoints.
-func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) {
+func Handlers(root string, plan app.Plan, sqlRoot string, existing map[string]layers.Inspection) (map[string]layers.Inspection, error) {
 	pkg, err := gohandler.Read(root)
 	if err != nil {
 		return nil, err
@@ -50,6 +51,20 @@ func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) 
 		Generate: func(bool) (map[string][]byte, error) {
 			return flows.Generate(report)
 		},
+	}
+	if sqlRoot != "" && len(report.Flows) > 0 {
+		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, report.Flows, existing)
+		if err != nil {
+			return nil, err
+		}
+		parts["sql_links"] = layers.Inspection{
+			Report: links,
+			Count:  len(links.Reads),
+			Issues: len(links.Issues),
+			Generate: func(bool) (map[string][]byte, error) {
+				return sqllinks.Generate(links)
+			},
+		}
 	}
 	return parts, nil
 }

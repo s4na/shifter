@@ -1,4 +1,4 @@
-package registration
+package reachability
 
 import (
 	"go/ast"
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func analyze(t *testing.T, source string) *Plan {
+func analyze(t *testing.T, source string) *Graph {
 	t.Helper()
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, "web.go", `package web
@@ -52,13 +52,13 @@ func install() { add[string]() }
 func add[T any]() { m.HandleFunc("GET /third", page) }
 func separate() { m.HandleFunc("GET /fourth", page) }
 `)
-	if len(plan.diagnostics) != 0 {
-		t.Fatal(plan.diagnostics)
+	if len(plan.Diagnostics) != 0 {
+		t.Fatal(plan.Diagnostics)
 	}
 	var calls []string
-	for _, call := range plan.initializers {
-		fn := plan.helper(call)
-		if fn == nil || !plan.reaches(call) || !plan.resolved(call) {
+	for _, call := range plan.Initializers {
+		fn := plan.Helper(call)
+		if fn == nil || !plan.Reaches(call) || !plan.Resolved(call) {
 			t.Fatal("unresolved initializer helper")
 		}
 		calls = append(calls, fn.Name.Name)
@@ -66,10 +66,10 @@ func separate() { m.HandleFunc("GET /fourth", page) }
 	if !slices.Equal(calls, []string{"inner", "outer"}) {
 		t.Error(calls)
 	}
-	if got := names(plan.roots); !slices.Equal(got, []string{"install", "separate"}) {
+	if got := names(plan.Roots); !slices.Equal(got, []string{"install", "separate"}) {
 		t.Error(got)
 	}
-	if got := names(plan.candidates); !slices.Equal(got, []string{"inner", "outer", "extra", "install", "add", "separate"}) {
+	if got := names(plan.Candidates); !slices.Equal(got, []string{"inner", "outer", "extra", "install", "add", "separate"}) {
 		t.Error(got)
 	}
 }
@@ -85,13 +85,13 @@ func conditional() bool { m.HandleFunc("GET /maybe", page); return true }
 func left() { right() }
 func right() { left(); m.HandleFunc("GET /loop", page) }
 `)
-	if len(plan.initializers) != 1 || len(plan.roots) != 0 || len(plan.diagnostics) != 2 {
-		t.Fatalf("initializers %d, roots %v, diagnostics %v", len(plan.initializers), names(plan.roots), plan.diagnostics)
+	if len(plan.Initializers) != 1 || len(plan.Roots) != 0 || len(plan.Diagnostics) != 2 {
+		t.Fatalf("Initializers %d, Roots %v, Diagnostics %v", len(plan.Initializers), names(plan.Roots), plan.Diagnostics)
 	}
-	if got := names(plan.candidates); !slices.Equal(got, []string{"direct", "left", "right"}) {
+	if got := names(plan.Candidates); !slices.Equal(got, []string{"direct", "left", "right"}) {
 		t.Error(got)
 	}
-	for _, d := range plan.diagnostics {
+	for _, d := range plan.Diagnostics {
 		if d.Reason != "indirect reference to registration helper" {
 			t.Error(d)
 		}
@@ -104,11 +104,11 @@ var server struct{ mux router }
 func update(m router) { m = router{}; server.mux = m }
 func install() { m.HandleFunc("GET /feed", page) }
 `)
-	if len(plan.writes) != 1 || !plan.fieldWrites["mux"] {
+	if len(plan.writes) != 1 || !plan.FieldWritten("mux") || plan.FieldWritten("other") {
 		t.Fatal(plan.writes, plan.fieldWrites)
 	}
 	for obj := range plan.writes {
-		if obj.Name() != "m" || obj.Parent() == obj.Pkg().Scope() {
+		if !plan.Written(obj) || obj.Name() != "m" || obj.Parent() == obj.Pkg().Scope() {
 			t.Error("write to local binding marked package receiver")
 		}
 	}

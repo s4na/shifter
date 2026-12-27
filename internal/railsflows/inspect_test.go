@@ -4,14 +4,14 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/params"
-	"github.com/s4na/shifter/internal/responses"
+	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/routes"
 )
 
 func analyze(t *testing.T, source string, pending ...routes.Route) Report {
 	t.Helper()
 	files := map[string]string{"controller.rb": source}
-	replies, err := responses.InspectRails(files, nil)
+	replies, err := railsresponses.InspectFiles(files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

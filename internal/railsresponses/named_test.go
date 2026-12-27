@@ -1,4 +1,4 @@
-package responses
+package railsresponses
 
 import "testing"
 
@@ -23,7 +23,7 @@ end`}
 	paths := map[string]string{
 		"notes": "/notes", "edit_card": "/cards/:id/edit", "overridden": "/overridden",
 	}
-	r, err := InspectRails(files, paths)
+	r, err := InspectFiles(files, paths)
 	if err != nil || len(r.Responses) != 2 || len(r.Issues) != 9 {
 		t.Fatal(err, r)
 	}
@@ -34,11 +34,11 @@ end`}
 	}
 	for _, invalid := range []string{"//example.invalid/:id", "/:id/:other", "/:id/..", "/a:id", "/:id?url="} {
 		variable.Value = invalid
-		if _, err := GenerateGo(RailsReport{Responses: []RailsReply{variable}}, true); err == nil {
+		if _, err := Generate(Report{Responses: []Reply{variable}}, true); err == nil {
 			t.Fatal("accepted an invalid route template", invalid)
 		}
 	}
-	standalone, err := InspectRails(files, nil)
+	standalone, err := InspectFiles(files, nil)
 	if err != nil || len(standalone.Responses) != 0 || len(standalone.Issues) != 11 {
 		t.Fatal(err, standalone)
 	}

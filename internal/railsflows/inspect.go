@@ -8,7 +8,7 @@ import (
 
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/railsparse"
-	"github.com/s4na/shifter/internal/responses"
+	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
@@ -58,7 +58,7 @@ var controllers string
 //go:embed steps.rb
 var steps string
 
-func Inspect(files map[string]string, pending []routes.Route, replies responses.RailsReport, filters params.Report) (Report, error) {
+func Inspect(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report) (Report, error) {
 	program := railsparse.WithControllers(steps, controllers)
 	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
 }

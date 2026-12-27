@@ -255,6 +255,8 @@ hook can include `view.name` and `view.status`. It points to a generated
 can select the view. An empty action, an action ending in an instance
 variable assignment or a bare `format.json` can select it implicitly.
 In that case the report marks `implicit`. Assignments still require hooks.
+Direct changes to status, headers or the response body can rule out a
+candidate. Check indirect changes in helpers and callbacks yourself.
 
 Confirm JSON negotiation, variant, layout and authorization before binding.
 Set `WithViews[site]` to a function returning inputs, an optional resolver

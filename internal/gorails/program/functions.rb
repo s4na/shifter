@@ -119,7 +119,7 @@ class ShiftedProgram
     when "io"
       return read_body(args[0]) if name == "ReadAll"
       return Limits.new(args[0], args[1], false) if name == "LimitReader"
-      return write_body(*args) if name == "WriteString"
+      return write_string(*args) if name == "WriteString"
     when "mime"
       if name == "ParseMediaType"
         media = args[0].split(";", 2).first.to_s.strip.downcase
@@ -191,10 +191,18 @@ class ShiftedProgram
     parts << bytes.byteslice(start..).force_encoding(Encoding::UTF_8)
   end
 
+  def write_string(writer, text)
+    obj = deref(writer)
+    if obj.is_a?(Row) && @methods.key?([obj.type, "WriteString"])
+      return typed_call(obj.type, writer, "WriteString", text)
+    end
+    call(writer, "Write", text.b)
+  end
+
   def format_function(name, args)
     output = args.shift if %w[Fprint Fprintf Fprintln].include?(name)
-    return write_body(output, args.join) if name == "Fprint"
-    return write_body(output, args.join(" ") + "\n") if name == "Fprintln"
+    return call(output, "Write", args.join.b) if name == "Fprint"
+    return call(output, "Write", (args.join(" ") + "\n").b) if name == "Fprintln"
 
     raise Unsupported unless %w[Errorf Sprintf Fprintf].include?(name)
 
@@ -209,7 +217,7 @@ class ShiftedProgram
       else raise Unsupported
       end
     end
-    return write_body(output, text) if output
+    return call(output, "Write", text.b) if name == "Fprintf"
 
     name == "Errorf" ? StandardError.new(text) : text
   end

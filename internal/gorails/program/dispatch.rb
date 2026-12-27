@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 class ShiftedProgram
-  JSONWriter = Struct.new(:stream)
+  JSONWriter = Struct.new(:stream, :error)
   JSONReader = Struct.new(:stream, :reader, :error)
+  TextTemplate = Struct.new(:templates)
+  RESPONSE_METHODS = %w[Header WriteHeader Write].freeze
   IO_EOF = EOFError.new("EOF").freeze
   Context = Struct.new(:deadline, :canceled) do
     def err
@@ -27,15 +29,23 @@ class ShiftedProgram
     @globals.fetch(name) { @methods.fetch(["", name]) }
   end
 
-  def get(obj, name)
-    obj = deref(obj)
-    if obj.is_a?(Row)
-      return read_field(obj, name) if field?(obj, name)
-      return ->(*args) { typed_call(obj.type, obj, name, *args) } if @methods.key?([obj.type, name])
+  def get(receiver, name)
+    obj = deref(receiver)
+    return row_member(receiver, obj, name) if obj.is_a?(Row)
 
-      raise Unsupported
-    end
     web_get(obj, name)
+  end
+
+  # Keep the original pointer for method calls through an interface.
+  # A named ResponseWriter field does not promote its methods.
+  def row_member(receiver, row, name)
+    return method_value(row.type, receiver, name) if @methods.key?([row.type, name])
+    return read_field(row, name) if field?(row, name)
+    if RESPONSE_METHODS.include?(name)
+      field = row_schema(row.type).find { |_, type, _, embedded| embedded && type == "http.ResponseWriter" }
+      return get(row.fields.fetch(field.first), name) if field
+    end
+    raise Unsupported
   end
 
   def put(obj, name, value)
@@ -78,20 +88,25 @@ class ShiftedProgram
     decoder.error = ArgumentError.new
   end
 
-  def call(obj, name, *args)
-    obj = deref(obj)
+  def call(receiver, name, *args)
+    obj = deref(receiver)
     case obj
     when Row
-      return typed_call(obj.type, obj, name, *args) if @methods.key?([obj.type, name])
-      return read_field(obj, name).call(*args) if field?(obj, name)
+      member = row_member(receiver, obj, name)
+      return member.call(*args) if member.is_a?(Proc)
     when Proc
       return obj.call(*args) if name == "ServeHTTP" && args.length == 2
     when Request, Response, Address, Headers, Mux, StringIO
       return web_call(obj, name, args)
     when JSONWriter
-      return write_body(obj.stream, encode_json(args.fetch(0)) + "\n").last if name == "Encode"
+      if name == "Encode"
+        return obj.error if obj.error
+        return obj.error = call(obj.stream, "Write", (encode_json(args.fetch(0)) + "\n").b).last
+      end
     when JSONReader
       return decode_next(obj, args.fetch(0)) if name == "Decode"
+    when TextTemplate
+      return execute_text_template(obj, *args) if name == "ExecuteTemplate"
     when Context
       return nil if name == "Value"
       return obj.err if name == "Err"

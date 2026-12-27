@@ -39,6 +39,10 @@ affect several layers. Do not add these counts together.
   models and controllers. It can produce [records](records.md),
   [queries](queries.md), [association reads](associations.md) and
   [input filters](parameters.md).
+  If the server report has issues, Shifter also looks for [individual
+  responses](responses.md#reuse-a-rails-reply-in-go) in the controllers.
+  Import `example.invalid/translated/parts/responses` and choose a response
+  in your handler only after preserving the original conditions and effects.
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
   to select a different package for standalone queries and
   [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions in a regular file. These options do not connect separate packages into a handler.

@@ -16,7 +16,7 @@ if you already have Go and Ruby.
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Generate a server and reusable libraries together | [Editable projects](projects.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
-| Reuse a fixed Go reply in Rack | [HTTP responses](responses.md) |
+| Reuse a fixed reply in Go or Rack | [HTTP responses](responses.md) |
 | Keep only permitted JSON fields | [Rails request parameters](parameters.md) |
 | Load related rows | [Rails associations](associations.md) |
 | Read one row by primary key | [SQLite records](records.md) |

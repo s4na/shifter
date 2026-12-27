@@ -28,6 +28,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
 | Rails Strong Parameters | `params to-go` | A report or a Go filter for JSON requests |
 | Rails association reads | `associations to-go` | A report or Go code for SQLite |
+| Rails HTTP responses | [`responses to-go`](responses.md#reuse-a-rails-reply-in-go) | A report or Go responses to call individually |
 | Go HTTP responses | [`responses to-rails`](responses.md) | A report or Rack responses to call individually |
 | Rails or Go project | [`project`](projects.md) followed by `to-go` or `to-rails` | A report or an editable server with libraries |
 | SQLite writes in Go (one way) | `mutations to-rails` | A report or a Ruby adapter |

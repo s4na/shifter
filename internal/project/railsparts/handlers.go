@@ -7,7 +7,7 @@ import (
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/railsflows"
 	"github.com/s4na/shifter/internal/railsparse"
-	"github.com/s4na/shifter/internal/responses"
+	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/routes"
 )
 
@@ -28,12 +28,12 @@ func Handlers(root string, application app.Plan) (map[string]plan.Inspection, er
 	if len(application.Issues) == 0 {
 		return parts, nil
 	}
-	replies, err := responses.InspectRails(files)
+	replies, err := railsresponses.InspectFiles(files)
 	if err != nil {
 		return nil, err
 	}
 	parts["responses"] = plan.New(replies, len(replies.Responses), len(replies.Issues), "", func(partial bool) (map[string][]byte, error) {
-		return responses.GenerateGo(replies, partial)
+		return railsresponses.Generate(replies, partial)
 	})
 	pending := incomplete(application)
 	if len(pending) == 0 {

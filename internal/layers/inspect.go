@@ -8,6 +8,7 @@ import (
 	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/layers/storage"
 	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/views"
@@ -36,9 +37,9 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 	case "responses":
 		const note = "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。"
 		if direction == "to-go" {
-			r, err := responses.Rails(input)
+			r, err := railsresponses.Inspect(input)
 			return plan.New(r, len(r.Responses), len(r.Issues), note, func(partial bool) (map[string][]byte, error) {
-				return responses.GenerateGo(r, partial)
+				return railsresponses.Generate(r, partial)
 			}), err
 		}
 		r, err := responses.Go(input)

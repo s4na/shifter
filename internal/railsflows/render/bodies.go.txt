@@ -2,6 +2,7 @@
 package flows
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -89,6 +90,9 @@ func visibleValue(s string) bool {
 }
 
 func (site bodySite) prepare(body []byte) http.HandlerFunc {
+	// Around can reuse hook-owned storage after next returns, before
+	// the handler writes the response. Validate and send one snapshot.
+	body = bytes.Clone(body)
 	if body == nil || !utf8.Valid(body) {
 		return nil
 	}

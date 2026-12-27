@@ -40,7 +40,12 @@ func TestCalls(t *testing.T) {
 					}
 				}
 				s["sample"] = []int{7}
-				return next()
+				send := next()
+				// The wrapper can reuse hook-owned memory before send runs.
+				if data, ok := s["data"].([]byte); ok {
+					data[0] = '!'
+				}
+				return send
 			},
 			Steps:      map[string]flows.Hook{},
 			WithBodies: map[string]flows.BodyHook{},
@@ -55,7 +60,9 @@ func TestCalls(t *testing.T) {
 				if _, ok := in.BoolArgument(); ok {
 					t.Fatal("unexpected argument")
 				}
-				return json.Marshal(s["sample"])
+				data, err := json.Marshal(s["sample"])
+				s["data"] = data
+				return data, err
 			}
 		} else {
 			hooks.Steps["controller.rb:16:5"] = record("paint")

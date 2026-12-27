@@ -26,7 +26,12 @@ func toneHooks(events *[]string) flows.Hooks {
 					w.WriteHeader(403)
 				}
 			}
-			return next()
+			send := next()
+			// Reusing the buffer here must not change the validated response.
+			if data, ok := s["data"].([]byte); ok {
+				data[0] = '!'
+			}
+			return send
 		},
 		Steps: map[string]flows.Hook{
 			"controller.rb:4:5": func(r *http.Request, s flows.State) flows.Outcome {
@@ -45,6 +50,7 @@ func toneHooks(events *[]string) flows.Hooks {
 		WithHeaderBodies: map[string]flows.HeaderBodyHook{
 			finish: func(_ *http.Request, s flows.State, _ flows.Inputs) (flows.HeaderBody, error) {
 				data, err := json.Marshal(map[string]any{"color": s["color"]})
+				s["data"] = data
 				return flows.HeaderBody{Name: field, Value: s["version"].(string), Body: data}, err
 			},
 		},

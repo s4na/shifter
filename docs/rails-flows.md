@@ -422,6 +422,8 @@ Check permissions and supply the complete UTF-8 body as `[]byte`.
 For JSON, preserve the application's serialization, including field
 names and any omitted values. The handler sends the bytes as supplied,
 sets the status and Content-Type and omits the body on HEAD.
+It copies the body before validation, so `Around` can reuse the hook's
+buffer after `next()` returns. This also applies to `WithHeaderBodies`.
 
 An error, nil slice, invalid UTF-8 or malformed JSON returns 501. Use
 `[]byte("")` for empty text. To select a rescue clause or return your own

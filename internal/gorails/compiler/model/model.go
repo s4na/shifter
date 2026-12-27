@@ -39,20 +39,71 @@ func (p *Program) Reject(n ast.Node, reason string) {
 	panic(Issue{fmt.Sprintf("unsupported Go at line %d: %s", p.Files.PositionFor(n.Pos(), false).Line, reason)})
 }
 
-func Parse(files map[string]string) *Program {
-	p := &Program{
-		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{}, Aliases: map[string]bool{},
-		imports: map[*ast.Ident]string{}, locals: map[*ast.Object]string{}, types: schema.Table{}, anonymous: map[*ast.StructType]string{},
+// Catch converts known translation failures, leaving other panics visible.
+func Catch(err *error) {
+	if r := recover(); r != nil {
+		issue, ok := r.(Issue)
+		if !ok {
+			panic(r)
+		}
+		*err = issue
 	}
-	var pkg string
-	main := false
+}
+
+func Parse(files map[string]string, roots ...Key) *Program {
+	pos := token.NewFileSet()
+	var parsed []*ast.File
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(p.Files, "", files[name], 0)
+		file, err := parser.ParseFile(pos, "", files[name], 0)
 		if err != nil {
 			panic(Issue{"invalid Go source"})
+		}
+		parsed = append(parsed, file)
+	}
+	p := index(pos, parsed, false)
+	if len(p.Roots) == 0 {
+		panic(Issue{"no handler registrations"})
+	}
+	if len(roots) > 0 {
+		for _, key := range roots {
+			if p.Functions[key] == nil {
+				panic(Issue{"unknown handler factory"})
+			}
+		}
+		p.Roots = roots
+	}
+	return p
+}
+
+// Isolated shares only the immutable declaration index. In particular a failed
+// type description must not leave a partially built record in the next check.
+func (p Program) Isolated() *Program {
+	p.locals = map[*ast.Object]string{}
+	p.constantTypes = nil
+	p.types = schema.Table{}
+	p.anonymous = map[*ast.StructType]string{}
+	return &p
+}
+
+// Inspect indexes resolved syntax trees for per-declaration diagnostics.
+// The caller reports package initializers separately.
+func Inspect(pos *token.FileSet, files []*ast.File) *Program {
+	return index(pos, files, true)
+}
+
+func index(pos *token.FileSet, files []*ast.File, inspect bool) *Program {
+	p := Program{
+		Files: pos, Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{}, Aliases: map[string]bool{},
+		imports: map[*ast.Ident]string{},
+	}
+	var pkg string
+	main := false
+	for _, file := range files {
+		if file == nil || file.Scope == nil {
+			panic(Issue{"expected resolved Go declarations"})
 		}
 		if pkg != "" && pkg != file.Name.Name {
 			p.Reject(file, "multiple packages")
@@ -94,6 +145,9 @@ func Parse(files map[string]string) *Program {
 					}
 				}
 				if k.Owner == "" && k.Name == "init" {
+					if inspect {
+						continue
+					}
 					p.Reject(d, "package initializer")
 				}
 				if p.Functions[k] != nil {
@@ -113,10 +167,7 @@ func Parse(files map[string]string) *Program {
 	if len(p.Roots) == 0 && main {
 		p.Roots = []Key{{Name: "main"}}
 	}
-	if len(p.Roots) == 0 {
-		panic(Issue{"no handler registrations"})
-	}
-	return p
+	return p.Isolated()
 }
 
 func receiver(e ast.Expr) string {

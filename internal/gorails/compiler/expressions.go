@@ -30,7 +30,7 @@ func (w *writer) expr(e ast.Expr) string {
 			return w.local(n)
 		}
 		if w.Values[n.Name] != nil {
-			return w.constant(n)
+			return w.script.Constant(n, w.expr)
 		}
 		if w.Functions[model.Key{Name: n.Name}] != nil {
 			return ruby("global", quote(n.Name))

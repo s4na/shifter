@@ -5,20 +5,22 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler/library"
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
+	"github.com/s4na/shifter/internal/gorails/compiler/script"
 	"github.com/s4na/shifter/internal/gorails/startup"
 )
 
 type writer struct {
 	*library.Policy
-	body, globals  *strings.Builder
+	script         *script.Script
+	body           *strings.Builder
 	serial, indent int
 	variables      map[*ast.Object]string
-	constants      map[string]bool
 	deferred       string
 	results        []string
 }
@@ -52,68 +54,70 @@ func Compile(files map[string]string, roots ...model.Key) (string, error) {
 }
 
 func CompileServer(files map[string]string, cfg startup.Config, roots ...model.Key) (result string, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			e, ok := r.(model.Issue)
-			if !ok {
-				panic(r)
-			}
-			result, err = "", e
-		}
-	}()
-	p := model.Parse(files)
-	if len(roots) > 0 {
-		for _, key := range roots {
-			if p.Functions[key] == nil {
-				return "", model.Issue{Reason: "unknown handler factory"}
-			}
-		}
-		p.Roots = roots
-	}
-	w := &writer{Policy: library.New(p, cfg), body: &strings.Builder{}, globals: &strings.Builder{}, variables: map[*ast.Object]string{}, constants: map[string]bool{}}
+	defer model.Catch(&err)
+	p := model.Parse(files, roots...)
+	w := newWriter(p, cfg)
 	for _, key := range p.Reachable() {
-		decl := p.Functions[key]
-		w.CheckFunction(decl)
-		if mode := w.StringWriter(decl); mode != "" {
-			w.line("(@string_writers ||= {})[" + quote(key.Owner) + "] = :" + mode)
-		}
-		callback := w.function(decl.Recv, decl.Type, decl.Body)
-		w.line(ruby("register", quote(key.Owner), quote(key.Name), callback))
+		w.register(key, p.Functions[key])
 	}
 	w.CheckWriterPromotion()
-	code := p.Descriptors() + "@globals = {}\n" + w.globals.String() + w.body.String()
-	code = strings.ReplaceAll(strings.TrimSuffix(code, "\n"), "\n", "\n    ")
-	return "class ShiftedProgram\n  def initialize_types\n    " + code + "\n  end\nend\n" + w.TemplateRuntime(), nil
+	return w.script.Source(w.body.String(), w.TemplateRuntime()), nil
 }
 
-func (w *writer) constant(id *ast.Ident) string {
-	name := id.Name
-	if ready, ok := w.constants[name]; ok {
-		if !ready {
-			w.Reject(id, "cyclic global")
-		}
-		return ruby("global", quote(name))
+func newWriter(p *model.Program, cfg startup.Config) *writer {
+	return &writer{
+		Policy: library.New(p, cfg), script: script.New(p),
+		body: &strings.Builder{}, variables: map[*ast.Object]string{},
 	}
-	spec := w.Values[name]
-	if spec == nil || len(spec.Values) != len(spec.Names) {
-		w.Reject(id, "unresolved declaration")
+}
+
+func (w *writer) register(key model.Key, decl *ast.FuncDecl) {
+	w.CheckFunction(decl)
+	if mode := w.StringWriter(decl); mode != "" {
+		w.line("(@string_writers ||= {})[" + quote(key.Owner) + "] = :" + mode)
 	}
-	w.constants[name] = false
-	for i, n := range spec.Names {
-		if n.Name != name {
-			continue
-		}
-		if n.Obj == nil || n.Obj.Kind != ast.Con {
-			w.Reject(id, "mutable package state")
-		}
-		val := w.expr(spec.Values[i])
-		if spec.Type != nil {
-			val = ruby("cast", quote(w.Type(spec.Type)), val)
-		}
-		fmt.Fprintf(w.globals, "@globals[%s] = %s\n", quote(name), val)
+	callback := w.function(decl.Recv, decl.Type, decl.Body)
+	w.line(ruby("register", quote(key.Owner), quote(key.Name), callback))
+}
+
+// Checker inspects each declaration in isolation, without proving reachability
+// or following callees. Pass resolved files and their original declarations.
+// For a capture-free literal, supply only its original Type and Body.
+func Checker(pos *token.FileSet, files []*ast.File, cfg startup.Config) (check func(*ast.FuncDecl) error, err error) {
+	defer model.Catch(&err)
+	if pos == nil || len(files) == 0 {
+		return nil, model.Issue{Reason: "missing Go package"}
 	}
-	w.constants[name] = true
-	return ruby("global", quote(name))
+	p := model.Inspect(pos, files)
+	keys := map[*ast.FuncDecl]model.Key{}
+	literals := map[*ast.FuncType]*ast.BlockStmt{}
+	for key, decl := range p.Functions {
+		keys[decl] = key
+	}
+	for _, file := range files {
+		for node := range ast.Preorder(file) {
+			if f, ok := node.(*ast.FuncLit); ok {
+				literals[f.Type] = f.Body
+			}
+		}
+	}
+	return func(fn *ast.FuncDecl) (err error) {
+		defer model.Catch(&err)
+		if fn == nil || fn.Body == nil {
+			return model.Issue{Reason: "missing function body"}
+		}
+		key, ok := keys[fn]
+		if !ok {
+			if fn.Name != nil || fn.Recv != nil || literals[fn.Type] != fn.Body {
+				return model.Issue{Reason: "unknown declaration"}
+			}
+			fn = &ast.FuncDecl{Name: ast.NewIdent("_"), Type: fn.Type, Body: fn.Body}
+		}
+		w := newWriter(p.Isolated(), cfg)
+		w.register(key, fn)
+		w.CheckWriterPromotion()
+		return nil
+	}, nil
 }
 
 func (w *writer) parameters(fields *ast.FieldList, param, receiver bool) []string {

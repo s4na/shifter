@@ -144,6 +144,8 @@ actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
 
 他のフックは通らない分岐も含め、キーごとに `Steps` に登録します。
 対応するパス変数や入力フィルターがある場合は、代わりに [`WithInputs`](rails-inputs.ja.md) に登録できます。
+末尾の `render` では[生成済みのビュー](#json-の応答を返す)や[本文用のフック](#json-や平文の本文を渡す)を使える場合があります。
+同じキーは 1 箇所だけに登録してください。
 応答を返して終えるなら `Outcome{Stop: handler}` を使います。続ける場合は下表のとおり `Choice` だけを指定します。
 エラーになった場合は [`rescue` 節を選ぶ](#rescue-節を選ぶ)こともできます。
 
@@ -266,6 +268,32 @@ ruby demo/view_actions.rb
 `16 Rails responses matched Go` と表示されます。閲覧を許可する場合と拒否する場合で、ステータス、
 Content-Type、読み込んだ JSON を比べます。デモでは権限とデータを扱うフックを用意し、
 接続した関数を呼び出します。フックが不足する場合と HEAD も確認します。サーバーの 4 経路は未接続のままです。
+
+## JSON や平文の本文を渡す
+
+末尾の `render json:` や `render plain:` が変数やメソッドの戻り値を使う場合は、`finish` のフックの `body` を調べます。
+`body.source` に示された式、`body.kind` の形式、`body.status` のステータスを確認してください。
+ステータスが固定で、本文を返せる場合が対象です。描画のオプションを追加する場合や、
+形式が一致しない場合、応答を直接変更する場合は対象から外れることがあります。
+
+**フックのキー**を使って `WithBodies` に関数を登録します。
+引数はリクエスト、共有する状態、[その処理で使う入力](rails-inputs.ja.md)です。
+権限を確認してから、UTF-8 の本文全体を `[]byte` で返してください。
+JSON の項目名や値を省略する条件など、元のアプリの出力方法を保ちます。
+ハンドラーがステータスと Content-Type を設定し、本文をそのまま送ります。HEAD では本文を送りません。
+
+エラー、nil のスライス、不正な UTF-8 や JSON を返すと 501 になります。空の平文は `[]byte("")` で渡します。
+`rescue` 節を選ぶ場合や独自のエラー応答を返す場合は、`WithBodies` の代わりに `Steps` または `WithInputs` を使います。
+
+リポジトリのルートで[コントローラー](../cmd/shifter/rails_bodies_test.go)と
+[Go のフック](../cmd/shifter/testdata/rails_bodies_test.go)を比較します。
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsDynamicResponseBodies$'
+```
+
+GET、HEAD、POST、アクセス拒否、パス変数、入力の絞り込みを含む 26 件を比較します。
+フックの登録ミスや不正な本文を拒否する試験にも通ると `ok` と表示されます。
 
 ## rescue 節を選ぶ
 

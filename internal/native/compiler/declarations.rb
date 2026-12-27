@@ -25,12 +25,28 @@ module Declarations
     end
   end
 
+  # SQL uses a fixed table, connection and primary key. A custom getter or
+  # writer could redirect a read or write after the bindings were generated.
+  STORAGE_METADATA = %w[table_name table_name_prefix table_name_suffix quoted_table_name
+                        compute_table_name reset_table_name full_table_name_prefix full_table_name_suffix
+                        primary_key primary_keys quoted_primary_key get_primary_key reset_primary_key
+                        base_class abstract_class abstract_class? model_name inheritance_column
+                        pluralize_table_names connection connection_pool with_connection
+                        connection_specification_name query_constraints_list].freeze
+
+  def check_storage_metadata(owner, node, key)
+    if model?(owner) && STORAGE_METADATA.include?(key.to_s.delete_suffix("="))
+      reject(node, "unsupported record metadata override")
+    end
+  end
+
   # Framework-owned construction and dispatch are implemented by the
   # generated host. Never accept an override the host would silently bypass.
   def check_framework_overrides(owner, members)
     controller = controller?(owner)
     return unless controller || model?(owner)
     members.grep(Prism::DefNode).each do |member|
+      check_storage_metadata(owner, member, member.name) if member.receiver
       hooks = if member.receiver
         controller ? %i[new allocate action dispatch action_methods make_response!] : %i[new allocate instantiate instantiate_instance_of]
       elsif controller
@@ -104,7 +120,9 @@ module Declarations
       reject(node, "expected record class") unless model?(owner)
       association(owner, node, args)
     when :thread_mattr_accessor
-      register("accessor", owner, quote(name(one(args, node))))
+      key = name(one(args, node))
+      check_storage_metadata(owner, node, key)
+      register("accessor", owner, quote(key))
     else reject(node, "unsupported class call")
     end
   end

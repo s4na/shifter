@@ -93,3 +93,33 @@ end`,
 		}
 	}
 }
+
+func TestRecordStorageMetadata(t *testing.T) {
+	compile := func(body string) (string, error) {
+		return CompileRoutes(map[string]string{
+			"model.rb": "class Dye < ActiveRecord::Base\n" + body + "\nend",
+			"api.rb": `class DyesController < ActionController::API
+  def update
+    Dye.find(1).update!(tone: "sky")
+    head :ok
+  end
+end`,
+		}, map[string]string{"dyes#update": "DyesController"})
+	}
+	for _, body := range []string{
+		`def self.table_name; "stored_dyes"; end`,
+		`def self.primary_key; "code"; end`,
+		`def self.table_name=(value); end`,
+		`def self.table_name_prefix; "stored_"; end`,
+		`self.primary_key = "code"; def self.primary_key; "id"; end`,
+		`thread_mattr_accessor :table_name`,
+	} {
+		if code, err := compile(body); code != "" || err == nil || !strings.Contains(err.Error(), "metadata override") {
+			t.Errorf("expected rejection for %s, got %v", body, err)
+		}
+	}
+	code, err := compile(`self.table_name = "stored_dyes"; self.primary_key = "code"`)
+	if err != nil || !strings.Contains(code, `v.model("Dye", "stored_dyes", "code")`) {
+		t.Fatalf("literal metadata should be registered: %v", err)
+	}
+}

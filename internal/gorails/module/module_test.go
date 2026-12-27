@@ -148,11 +148,11 @@ func TestModuleLinks(t *testing.T) {
 }
 
 func TestModuleDeclaration(t *testing.T) {
-	const base = "module " + modulePath + "\n"
+	const base = "module " + modulePath + "\ngo 1.22\n"
 	for _, bad := range []string{
 		"", "module net", "module ../escape", "module example.org//x",
 		"module example.org/../x", "module \"example.org/x\"", "module example.org/x extra",
-		base + base, "/*\n" + base + "*/", base + "require (", base + "replace bad",
+		base + base, base + "godebug httpmuxgo121=1", base + "go 1.27", "/*\n" + base + "*/", base + "require (", base + "replace bad",
 		base + "go broken", base + "replace example.org/brush => versionless",
 		base + "require example.org/external vwrong", base + "replace example.org/external =>", base + "require " + modulePath + "/x v1.2.3",
 		base + "replace (\n" + modulePath + "/x => ../other\n)",
@@ -181,5 +181,19 @@ func TestPackageLimits(t *testing.T) {
 	write(t, root, "go.mod", "module "+modulePath+"\n"+strings.Repeat(" ", maxManifest))
 	if _, err := Open(root, "."); err != errModule {
 		t.Fatal("accepted oversized manifest")
+	}
+}
+
+func TestMuxVersion(t *testing.T) {
+	const base = "module " + modulePath + "\n"
+	for _, bad := range []string{"", "go 1.21.13", "go 1.9", "go 1.22\ngodebug default=go1.21", "go 1.27\ngodebug (\nhttpmuxgo121=1\n)"} {
+		if _, err := declaration(base + bad); err == nil {
+			t.Fatalf("accepted unverified routing defaults: %q", bad)
+		}
+	}
+	for _, ok := range []string{"go 1.22", "go 1.23.2", "go 1.27.1"} {
+		if _, err := declaration(base + ok); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

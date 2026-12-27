@@ -1,14 +1,15 @@
 package module
 
 import (
+	"go/version"
 	"regexp"
 	"strings"
 )
 
 var (
-	host      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$`)
-	version   = regexp.MustCompile(`^v[0-9]+(\.[0-9]+){0,2}([-+][a-zA-Z0-9.+-]+)?$`)
-	goVersion = regexp.MustCompile(`^1\.[0-9]+(\.[0-9]+|(?:rc|beta)[0-9]+)?$`)
+	host          = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$`)
+	moduleVersion = regexp.MustCompile(`^v[0-9]+(\.[0-9]+){0,2}([-+][a-zA-Z0-9.+-]+)?$`)
+	goVersion     = regexp.MustCompile(`^1\.[0-9]+(\.[0-9]+|(?:rc|beta)[0-9]+)?$`)
 )
 
 // Read only unquoted directives. A require or replace under the selected
@@ -16,6 +17,7 @@ var (
 // with that name is present on disk. Never interpret replacement targets.
 func declaration(data string) (string, error) {
 	var name, block string
+	modern := false
 	var dependencies []string
 	for line := range strings.SplitSeq(data, "\n") {
 		if p, _, found := strings.Cut(line, "//"); found {
@@ -40,7 +42,7 @@ func declaration(data string) (string, error) {
 			op, args = block, fields
 		} else if len(args) == 1 && args[0] == "(" {
 			switch op {
-			case "require", "exclude", "replace", "retract", "godebug", "tool", "ignore":
+			case "require", "exclude", "replace", "retract", "tool", "ignore":
 				block = op
 				continue
 			}
@@ -62,16 +64,17 @@ func declaration(data string) (string, error) {
 			}
 			dependencies = append(dependencies, args[0])
 		case "go":
-			if len(args) != 1 || !goVersion.MatchString(args[0]) {
+			if modern || len(args) != 1 || !goVersion.MatchString(args[0]) || version.Compare("go"+args[0], "go1.22") < 0 {
 				return "", errModule
 			}
-		case "toolchain", "godebug", "tool", "ignore", "exclude", "retract":
+			modern = true
+		case "toolchain", "tool", "ignore", "exclude", "retract":
 			// These directives cannot map an import to another directory.
 		default:
 			return "", errModule
 		}
 	}
-	if name == "" || block != "" {
+	if name == "" || block != "" || !modern {
 		return "", errModule
 	}
 	for _, dep := range dependencies {
@@ -84,16 +87,16 @@ func declaration(data string) (string, error) {
 
 func dependency(op string, args []string) bool {
 	if op == "require" {
-		return len(args) == 2 && version.MatchString(args[1])
+		return len(args) == 2 && moduleVersion.MatchString(args[1])
 	}
-	if len(args) > 1 && version.MatchString(args[1]) {
+	if len(args) > 1 && moduleVersion.MatchString(args[1]) {
 		args = args[1:]
 	}
 	if len(args) < 3 || args[1] != "=>" {
 		return false
 	}
 	if len(args) == 4 {
-		return validPath(args[2]) && version.MatchString(args[3])
+		return validPath(args[2]) && moduleVersion.MatchString(args[3])
 	}
 	target := args[2]
 	return len(args) == 3 && (target == "." || target == ".." || strings.HasPrefix(target, "./") ||

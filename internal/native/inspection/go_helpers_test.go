@@ -11,7 +11,7 @@ import (
 
 func TestAuditLinkedHelper(t *testing.T) {
 	root := input(t, map[string]string{
-		"go.mod": "module tools.example/kit\n",
+		"go.mod": "module tools.example/kit\ngo 1.22\n",
 		"server/routes.go": `package api
 import ("net/http"; "tools.example/kit/filter")
 func routes() http.Handler {

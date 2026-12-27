@@ -14,7 +14,7 @@ func moduleTree(t *testing.T, extra string) string {
 	t.Helper()
 	root := t.TempDir()
 	for name, data := range map[string]string{
-		"go.mod": "module palette.example/studio\n",
+		"go.mod": "module palette.example/studio\ngo 1.22\n",
 		"cmd/paint/api.go": `package paint
 import (
  "net/http"

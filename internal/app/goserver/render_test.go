@@ -25,8 +25,8 @@ func TestRailsHealthUsesOneHandlerAcrossAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Count(files["main.go"], []byte("func railsHealth(")) != 1 ||
-		bytes.Count(files["main.go"], []byte("http.HandlerFunc(railsHealth)")) != 2 {
+	if bytes.Count(files["main.go"], []byte("func (application) railsHealth(")) != 1 ||
+		bytes.Count(files["main.go"], []byte("http.HandlerFunc(app.railsHealth)")) != 2 {
 		t.Fatal("expected two registrations of the standard health handler")
 	}
 	if _, err := goserver.Render([]endpoint.Spec{check}, true); err == nil {

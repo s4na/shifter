@@ -50,7 +50,7 @@ func Render(endpoints []endpoint.Spec, goOrigin bool) (map[string][]byte, error)
 				return nil, fmt.Errorf("expected a Rails health source")
 			}
 			health = true
-			bindings.WriteString("return http.HandlerFunc(railsHealth), nil\n")
+			bindings.WriteString("return http.HandlerFunc(app.railsHealth), nil\n")
 			continue
 		}
 		if e.SQL != "" || e.Kind == "write" {

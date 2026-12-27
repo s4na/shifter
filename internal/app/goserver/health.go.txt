@@ -1,7 +1,7 @@
 
 // Only the standard health action of a running application is translated.
 // No database or external service is queried by this handler.
-func railsHealth(w http.ResponseWriter, r *http.Request) {
+func (application) railsHealth(w http.ResponseWriter, r *http.Request) {
 	media, status, vary := healthMedia(r)
 	if vary {
 		w.Header().Set("Vary", "Accept, X-Requested-With")

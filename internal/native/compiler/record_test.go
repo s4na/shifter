@@ -74,3 +74,22 @@ func TestCompileRoutesRejectsUnsafeRecordBases(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectRecordWritersBeforeEmission(t *testing.T) {
+	for _, setter := range []string{"tone=(value)", "[]=(key, value)", "write_attribute(key, value)", "assign_attributes(values)"} {
+		src := "class Dye < ActiveRecord::Base\n def " + setter + "\n  raise ArgumentError\n end\nend"
+		files := map[string]string{
+			"model.rb": src,
+			"api.rb": `class DyesController < ActionController::API
+  def update
+    Dye.find(1).update!(tone: "sky")
+    head :ok
+  end
+end`,
+		}
+		code, err := CompileRoutes(files, map[string]string{"dyes#update": "DyesController"})
+		if code != "" || err == nil || !strings.Contains(err.Error(), "record writer") {
+			t.Errorf("writer %s was not rejected before generating an update: %v", setter, err)
+		}
+	}
+}

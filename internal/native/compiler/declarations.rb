@@ -141,6 +141,12 @@ module Declarations
 
   def model(owner, members)
     members.grep(Prism::DefNode).each do |member|
+      # Generated assignments bind columns directly. A user-defined writer
+      # could validate, normalize or reject a value before that binding.
+      if !member.receiver && (member.name.to_s.match?(/\A[[:word:]]+=\z/) ||
+          %i[[]= write_attribute _write_attribute assign_attributes _assign_attributes _assign_attribute].include?(member.name))
+        reject(member, "custom record writer is unsupported")
+      end
       if %i[as_json to_json serializable_hash attributes attribute_names read_attribute_for_serialization].include?(member.name)
         reject(member, "custom record serialization is unsupported")
       end

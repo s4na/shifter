@@ -73,7 +73,8 @@ func (c *frame) relate(r *relation, name string, args []any, b block) (any, bool
 		return r.deleteAll(), true
 	case "to_a":
 		ormCheck(len(args) == 0 && b == nil)
-		return r.records(), true
+		// Active Record exposes a shallow copy, never the cached array.
+		return array((*r.records())...), true
 	case "as_json":
 		ormCheck(b == nil)
 		return c.listJSON(r.records(), args)

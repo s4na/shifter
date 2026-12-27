@@ -136,6 +136,30 @@ func TestRelations(t *testing.T) {
 	expect(t, dbError, func() { c.call(room, "find", int64(4)) })
 }
 
+func TestRelationToArrayKeepsLoadedRows(t *testing.T) {
+	c := fixture(t)
+	query := c.call(klass("Light"), "where", hash("room", int64(4)))
+	rows := c.call(query, "to_a").(*list)
+	c.v.db = nil // use the loaded records throughout
+	visited := 0
+	_, ok := c.record(query, "each", nil, func(args ...any) any {
+		visited++
+		if visited > 2 {
+			t.Fatal("appending to the returned array extended the relation")
+		}
+		*rows = append(*rows, args[0])
+		return nil
+	})
+	if !ok || visited != 2 || len(*rows) != 4 {
+		t.Fatal("expected two records appended to the local array")
+	}
+	equal(t, c.call(query, "size"), int64(2))
+	again := c.call(query, "to_a").(*list)
+	if rows == again || len(*again) != 2 || (*again)[0] != (*rows)[0] {
+		t.Fatal("expected an independent array with the same record objects")
+	}
+}
+
 func TestRelationPresence(t *testing.T) {
 	c := fixture(t)
 	room := klass("Room")

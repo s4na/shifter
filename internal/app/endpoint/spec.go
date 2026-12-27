@@ -15,7 +15,7 @@ type Report struct {
 const GoJSONObject = "go_json_object"
 
 // Spec describes a complete response for a supported request.
-// Kind is list, one, json, text, empty, exec, write, go_json_object or rails_health.
+// Kind is list, one, json, text, empty, exec, write, go_json_object, rails_redirect or rails_health.
 // Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Spec struct {

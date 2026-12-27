@@ -42,9 +42,9 @@ func Handler(any) (http.Handler,error) {return router(),nil}
 	rails := convert(root, "to-rails")
 	back := convert(rails, "to-go")
 	inputs := [][3]string{{"GET", "/sample", ""}, {"GET", "/fixed", ""}}
-	before := healthResponses(t, root, inputs, true)
-	middle := healthResponses(t, rails, inputs, false)
-	after := healthResponses(t, back, inputs, true)
+	before := frameworkResponses(t, root, inputs, true)
+	middle := frameworkResponses(t, rails, inputs, false)
+	after := frameworkResponses(t, back, inputs, true)
 	if before[0].Status != 202 || before[0].Body != `{"value":"#{2+2} \u003c\u0026\u003e","created_at":"2000-01-01T00:00:00Z","Count":9223372036854775807,"Active":true}`+"\n" || before[1].Body != `{"Z":"safe","A":-3}`+"\n" {
 		t.Fatal(before)
 	}

@@ -85,6 +85,13 @@ func (s scope) eval(n Node) (any, error) {
 		return nil, err
 	}
 	switch n.Op {
+	case "list_or_empty":
+		if !truthy(value) {
+			return []any{}, nil
+		}
+		return value, nil
+	case "concat":
+		return s.concatenate(n, value)
 	case "not":
 		return !truthy(value), nil
 	case "or", "and", "choice":

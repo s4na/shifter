@@ -21,10 +21,10 @@ go run ./cmd/shifter views to-go demo/views "$out/views"
 ruby demo/views.rb
 ```
 
-Expect six views and zero issues. The demo runs only the trusted
+Expect eight views and zero issues. The demo runs only the trusted
 [example templates](../demo/views/app/views/tiles/board.json.jbuilder) in Action View with
 caching disabled. It passes the same data to generated Go, compares parsed
-JSON, then prints `30 Jbuilder documents matched Go`. It checks nested
+JSON, then prints `42 Jbuilder documents matched Go`. It checks nested
 partials, empty arrays, missing badges, large IDs and two visibility settings.
 It does not compare whitespace or object key order.
 
@@ -93,6 +93,13 @@ this contract.
 A block that emits no fields omits
 its nested object or array item. A partial collection keeps empty items
 as `{}`.
+
+For a partial collection, `json.array!` can join lists in order, as in
+`(@extra || []) + @tiles`. Supply both inputs. Only nil or false uses
+the empty fallback. Each side of `+` must be a list. The `cached:` option
+can be a boolean or a one-argument lambda that reads only the current
+record or its fields. Shifter skips the key computation and marks the
+view as uncached when caching was requested.
 
 A cache block with a simple key renders the uncached
 body. Shifter does not read or update cached values. Some field expressions

@@ -108,7 +108,9 @@ class Template
   def partial(op, view, local, source)
     require_shape(!%w[json local_assigns].include?(local))
     node = { op: op, view: partial_name(view), local: local }
-    if source.is_a?(Prism::CallNode) && source.arguments
+    if op == "collection" && source.is_a?(Prism::CallNode) && source.name == :+
+      node.merge(source: list(source))
+    elsif source.is_a?(Prism::CallNode) && source.arguments
       node.merge(source: helper(source))
     else
       node.merge(path: lookup(source))
@@ -118,8 +120,11 @@ class Template
   def inline(args, op)
     require_shape(args.size == 2)
     opts = options(args.last)
+    cache = opts.delete("cached") if op == "collection"
     require_shape(opts.keys.sort == %w[as partial])
-    partial(op, opts["partial"], symbol(opts["as"]), args.first)
+    node = partial(op, opts["partial"], symbol(opts["as"]), args.first)
+    node[:uncached] = true if cache && collection_cache?(cache)
+    node
   end
 
   def array(args, block)

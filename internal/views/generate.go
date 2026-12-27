@@ -26,7 +26,7 @@ var library []byte
 
 // Generate stores the program as data. No user-controlled string becomes
 // a Go identifier, import, file path or executable source fragment.
-func Generate(report Report, partial bool) (map[string][]byte, error) {
+func (report Report) Generate(partial bool) (map[string][]byte, error) {
 	if len(report.Issues) > 0 && !partial {
 		return nil, fmt.Errorf("review %d view issues before generation", len(report.Issues))
 	}

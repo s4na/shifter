@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/views"
+	"github.com/s4na/shifter/internal/views/jbuilder"
 )
 
 // Only select an unambiguous template. A locale, variant or second
@@ -18,7 +19,7 @@ func templates(root string, dir *os.Root) (*views.Report, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	report, err := views.Rails(root)
+	report, err := jbuilder.Inspect(root)
 	if err != nil || len(report.Views) == 0 {
 		return nil, err
 	}

@@ -96,6 +96,8 @@ func TestRejectUnsafeControllerConcerns(t *testing.T) {
 		{"shadowed concern", "", "module Coat; end; include Coat", ""},
 		{"shadowed namespace", "", "module Tools; end; include Tools::Wrap", "module Tools::Wrap; " + marker + "include Coat; end"},
 		{"shadowed include", "", "def self.include(mod); end; include Coat", ""},
+		{"shadowed ancestry", "", "def self.<(mod); true; end; include Coat", ""},
+		{"shadowed block", "included { before_action :ink }", "def self.class_eval; end; include Coat", ""},
 		{"shadowed callback", "included { before_action :ink }", "def self.before_action(key); end; include Coat", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

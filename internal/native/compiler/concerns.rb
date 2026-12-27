@@ -25,7 +25,8 @@ module ControllerConcerns
     expanded, ancestry = {}, {}
     order.each do |owner|
       next unless controller?(owner)
-      %w[include before_action skip_before_action rescue_from inherited].each do |key|
+      # Concern checks base < self and runs its block through base.class_eval.
+      %w[include < class_eval inherited before_action skip_before_action rescue_from set_callback skip_callback].each do |key|
         if @methods.key?([owner, true, key]) || @accessors.key?([owner, key])
           reject(@types[owner], "overridden concern declaration")
         end

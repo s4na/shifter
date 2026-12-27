@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 )
 
 type Key struct{ Owner, Name string }
@@ -28,7 +30,7 @@ type Program struct {
 	imports       map[*ast.Ident]string
 	locals        map[*ast.Object]string
 	constantTypes map[*ast.Object]string
-	types         map[string]*record
+	types         schema.Table
 	anonymous     map[*ast.StructType]string
 }
 
@@ -39,7 +41,7 @@ func (p *Program) Reject(n ast.Node, reason string) {
 func Parse(files map[string]string) *Program {
 	p := &Program{
 		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{},
-		imports: map[*ast.Ident]string{}, locals: map[*ast.Object]string{}, types: map[string]*record{}, anonymous: map[*ast.StructType]string{},
+		imports: map[*ast.Ident]string{}, locals: map[*ast.Object]string{}, types: schema.Table{}, anonymous: map[*ast.StructType]string{},
 	}
 	var pkg string
 	main := false

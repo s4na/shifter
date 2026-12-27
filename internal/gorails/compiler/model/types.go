@@ -1,43 +1,14 @@
 package model
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
-	"maps"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 	"github.com/s4na/shifter/internal/gorails/compiler/signature"
 )
-
-// Quote emits a Ruby string literal. Escaping '#' prevents interpolation,
-// including #@ and #$; byte escapes preserve Go strings that are not UTF-8.
-func Quote(s string) string {
-	var out strings.Builder
-	out.WriteByte('"')
-	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if b < ' ' || b > '~' || b == '#' || b == '"' || b == '\\' {
-			fmt.Fprintf(&out, "\\x%02x", b)
-		} else {
-			out.WriteByte(b)
-		}
-	}
-	out.WriteByte('"')
-	return out.String()
-}
-
-type field struct {
-	name, typ, tag string
-	embedded       bool
-}
-type record struct {
-	alias  string
-	fields []field
-}
 
 func (p *Program) Type(e ast.Expr) string {
 	if e == nil {
@@ -97,60 +68,30 @@ func (p *Program) define(name string, e ast.Expr) {
 			p.Reject(fn, "custom JSON, text or database conversion")
 		}
 	}
-	r := &record{}
+	r := &schema.Record{}
 	p.types[name] = r
 	st, ok := e.(*ast.StructType)
 	if !ok {
-		r.alias = p.Type(e)
+		r.Alias = p.Type(e)
 		return
 	}
 	for _, decl := range st.Fields.List {
-		typ := p.Type(decl.Type)
-		tag := "nil"
+		var tag string
 		if decl.Tag != nil {
-			if v, ok := reflect.StructTag(text(decl.Tag.Value)).Lookup("json"); ok {
-				tag = Quote(v)
-			}
+			tag = text(decl.Tag.Value)
 		}
-		if len(decl.Names) == 0 {
-			base := strings.TrimPrefix(typ, "*")
-			base = base[strings.LastIndexByte(base, '.')+1:]
-			r.fields = append(r.fields, field{base, typ, tag, true})
-		}
-		for _, id := range decl.Names {
-			r.fields = append(r.fields, field{id.Name, typ, tag, false})
-		}
+		r.Add(decl.Names, p.Type(decl.Type), tag)
 	}
 }
 
-func (p *Program) Descriptors() string {
-	var b strings.Builder
-	b.WriteString("@types = {}\n")
-	for _, name := range slices.Sorted(maps.Keys(p.types)) {
-		r := p.types[name]
-		fmt.Fprintf(&b, "@types[%s] = ", Quote(name))
-		if r.alias != "" {
-			b.WriteString(Quote(r.alias) + "\n")
-			continue
-		}
-		b.WriteString("[")
-		for _, f := range r.fields {
-			fmt.Fprintf(&b, "[%s,%s,%s,%t],", Quote(f.name), Quote(f.typ), f.tag, f.embedded)
-		}
-		b.WriteString("]\n")
-	}
-	return b.String()
-}
+func (p *Program) Descriptors() string { return p.types.Descriptors() }
 
 func (p *Program) Underlying(name string) string {
-	for i := 0; i <= len(p.types); i++ {
-		r := p.types[name]
-		if r == nil || r.alias == "" {
-			return name
-		}
-		name = r.alias
+	typ, err := p.types.Underlying(name)
+	if err != nil {
+		panic(Issue{err.Error()})
 	}
-	panic(Issue{"cyclic type alias"})
+	return typ
 }
 
 func (p *Program) Element(typ string) string {
@@ -191,14 +132,11 @@ func (p *Program) Bind(id *ast.Ident, typ string) {
 }
 
 func (p *Program) Field(typ, key string) string {
-	if r := p.types[p.Underlying(strings.TrimPrefix(typ, "*"))]; r != nil {
-		for _, f := range r.fields {
-			if f.name == key {
-				return f.typ
-			}
-		}
+	field, err := p.types.Field(typ, key)
+	if err != nil {
+		panic(Issue{err.Error()})
 	}
-	return ""
+	return field
 }
 
 func (p *Program) LocalSignature(id *ast.Ident) *ast.FuncType {

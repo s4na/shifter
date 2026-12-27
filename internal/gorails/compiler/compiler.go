@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
+	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 )
 
 type writer struct {
@@ -20,7 +21,7 @@ type writer struct {
 	results        []string
 }
 
-func quote(s string) string                 { return model.Quote(s) }
+func quote(s string) string                 { return schema.Quote(s) }
 func join(items []string) string            { return strings.Join(items, ", ") }
 func ruby(fn string, args ...string) string { return fn + "(" + join(args) + ")" }
 func (w *writer) line(code string)          { w.body.WriteString(strings.Repeat("  ", w.indent) + code + "\n") }

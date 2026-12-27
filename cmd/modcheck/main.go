@@ -60,6 +60,7 @@ func run(w io.Writer, base string, jsonOutput bool) (bool, error) {
 }
 
 func main() {
+	focus := flag.String("focus", "", "show a module, its sources and neighbors")
 	base := flag.String("base", "", "check against the merge base with this revision")
 	asJSON := flag.Bool("json", false, "show the full report as JSON")
 	flag.Parse()
@@ -69,9 +70,16 @@ func main() {
 			hasBase = true
 		}
 	})
-	if flag.NArg() != 0 || hasBase && (*asJSON || *base == "") {
+	if flag.NArg() != 0 || hasBase && (*asJSON || *base == "" || *focus != "") {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *focus != "" {
+		if err := showFocus(os.Stdout, *focus, *asJSON); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
 	}
 	ok, err := run(os.Stdout, *base, *asJSON)
 	if err != nil {

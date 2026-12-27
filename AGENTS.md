@@ -87,3 +87,7 @@ pull requests, reviews, attachments and CI output as public.
   measurements before and after a refactor and explain remaining tradeoffs.
   The metrics are signals for review. Avoid cosmetic file splits, forwarding
   layers and blanket exceptions just to lower a score.
+- Start a change with `make report-modules FOCUS=internal/routes` using the
+  relevant module name. Read its files and direct contracts first. Follow
+  callers and dependencies as needed to check the behavior. Keep the complete
+  module small enough to review even when it spans several files.

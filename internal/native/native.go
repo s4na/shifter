@@ -1,5 +1,5 @@
-// Package native compiles Rails API actions and their collaborators to a Go
-// server. No generated endpoint requires a user-supplied implementation.
+// Package native compiles HTTP applications between Rails and Go.
+// No generated endpoint requires a user-supplied implementation.
 package native
 
 import (
@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails"
 	"github.com/s4na/shifter/internal/native/compiler"
 	"github.com/s4na/shifter/internal/native/server"
 	"github.com/s4na/shifter/internal/routes"
@@ -17,6 +18,18 @@ import (
 	"github.com/s4na/shifter/internal/routes/router"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
+
+// Generate selects the source parser and server runtime for each target.
+func Generate(target, input string) (map[string][]byte, error) {
+	switch target {
+	case "to-rails":
+		return gorails.Generate(input)
+	case "to-go":
+		return ToGo(input)
+	default:
+		return nil, fmt.Errorf("native expects to-go or to-rails")
+	}
+}
 
 // ToGo returns the complete destination in memory. Refuse partial conversion.
 func ToGo(input string) (map[string][]byte, error) {

@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/native"
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 // schemaCommand is independent of HTTP compilation. Its only output is a
@@ -18,7 +19,7 @@ func schemaCommand(args []string) error {
 		return err
 	}
 	defer dir.Close()
-	rules, err := native.Inflections(dir)
+	rules, err := ruby.Inflections(dir)
 	if err != nil {
 		return err
 	}

@@ -75,6 +75,30 @@ end`)
 		t.Error("schema and model disagree on the foreign key")
 	}
 
+	write("config/routes.rb", `Rails.application.routes.draw do
+  resources :octahedra, only: [] do
+    resources :led_octahedra, only: :index
+  end
+  resource :led_octahedron, only: :show
+end`)
+	write("app/controllers/led_octahedra_controller.rb", `class LEDOctahedraController < ActionController::API
+  def index
+    render json: params[:octahedron_id]
+  end
+  def show
+    head :ok
+  end
+end`)
+	files, err = ToGo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"GET /octahedra/:octahedron_id/led_octahedra", "GET /led_octahedron"} {
+		if !strings.Contains(string(files["actions.go"]), path) {
+			t.Errorf("missing inflected route %q", path)
+		}
+	}
+
 	write(initializer, rules+"\n"+`raise "initializer executed"`)
 	files, err = ToGo(dir)
 	if files != nil || err == nil || !strings.Contains(err.Error(), "unsupported inflections") {

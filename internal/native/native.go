@@ -50,7 +50,11 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := discovery.RailsRoutes(input, production)
+	rules, err := ruby.Inflections(dir)
+	if err != nil {
+		return nil, err
+	}
+	registry, err := discovery.RailsWithInflections(dir, production, rules)
 	if err != nil {
 		return nil, err
 	}
@@ -58,10 +62,6 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 		return nil, fmt.Errorf("未対応のルート宣言が %d 件あります。shifter routes to-go 入力ディレクトリ で内容を確認してください", n)
 	}
 	mux, err := router.Generate("to-go", registry.Report, false)
-	if err != nil {
-		return nil, err
-	}
-	rules, err := Inflections(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,13 +147,6 @@ func Bind(registry routes.Registry, rules string) (string, map[string]string, er
 	return out.String(), actions, nil
 }
 
-// Inflections reads the optional initializer as inert text.
-func Inflections(dir *os.Root) (string, error) {
-	const file = "config/initializers/inflections.rb"
-	files, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, file)
-	return files[file], err
-}
-
 func controllerNames(registry routes.Registry, rules string) (map[string]string, error) {
 	if rules == "" {
 		return nil, nil
@@ -172,7 +165,7 @@ rules, paths = JSON.parse(STDIN.read)
 StaticInflections.read(rules)
 puts JSON.generate(paths.to_h { |path| [path, ActiveSupport::Inflector.camelize(path) + "Controller"] })
 `
-	return ruby.Parse[map[string]string]("controller names", schema.InflectionsReader()+resolve, []any{rules, slices.Sorted(maps.Keys(paths))})
+	return ruby.Parse[map[string]string]("controller names", ruby.InflectionsReader()+resolve, []any{rules, slices.Sorted(maps.Keys(paths))})
 }
 
 // CompileSchema checks schema generation independently of controller generation.

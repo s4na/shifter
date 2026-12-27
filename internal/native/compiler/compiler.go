@@ -10,7 +10,6 @@ import (
 
 	"github.com/s4na/shifter/internal/native/compiler/controllers"
 	"github.com/s4na/shifter/internal/native/compiler/emitter"
-	"github.com/s4na/shifter/internal/native/schema"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
@@ -22,7 +21,7 @@ var compiler string
 
 // Reader defines the production compiler for generation and offline diagnostics.
 func Reader() string {
-	return schema.InflectionsReader() + "\n" + emitter.Source() + "\n" + declarations + "\n" + controllers.Source() + "\n" + compiler + "\n"
+	return ruby.InflectionsReader() + "\n" + emitter.Source() + "\n" + declarations + "\n" + controllers.Source() + "\n" + compiler + "\n"
 }
 
 //go:embed run.rb

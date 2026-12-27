@@ -23,10 +23,10 @@ type findings struct {
 	Problems       []Problem
 }
 
-func (r *Report) rails(root string, dir *os.Root) {
-	rules, err := native.Inflections(dir)
+func (r *Report) rails(dir *os.Root) {
+	rules, err := ruby.Inflections(dir)
 	if err == nil && rules != "" {
-		_, err = ruby.Parse[bool]("inflections", compiler.Reader()+"\nStaticInflections.read(JSON.parse(STDIN.read)); puts JSON.generate(true)", rules)
+		_, err = ruby.Parse[bool]("inflections", ruby.InflectionsReader()+"\nrequire \"json\"\nStaticInflections.read(JSON.parse(STDIN.read)); puts JSON.generate(true)", rules)
 	}
 	invalidRules := err != nil
 	if invalidRules {
@@ -37,7 +37,7 @@ func (r *Report) rails(root string, dir *os.Root) {
 		r.schema(native.CompileSchema(dir, rules))
 	}
 	actions := [][2]*string{}
-	reg, err := discovery.RailsRoutes(root, r.Production)
+	reg, err := discovery.RailsWithInflections(dir, r.Production, rules)
 	if err != nil {
 		r.problem("routes", "could not read route declarations")
 	} else {

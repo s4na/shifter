@@ -84,7 +84,7 @@ func Inspect(target, root string, production bool) (Report, error) {
 		return r, nil
 	}
 	if target == "to-go" {
-		r.rails(root, dir)
+		r.rails(dir)
 	} else {
 		r.goServer(root)
 	}

@@ -17,13 +17,6 @@ import (
 //go:embed reader.rb
 var reader string
 
-//go:embed inflections.rb
-var inflectionsReader string
-
-// InflectionsReader defines StaticInflections.read for Ruby syntax readers
-// that need the same naming rules as the generated schema.
-func InflectionsReader() string { return inflectionsReader }
-
 type schema struct {
 	Tables  []table
 	Indexes []index
@@ -75,7 +68,7 @@ func CompileWithInflections(source, inflections string) ([]byte, error) {
 	if !utf8.ValidString(source) || strings.ContainsAny(source, "\x00\x04\x1a") || !utf8.ValidString(inflections) {
 		return nil, errors.New("invalid schema source")
 	}
-	d, err := ruby.Parse[schema]("Rails schema", inflectionsReader+reader, [2]string{source, inflections})
+	d, err := ruby.Parse[schema]("Rails schema", ruby.InflectionsReader()+reader, [2]string{source, inflections})
 	if err != nil {
 		return nil, err
 	}

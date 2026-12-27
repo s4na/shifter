@@ -17,8 +17,11 @@ func (a *analysis) analyzeGo(dir string, files map[string][]byte) error {
 	set := token.NewFileSet()
 	var nodes []*ast.File
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		file, err := parser.ParseFile(set, name, files[name], parser.SkipObjectResolution)
+		file, err := parser.ParseFile(set, name, files[name], parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
+			return err
+		}
+		if err := a.collectEmbedded(dir, file); err != nil {
 			return err
 		}
 		nodes = append(nodes, file)

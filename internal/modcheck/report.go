@@ -9,13 +9,15 @@ import (
 )
 
 type Module struct {
-	Sources     []string `json:"sources"`
-	Name        string   `json:"name"`
-	Lines       int      `json:"lines"`
-	Definitions int      `json:"definitions"`
-	Groups      int      `json:"groups"`
-	Imports     []string `json:"imports"`
-	ImportedBy  []string `json:"imported_by"`
+	Embedded     []string `json:"embedded,omitempty"`
+	WithEmbedded int      `json:"with_embedded"`
+	Sources      []string `json:"sources"`
+	Name         string   `json:"name"`
+	Lines        int      `json:"lines"`
+	Definitions  int      `json:"definitions"`
+	Groups       int      `json:"groups"`
+	Imports      []string `json:"imports"`
+	ImportedBy   []string `json:"imported_by"`
 }
 
 type Report struct {
@@ -31,12 +33,13 @@ type analysis struct {
 	declarations map[string]graph
 	moduleLines  map[string]int
 	sources      map[string]names
+	embedded     map[string]names
 }
 
 func newAnalysis() *analysis {
 	return &analysis{
 		Report:  Report{Files: map[string]int{}, Functions: map[string]int{}},
-		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{}, sources: map[string]names{},
+		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{}, sources: map[string]names{}, embedded: map[string]names{},
 	}
 }
 
@@ -60,10 +63,12 @@ func (a *analysis) report() Report {
 	}
 	for _, name := range slices.Sorted(maps.Keys(a.declarations)) {
 		defs := a.declarations[name]
-		a.Modules = append(a.Modules, Module{
+		m := Module{
 			Name: name, Sources: a.sources[name].sorted(), Lines: a.moduleLines[name], Definitions: len(defs), Groups: defs.groups(),
 			Imports: a.imports[name].sorted(), ImportedBy: reverse[name].sorted(),
-		})
+		}
+		a.addEmbedded(&m)
+		a.Modules = append(a.Modules, m)
 	}
 	a.Cycles = a.imports.cyclicEdges()
 	return a.Report

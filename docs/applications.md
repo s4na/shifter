@@ -81,6 +81,31 @@ contain sensitive data.
   Review the generated files and check responses and access controls on isolated
   test data before use.
 
+## List records under a parent
+
+A Rails GET can check for a parent, return a fixed JSON object with status
+404 if absent and list children through a plain `has_many` otherwise.
+An existing parent with no matching children returns an empty array.
+See the [two actions](../demo/related/app/controllers/books_controller.rb).
+One checks the parent in the action. The other uses a private loader.
+
+```sh
+ruby demo/full.rb --related
+```
+
+Expect `9 GET cases and SQLite rows passed at all 3 stages`. The test
+includes an orphan, a parent without children, a missing ID and filters.
+Add `--equiv` to compare all stage pairs with Equivalence.
+
+Use `find_by(id: params[:shelf_id])` with a captured integer key and a
+literal association name. The child class can declare the matching
+`belongs_to`. Keep conventional table and foreign key names. The first
+argument binds the parent lookup and the returned ID binds the child
+query. The two reads are separate. Shifter does not add a transaction.
+Check concurrent updates separately. Association options, custom scopes
+on these models, indirect joins and writes through the relationship are
+outside this support.
+
 ## Read records through a Jbuilder template
 
 For an `ActionController::Base` action, assign the relation to one instance

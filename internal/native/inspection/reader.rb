@@ -1,6 +1,7 @@
 # A separate diagnostic pass cannot emit a server. Continue at independent
 # declaration boundaries and leave dependent phases explicitly unchecked.
 class Inspector < APICompiler
+  include RouteImpact
   def inspect_files(files, actions)
     initialize_index(true)
     @issues, @unchecked, @locations = {}, {}, {}.compare_by_identity
@@ -29,8 +30,7 @@ class Inspector < APICompiler
     # A missing parent can invalidate include expansion across the full graph.
     # Check each unaffected declaration without pruning declarations from it.
     order = (valid - @omitted.keys).sort_by { |owner| lineage(owner).size }
-    expanded = nil
-    check("concern") { expanded = expand_concerns(order) } if valid.length == @types.length
+    expanded = try_expansion(order) if valid.length == @types.length
     @unchecked["concerns"] = [true] unless expanded
     @concern_scopes ||= {}.compare_by_identity
     @instance_methods = @methods.keys.reject { |_, static, _| static }.map(&:last)
@@ -49,17 +49,22 @@ class Inspector < APICompiler
 
   def record(stage, file, line, column, reason)
     key = [file, line, column, stage, reason]
-    @issues[key] = {stage: stage, file: file, line: line, column: column, reason: reason}
+    @issues[key] ||= {stage: stage, file: file, line: line, column: column, reason: reason}
   end
 
-  def check(stage, fallback = nil)
+  def check(stage, fallback = nil, route: nil, &block)
+    !diagnose(stage, fallback, route: route, &block)
+  end
+
+  def diagnose(stage, fallback = nil, route: nil)
     yield
-    true
+    nil
   rescue Unsupported => error
     node = error.node || fallback
-    record(stage, @locations[node] || 0, node&.location&.start_line || 0,
-           node ? node.location.start_column + 1 : 0, error.reason)
-    false
+    issue = record(stage, @locations[node] || 0, node&.location&.start_line || 0,
+                   node ? node.location.start_column + 1 : 0, error.reason)
+    associate(issue, :routes, route) if route
+    issue
   end
 
   def collect(node, prefix)
@@ -92,20 +97,20 @@ class Inspector < APICompiler
         (@unchecked["modules"] ||= []) << owner
         next
       end
-      ok = check("class", node) do
+      @failed_classes[owner] = diagnose("class", node) do
         reject(node, "record inheritance is unsupported") if model?(@parents[owner])
         members = (expanded || {}).fetch(owner) { statements(node.body) }
         install(owner, members)
       end
-      @failed_classes[owner] = true unless ok
     end
     @methods.each do |id, (node, _)|
       owner, static, = id
       next unless order.include?(owner)
       next if !expanded && @types[owner].is_a?(Prism::ModuleNode)
       checked += 1
-      ok = check("method", node) { Function.new(self, owner, static).method_body("audit", node) }
-      @failed_methods[id] = true unless ok
+      @failed_methods[id] = diagnose("method", node) do
+        Function.new(self, owner, static).method_body("audit", node)
+      end
     end
     checked
   end
@@ -122,17 +127,18 @@ class Inspector < APICompiler
         next
       end
       chain = lineage(owner)
-      if !expanded && chain.any? { |base| includes_module?(@types[base]) }
-        # No concern can lift this restriction. Do not assume a missing
-        # action or helper until included methods have been resolved.
-        if chain.last == BASE
-          next n unless check("action", @types[owner]) { check_base_verbs(binding, owner) }
-        end
+      key = binding.partition("#").last
+      method = method_key(owner, false, key)
+      uncertain = controller?(owner) && chain.any? do |base|
+        includes_module?(@types[base]) && (!expanded || !expanded.key?(base))
+      end
+      trace_action(owner, method, chain, n, uncertain)
+      if uncertain
+        next n unless check("action", @types[owner], route: n) { direct_action(binding, owner, key, chain.last) }
         @pending << n
         next
       end
-      next n unless check("action", @types[owner]) { action(binding, owner) }
-      method = method_key(owner, false, binding.partition("#").last)
+      next n unless check("action", @types[owner], route: n) { action(binding, owner) }
       next n if @failed_methods[method]
       @pending << n if chain.any? { |base| @failed_classes[base] }
       nil

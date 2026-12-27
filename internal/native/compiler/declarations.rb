@@ -107,6 +107,53 @@ module Declarations
     node.compact_child_nodes.each { |child| check_initializer(child) }
   end
 
+  ATTRIBUTE_CALLS = %i[attr_reader attr_writer attr_accessor].freeze
+  ATTRIBUTE_HOOKS = %w[attr_reader attr_writer attr_accessor method_added inherited private public protected].freeze
+
+  # Only validated identifiers enter these fixed templates. Parse them as
+  # ordinary methods, without evaluating class bodies or calling the DSL.
+  def collect_attributes(owner, node, visibility)
+    args = node.arguments&.arguments.to_a
+    if node.receiver || node.block || args.empty? || visibility == :protected
+      reject(node, "unsupported attribute declaration")
+    end
+    definitions = {}
+    args.each do |arg|
+      field = name(arg)
+      unless field.match?(/\A[a-z_]\w*\z/) && !%w[initialize method_missing].include?(field)
+        reject(arg, "unsupported attribute name")
+      end
+      sources = {}
+      sources[field] = "def #{field}; @#{field}; end" unless node.name == :attr_writer
+      sources["#{field}="] = "def #{field}=(value); @#{field} = value; end" unless node.name == :attr_reader
+      sources.each do |method, source|
+        key = [owner, false, method]
+        reject(arg, "duplicate attribute method") if @methods.key?(key) || definitions.key?(key)
+        parsed = Prism.parse(source)
+        reject(arg, "invalid attribute syntax") unless parsed.success?
+        body = one(statements(parsed.value.statements), arg)
+        reject(arg, "invalid attribute method") unless body.is_a?(Prism::DefNode) && body.name.to_s == method
+        definitions[key] = [body, visibility == :public]
+      end
+    end
+    @methods.merge!(definitions)
+  end
+
+  # Inheritance and singleton methods can only be checked once every file
+  # has been indexed. Framework classes have their own attribute protocols.
+  def check_attribute_owner(owner, node, args)
+    chain = lineage(owner)
+    reject(node, "expected a plain attribute class") unless chain.last.empty?
+    args.each do |arg|
+      reject(arg, "duplicate attribute method") if @accessors.key?([owner, name(arg)])
+    end
+    chain.each do |base|
+      if ATTRIBUTE_HOOKS.any? { |key| @methods.key?([base, true, key]) || @accessors.key?([base, key]) }
+        reject(node, "overridden attribute declaration")
+      end
+    end
+  end
+
   def declaration(owner, node)
     args = node.arguments&.arguments.to_a
     return if model?(owner) && %i[table_name= primary_key=].include?(node.name)
@@ -125,9 +172,16 @@ module Declarations
     when :has_many, :belongs_to
       reject(node, "expected record class") unless model?(owner)
       association(owner, node, args)
+    when *ATTRIBUTE_CALLS
+      check_attribute_owner(owner, node, args)
     when :thread_mattr_accessor
       key = name(one(args, node))
       check_storage_metadata(owner, node, key)
+      # Active Support adds instance methods too. A class-only accessor
+      # must never dispatch to a shadowed reader or writer.
+      if lookup(owner, false, key) || lookup(owner, false, "#{key}=")
+        reject(node, "conflicting thread accessor")
+      end
       register("accessor", owner, quote(key))
     else reject(node, "unsupported class call")
     end

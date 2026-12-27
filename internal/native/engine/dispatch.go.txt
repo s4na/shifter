@@ -28,8 +28,8 @@ type key struct {
 	static      bool
 }
 type definition struct {
-	public bool
-	body   method
+	public, protected bool
+	body              method
 }
 
 // Unsupported translations must escape Ruby rescue handlers.
@@ -102,6 +102,7 @@ func exceptionParents() map[string]string {
 		"ArgumentError":                      "StandardError",
 		"IOError":                            "StandardError",
 		"NameError":                          "StandardError",
+		"NoMethodError":                      "NameError",
 		"RangeError":                         "StandardError",
 		"RegexpError":                        "StandardError",
 		"SocketError":                        "StandardError",
@@ -128,7 +129,13 @@ func exceptionParents() map[string]string {
 
 func (v *vm) define(name, parent string) { v.parents[name] = parent }
 func (v *vm) method(owner, name string, static, public bool, body method) {
-	v.methods[key{owner, name, static}] = definition{public, body}
+	v.methods[key{owner, name, static}] = definition{public: public, body: body}
+}
+func (v *vm) markProtected(owner, name string) {
+	k := key{owner, name, false}
+	def := v.methods[k]
+	def.protected = true
+	v.methods[k] = def
 }
 func qualify(owner, name string) string {
 	if owner == "" {
@@ -253,11 +260,23 @@ func arg(args []any, i int) any {
 	}
 	return args[i]
 }
+
+type callMode uint8
+
+const (
+	otherReceiver callMode = iota
+	allowPrivate // Literal self and implicit Ruby conversion protocols.
+	implicitReceiver
+)
+
+func (c *frame) invokeSelf(name string, args []any, b block) any {
+	return c.dispatch(c.self, name, args, b, allowPrivate)
+}
 func (c *frame) invoke(name string, args []any, b block) any {
-	return c.dispatch(c.self, name, args, b, true)
+	return c.dispatch(c.self, name, args, b, implicitReceiver)
 }
 func (c *frame) send(receiver any, name string, args []any, b block) any {
-	return c.dispatch(receiver, name, args, b, false)
+	return c.dispatch(receiver, name, args, b, otherReceiver)
 }
 func (c *frame) lookup(receiver any, name string) (*frame, definition) {
 	owner, static := "", false
@@ -274,7 +293,7 @@ func (c *frame) lookup(receiver any, name string) (*frame, definition) {
 	}
 	return nil, definition{}
 }
-func (c *frame) dispatch(recv any, name string, raw []any, b block, implicit bool) any {
+func (c *frame) dispatch(recv any, name string, raw []any, b block, mode callMode) any {
 	v := c.v
 	if v.depth >= 512 {
 		raise("SystemStackError")
@@ -282,13 +301,16 @@ func (c *frame) dispatch(recv any, name string, raw []any, b block, implicit boo
 	v.depth++
 	defer func() { v.depth-- }()
 	if f, def := c.lookup(recv, name); f != nil {
-		if !implicit && !def.public && recv != c.self {
-			supported(false)
+		if mode == otherReceiver && !def.public {
+			caller, ok := c.self.(*object)
+			if !def.protected || !ok || !slices.Contains(v.lineage(caller.name), f.owner) {
+				raise("NoMethodError")
+			}
 		}
 		return def.body(f, raw)
 	}
 	args := positional(raw)
-	if implicit {
+	if mode == implicitReceiver {
 		switch name {
 		case "raise":
 			if len(args) == 0 && v.active != "" {

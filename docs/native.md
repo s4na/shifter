@@ -32,6 +32,15 @@ under `app/` or the selected Go package files. Route numbers also start at one.
 registrations that still need a complete check. A broken prerequisite
 can hide other failures.
 
+For Rails, `methods_checked` counts method bodies inspected in the second pass.
+A problem lists directly affected route numbers in `routes`. It can also list
+`candidate_routes` that depend on a class or might call a failing method.
+Shifter follows calls with an implicit receiver or literal `self`, including
+inherited methods. It skips blocks, lambdas and calls on other objects.
+When an include cannot be resolved, Shifter still checks the controller's own
+action signature, visibility and browser response requirements. A candidate
+alone cannot establish a direct failure or show that the call runs.
+
 For Go, `methods_checked` counts distinct local functions, methods and
 standalone closures found directly in registration expressions, including
 wrappers. A method problem lists the affected registrations in `routes`.
@@ -144,6 +153,14 @@ A concern already included by a parent or another dependency runs only
 once. Generation stops for dynamic includes, cycles, conflicting methods,
 class methods, constants declared inside a concern or concerns that no
 API controller includes.
+
+Plain Ruby classes can declare `attr_reader`, `attr_writer` and `attr_accessor`.
+Use one or more literal strings or symbols. Names must start with a lowercase
+ASCII letter or underscore and contain only ASCII letters, digits and
+underscores. Public and private attributes can be inherited. A private
+accessor accepts a bare call or literal `self`. Shifter rejects protected
+attributes, duplicate methods in a class, conflicting thread accessors,
+overridden declaration hooks and attributes on framework classes or modules.
 
 Methods can mix positional and keyword parameters. Shifter distinguishes
 a final positional hash from named arguments and evaluates defaults only

@@ -55,9 +55,10 @@ class APICompiler
     order.each { |owner| register("define", owner, quote(@parents.fetch(owner))) }
     order.each { |owner| install(owner, expanded.fetch(owner) { statements(@types[owner].body) }) }
     actions&.each { |binding, owner| action(binding, owner) }
-    code = @methods.map.with_index do |((owner, static, key), (node, visible)), i|
+    code = @methods.map.with_index do |((owner, static, key), (node, visible, protected_method)), i|
       identifier = "nativeMethod#{i}"
       register("method", owner, "#{quote(key)}, #{static}, #{visible}, #{identifier}")
+      register("markProtected", owner, quote(key)) if protected_method
       Function.new(self, owner, static).method_body(identifier, node)
     end
     code << "func install(v *vm) {\n#{@registrations.join("\n")}\n}"
@@ -291,13 +292,13 @@ class APICompiler
     parent = klass ? (node.superclass ? constant_name(node.superclass) : "") : "Module"
     members = statements(node.body)
     @types[owner], @enclosing[owner], @parents[owner] = node, prefix, parent
-    visible = true
+    visibility = :public
     members.each do |member|
-      visible = collect_member(owner, member, visible)
+      visibility = collect_member(owner, member, visibility)
     end
   end
 
-  def collect_member(owner, member, visible)
+  def collect_member(owner, member, visibility)
     case member
     when Prism::ClassNode, Prism::ModuleNode
       collect(member, "#{owner}::")
@@ -306,18 +307,20 @@ class APICompiler
       static = !!member.receiver
       key = [owner, static, member.name.to_s]
       reject(member, "duplicate method") if @methods.key?(key)
-      @methods[key] = [member, static || (visible && member.name != :initialize)]
+      visible = static || (visibility == :public && member.name != :initialize)
+      @methods[key] = [member, visible, !static && visibility == :protected && member.name != :initialize]
     when Prism::ConstantWriteNode
       full = "#{owner}::#{member.name}"
       reject(member, "duplicate constant") if @types.key?(full) || @values.key?(full)
       @values[full] = true
     when Prism::CallNode
-      visible = member.name == :public if %i[private protected public].include?(member.name)
+      visibility = member.name if %i[private protected public].include?(member.name)
+      collect_attributes(owner, member, visibility) if ATTRIBUTE_CALLS.include?(member.name)
       if member.name == :thread_mattr_accessor
         @accessors[[owner, name(one(member.arguments&.arguments.to_a, member))]] = true
       end
     end
-    visible
+    visibility
   end
 
   def lineage(owner)

@@ -7,6 +7,39 @@ branches and some [fixed replies](responses.md). You supply the other work
 as Go functions called hooks. Each incomplete route returns **501** until
 you attach its handler.
 
+## Compare two connected routes
+
+Install the [development tools](development.md) and run this command from
+the repository root. It uses only the [bundled controller](../demo/action_flow/controller.rb)
+and a temporary directory. It opens no listening port.
+
+```sh
+ruby demo/action_flow.rb
+```
+
+Expect a report of **0 of 2** routes translated in full. Both need your
+code. The [demo](../demo/action_flow.rb) copies the [handwritten hooks](../demo/action_flow/bindings.go.txt)
+into the generated project and registers `show()` and `index()` in the
+`actions` list in `handlers.go`. The last line should read
+`16 requests and 32 follow-up requests matched Rails`.
+
+The [test](../demo/action_flow/check.go.txt) sends GET and HEAD through
+the generated router. Guests get 403. For members, the path supplies the
+ID even when the query says `?id=unused`.
+
+| Member request | First response | Message on the next GET to `/items` |
+| --- | --- | --- |
+| `/items/absent` | 302 from `rescue Missing` | `notice` with `Missing.` |
+| `/items/blocked` | 302 from the first branch | `alert` with `Blocked.` |
+| `/items/summary` | 202 with a JSON body hook | None |
+| `/items/detail` | 200 with a [Jbuilder view](../demo/action_flow/app/views/items/show.json.jbuilder) | None |
+
+HEAD returns no body. Each case makes two more requests to `/items`
+in the same session. The second one must have no message. The test compares
+status, Content-Type, Location and body for all 48 responses. Rails uses
+its session cookie. Go uses one in-memory session per case. Supply your
+own authorization checks, record lookup and session storage before use.
+
 ## Try a permission check
 
 Install the [development tools](development.md). From the repository root,

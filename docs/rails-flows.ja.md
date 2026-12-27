@@ -5,6 +5,35 @@
 [アプリの部分移植](projects.ja.md)では、コントローラー内の分岐の順番と、一部の[固定応答](responses.ja.md)を Go に移せます。
 残りの処理は「フック」と呼ぶ Go の関数で補います。ハンドラーをつなぐまで、対象の経路は **501** を返します。
 
+## 2 つの経路をつないで応答を比べる
+
+[開発環境](development.ja.md)を用意し、リポジトリのルートで次のコマンドを実行します。
+[同梱のコントローラー](../demo/action_flow/controller.rb)と一時ディレクトリを使います。待ち受けポートは開きません。
+
+```sh
+ruby demo/action_flow.rb
+```
+
+最初に、処理全体を変換できた経路は **2 件中 0 件** と表示されます。どちらも手書きの処理が必要です。
+[デモ](../demo/action_flow.rb)は生成したプロジェクトに[手書きのフック](../demo/action_flow/bindings.go.txt)をコピーし、
+`handlers.go` の `actions` に `show()` と `index()` を登録します。
+最後に `16 requests and 32 follow-up requests matched Rails` と表示されれば成功です。
+
+[試験](../demo/action_flow/check.go.txt)では、生成したルーターに GET と HEAD を送ります。
+ゲストには 403 を返します。会員の場合はクエリに `?id=unused` があってもパスの ID を使います。
+
+| 会員のリクエスト | 最初の応答 | 次に `/items` に GET を送ったときの通知 |
+| --- | --- | --- |
+| `/items/absent` | `rescue Missing` から 302 | `notice` に `Missing.` |
+| `/items/blocked` | 最初の分岐から 302 | `alert` に `Blocked.` |
+| `/items/summary` | JSON の本文用フックで 202 | なし |
+| `/items/detail` | [Jbuilder のビュー](../demo/action_flow/app/views/items/show.json.jbuilder)で 200 | なし |
+
+HEAD では本文を返しません。各ケースの後に、同じセッションで `/items` に 2 回リクエストします。
+2 回目には通知が消えていることも確認します。比較するのは、計 48 件のステータス、Content-Type、Location、本文です。
+Rails ではセッション Cookie を使い、Go ではケースごとにメモリ上にセッションを用意します。
+実際に使う前に、アプリに合わせて認可、レコードの検索、セッションの保存を実装してください。
+
 ## 権限のチェックを試す
 
 [開発環境](development.ja.md)を用意し、リポジトリのルートで小さなコントローラーを作ります。

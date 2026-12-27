@@ -21,10 +21,10 @@ go run ./cmd/shifter views to-go demo/views "$out/views"
 ruby demo/views.rb
 ```
 
-Expect five views and zero issues. The demo runs only the trusted
+Expect six views and zero issues. The demo runs only the trusted
 [example templates](../demo/views/app/views/tiles/board.json.jbuilder) in Action View with
 caching disabled. It passes the same data to generated Go, compares parsed
-JSON, then prints `24 Jbuilder documents matched Go`. It checks nested
+JSON, then prints `30 Jbuilder documents matched Go`. It checks nested
 partials, empty arrays, missing badges, large IDs and two visibility settings.
 It does not compare whitespace or object key order.
 
@@ -63,7 +63,7 @@ in a different order.
 A helper argument can be a lookup, a literal, a symbol, a nested call or
 a list such as `[row.id, *tags]`. Expand only `[]any` lists. Integer literals
 arrive as `json.Number` and symbols as `views.Symbol`. Pass a constant
-like `Current` as input data. Shifter never loads the constant. Indexing
+like `Current` as input data. Shifter never loads the constant. General indexing
 with `[]` and comparisons such as `>` also require a resolver. It can return
 a map for a field read or a list for a partial, as in the
 [detail template](../demo/views/app/views/tiles/detail.json.jbuilder).
@@ -78,8 +78,19 @@ example, Jbuilder can treat an empty Hash as an empty collection.
 
 You can mix fields and partials in an object. Shifter rejects potentially
 overlapping keys and attempts to mix array and object roots. It supports
-`if`, `unless`, `else`, trailing conditions and simple reads joined by `&&`.
-A false condition skips the next read. A block that emits no fields omits
+`if`, `unless`, `else` and trailing conditions. In conditions, combine data
+reads using parentheses, `!`, `&&` and `||`. Only nil and false count as
+false. The right side is read only when needed. You can also write a
+boolean field with `!!@tile.badge`. Check custom operator methods separately.
+
+For a [condition on a local](../demo/views/app/views/tiles/visibility.json.jbuilder)
+such as `local_assigns[:full]`, pass a `map[string]any` under
+`"local_assigns"` at the top level. Use an empty map for no locals. A
+missing entry in that map means nil. A nested partial sees only the local
+given to that partial. Framework options and collection counters are outside
+this contract.
+
+A block that emits no fields omits
 its nested object or array item. A partial collection keeps empty items
 as `{}`.
 

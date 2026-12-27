@@ -65,8 +65,8 @@ func (w *writer) expr(e ast.Expr) string {
 	case *ast.UnaryExpr:
 		switch n.Op {
 		case token.AND:
-			if _, literal := ast.Unparen(n.X).(*ast.CompositeLit); literal {
-				return w.expr(n.X)
+			if lit, literal := ast.Unparen(n.X).(*ast.CompositeLit); literal {
+				return w.composite(lit, "*"+w.Type(lit.Type))
 			}
 			return w.reference(n.X)
 		case token.NOT:
@@ -126,7 +126,10 @@ func (w *writer) index(fn string, n *ast.IndexExpr) string {
 }
 
 func (w *writer) composite(lit *ast.CompositeLit, typ string) string {
-	typ = strings.TrimPrefix(typ, "*")
+	// An elided element in []*T{{...}} has the same storage as &T{...}.
+	if base, pointer := strings.CutPrefix(typ, "*"); pointer {
+		return ruby("new_reference", quote(base), w.composite(lit, base))
+	}
 	if typ == "" {
 		w.Reject(lit, "missing composite type")
 	}

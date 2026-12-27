@@ -35,8 +35,7 @@ class ShiftedProgram
   end
 
   # Each new(T) owns a separate cell even when T has a nil zero value.
-  def new_reference(type)
-    value = zero(type)
+  def new_reference(type, value = zero(type))
     Ref.new(-> { value }, ->(x) { value = copy_value(x, type) }, type)
   end
 

@@ -45,3 +45,41 @@ end
 ShiftedProgram.new.run
 `, "7,7,5")
 }
+
+func TestAddressedLiteralsKeepWritableStorage(t *testing.T) {
+	code, err := Compile(map[string]string{"literal.go": `package main
+import "net/http"
+type Item struct { N int }
+func mount() {
+ http.HandleFunc("GET /literal",func(w http.ResponseWriter,r *http.Request){exercise()})
+}
+func exercise() (*Item, *Item, *[]int, *map[string]int) {
+ p := &Item{N:1}
+ alias := p
+ *alias = Item{N:2}
+ nested := []*Item{{N:3}}
+ *nested[0] = Item{N:4}
+ ns := &[]int{5}
+ *ns = []int{6}
+ m := &map[string]int{"n":7}
+ *m = map[string]int{"n":8}
+ return p, nested[0], ns, m
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSynthetic(t, code, `
+class ShiftedProgram
+ def register(owner, name, body)
+  @sample = body if name == "exercise"
+ end
+ def run
+  initialize_types
+  a,b,s,m = @sample.call
+  raise unless [a,b,s,m].map(&:type) == ["Item","Item","[]int","map[string]int"]
+  print [deref(a).fields["N"],deref(b).fields["N"],deref(s)[0],deref(m)["n"]].join(",")
+ end
+end
+ShiftedProgram.new.run
+`, "2,4,6,8")
+}

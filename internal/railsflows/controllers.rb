@@ -37,7 +37,7 @@ class ControllerPlans
     file, methods, visible, _, definitions = @index.lookup(controller)
     method = methods[action]
     view_path = ActiveSupport::Inflector.underscore(controller.delete_suffix("Controller"))
-    views = ViewSites.for_controller(@views, view_path, action, @index, controller)
+    views = ViewSites.for_controller(@views, view_path, action, @index, controller, method)
     unless method && visible[action] && !method.parameters && (method.body || views.implicit)
       raise Unsupported, "expected a public action without arguments and with statements or a known JSON view"
     end

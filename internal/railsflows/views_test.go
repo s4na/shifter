@@ -26,20 +26,25 @@ func TestViewChoicesRespectFormatAndKeepPriorWork(t *testing.T) {
   def joined; render :show; audit!; end
   def traversal; render "../panels/show"; end
   def empty; end
+  def forbidden; self.status = :forbidden; @item = 1; end
+  def altered; self.content_type = "text/plain"; render :show; end
+  def handled; @_response_body = ["handled"]; end
+  def header; headers["Content-Type"] = "text/plain"; render :show; end
+  def changed; response.status = 404; render :show; end
   def earlier; return render(:show) unless hidden?; head :not_found; end
 end
 class BoxesController < ActionController::API
   def show; end
 end`
 	var pending []routes.Route
-	for _, name := range []string{"show", "copy", "edit", "list", "unsafe", "bad", "absent", "invalid", "joined", "traversal", "empty", "earlier"} {
+	for _, name := range []string{"show", "copy", "edit", "list", "unsafe", "bad", "absent", "invalid", "joined", "traversal", "empty", "earlier", "forbidden", "altered", "handled", "header", "changed"} {
 		pending = append(pending, routes.Route{Method: "GET", Path: "/" + name, Target: "panels#" + name})
 	}
 	pending = append(pending, routes.Route{Method: "GET", Path: "/box", Target: "boxes#show"})
 	const show = "panels/show.json.jbuilder"
-	views := []string{show, "boxes/show.json.jbuilder", "panels/copy.json.jbuilder", "panels/list.json.jbuilder"}
+	views := []string{show, "panels/forbidden.json.jbuilder", "panels/handled.json.jbuilder", "boxes/show.json.jbuilder", "panels/copy.json.jbuilder", "panels/list.json.jbuilder"}
 	report, err := InspectWithViews(map[string]string{"controller.rb": source}, pending, railsresponses.Report{}, params.Report{}, views)
-	if err != nil || len(report.Flows) != 5 || len(report.Issues) != 8 {
+	if err != nil || len(report.Flows) != 5 || len(report.Issues) != 13 {
 		t.Fatal(report, err)
 	}
 	want := map[string]View{

@@ -9,7 +9,7 @@ class ControllerPlans
     @filters = Array(filters)
     @replies = Array(replies).to_h { |reply| [reply.fetch("key"), reply] }
     @plans, @issues = {}, []
-    @routes = Array(pending).group_by { |r| r.fetch("target") }
+    @routes = Array(pending).group_by { |r| action_key(r.fetch("target")) }
     Array(pending).group_by { |r| r.values_at("method", "path", "target") }.each do |binding, routes|
       if routes.one?
         resolve(binding, routes.first)
@@ -26,10 +26,14 @@ class ControllerPlans
     @issues << { file: route["file"], line: route["line"], reason: }
   end
 
+  def action_key(target)
+    path, action = target.split("#", 2)
+    [ActiveSupport::Inflector.camelize(path.to_s) + "Controller", action]
+  end
+
   def resolve(binding, route)
-    path, action = binding.last.split("#", 2)
+    controller, action = action_key(binding.last)
     raise Unsupported, "expected a controller action" unless action
-    controller = ActiveSupport::Inflector.camelize(path) + "Controller"
     file, methods, visible, _, definitions = @index.lookup(controller)
     method = methods[action]
     view_path = ActiveSupport::Inflector.underscore(controller.delete_suffix("Controller"))
@@ -40,7 +44,7 @@ class ControllerPlans
     source = [file, method.location.start_offset]
     @plans[source] ||= begin
       sites = FilterSites.new(@filters, file, action, methods, definitions)
-      paths = PathSites.new(@routes.fetch(binding.last), method, definitions)
+      paths = PathSites.new(@routes.fetch([controller, action]), method, definitions)
       ActionSteps.new(file, @replies, sites, paths, views).plan(method)
     end
     @plans.fetch(source).fetch(:bindings) << binding

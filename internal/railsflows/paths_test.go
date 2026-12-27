@@ -49,21 +49,45 @@ func TestUncertainPathInputsDoNotBecomeReusable(t *testing.T) {
   def aliasing; copy = params; load(params[:id]); end
   def read; load(params.fetch(:id, default)); end
   def nested; load(params.dig(:id, :other)); end
+  def mutate; (params[:id]).replace("other"); load(params[:id]); end
+  def copy; id = params[:id]; id.replace("other"); load(params[:id]); end
+  def shared; id = (params[:id]); @key = id; @key << "x"; load(params[:id]); end
+  def assigned; @id ||= params[:id]; @id.replace("x"); load(params[:id]); end
+  def multiple; key, value = params[:id], "x"; key.replace(value); load(params[:id]); end
 end
 class ExtendedController < NotesController
   def params; custom; end
   def show; load(params[:id]); end
 end`
 	var pending []routes.Route
-	for _, action := range []string{"show", "edit", "change", "update", "replace", "aliasing", "read", "nested"} {
+	for _, action := range []string{
+		"show", "edit", "change", "update", "replace", "aliasing", "read", "nested", "mutate", "copy", "shared", "assigned", "multiple",
+	} {
 		pending = append(pending, routes.Route{Method: "GET", Path: "/" + action + "/:id", Target: "notes#" + action})
 	}
 	pending = append(pending,
-		routes.Route{Method: "GET", Path: "/archive/:code", Target: "notes#show"},
+		routes.Route{Method: "GET", Path: "/archive/:code", Target: "Notes#show"},
 		routes.Route{Method: "GET", Path: "/extended/:id", Target: "extended#show"},
 	)
 	report := analyze(t, source, pending...)
 	if len(report.Flows) != 0 || len(report.Issues) != len(pending) {
 		t.Fatal(report)
+	}
+}
+
+func TestPassingAStoredPathValueStillExposesItsRead(t *testing.T) {
+	r := routes.Route{Method: "GET", Path: "/notes/:id", Target: "notes#show"}
+	report := analyze(t, `class NotesController < ActionController::API
+  def show
+    id = params[:id]
+    load(id)
+  end
+end`, r)
+	if len(report.Flows) != 1 || len(report.Issues) != 0 {
+		t.Fatal(report)
+	}
+	inputs := report.Flows[0].Hooks[1].Inputs
+	if len(inputs) != 1 || inputs[0].Kind != "path" || inputs[0].Path != "id" {
+		t.Fatal(inputs)
 	}
 }

@@ -164,7 +164,7 @@ class ActionSteps
         inputs << { source: at(node), kind: "filter", filter: }
         @useful = true
         next :skip_children
-      elsif (path = @paths.match(node))
+      elsif !receiver && (path = @paths.match(node))
         inputs << { source: at(node), kind: "path", path: }
         @useful = true
         next :skip_children

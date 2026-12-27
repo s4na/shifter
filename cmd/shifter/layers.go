@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/mutations"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
@@ -20,6 +21,11 @@ type inspection struct {
 
 func inspect(layer, direction, input string) (inspection, error) {
 	switch layer {
+	case "app":
+		plan, err := app.Inspect(direction, input)
+		return inspection{plan, len(plan.Endpoints), len(plan.Issues), "ルートと HTTP の応答処理を生成しました。", func(partial bool) (map[string][]byte, error) {
+			return app.Generate(direction, plan, partial)
+		}}, err
 	case "routes":
 		r, err := routes.Inspect(direction, input)
 		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {

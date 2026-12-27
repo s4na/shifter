@@ -27,6 +27,31 @@ server and the libraries under `parts/`. The last command prints
 `ShiftedRecords` and `ShiftedQueries`. The [server guide](applications.md)
 explains how to supply a disposable database and run the server.
 
+## Reproduce the files before editing
+
+Install a version of [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/shifter.md)
+that supports `reproduce-shifter-project`. Put `equiv` on your path.
+Run these commands from the repository root with a trusted Ruby interpreter
+and the [demo setup](../demo/README.md).
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project --partial to-go demo/action_flow "$out/server"
+equiv reproduce-shifter-project --shifter "$out/shifter" \
+  --ruby "$(ruby -rrbconfig -e 'puts RbConfig.ruby')" \
+  --root "$out/server" --source demo/action_flow --json "$out/files.json"
+```
+
+Expect **0 of 2** routes translated in full, then `reproduced 19`.
+Equivalence regenerated the same 19 files. Editing, adding or deleting
+a file gives `unknown 0` with exit code 2. Neither command runs the source
+application. Keep all output outside the input tree and private.
+
+Both routes still need authorization, data and session handling. Follow
+[the connected example](rails-flows.md#compare-two-connected-routes)
+to supply the missing code and compare the responses.
+
 ## Read the report first
 
 With no output directory, the command prints JSON. Inspect

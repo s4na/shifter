@@ -31,18 +31,6 @@ class ShiftedProgram
     Timeout.timeout(seconds, &block)
   end
 
-  def external_invoke(pkg, name, args)
-    case [pkg, name]
-    when ["http", "NewRequestWithContext"]
-      raise Unsupported unless args.size == 4
-      outbound_request(*args)
-    when ["http", "NewRequest"]
-      raise Unsupported unless args.size == 3
-      outbound_request(nil, *args)
-    else raise Unsupported
-    end
-  end
-
   def external_get(obj, name)
     case obj
     when OutboundRequest

@@ -1,4 +1,4 @@
-// Package stdlib provides the database and network boundary of a translated application.
+// Package stdlib provides runtime adapters for translated Go package calls.
 package stdlib
 
 import (
@@ -12,8 +12,18 @@ import (
 //go:embed adapters.rb
 var adapters []byte
 
+//go:embed logging.rb
+var logging []byte
+
+//go:embed reference.rb
+var reference []byte
+
 func Files() map[string][]byte {
-	files := map[string][]byte{"adapters.rb": adapters}
+	files := map[string][]byte{
+		"adapters.rb":  adapters,
+		"logging.rb":   logging,
+		"reference.rb": reference,
+	}
 	maps.Copy(files, database.Files())
 	maps.Copy(files, network.Files())
 	return files

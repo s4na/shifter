@@ -621,7 +621,7 @@ func (g *goScan) register(c *ast.CallExpr, env goStrings) {
 	}
 	p := g.pos.PositionFor(c.Pos(), false)
 	method, path := goPattern(pattern)
-	route := Route{Method: method, Path: path, Target: target, File: p.Filename, Line: p.Line}
+	route := Route{Method: method, Path: path, Target: target, File: p.Filename, Line: p.Line, PathStyle: goSegment}
 	if !portable(route) {
 		g.issue(c, "unsupported Go method or path")
 		return

@@ -13,14 +13,14 @@ class SchemaReader
     nodes = parsed.value.statements.body
     root = nodes.first
     reject unless nodes.one? && call?(root) && root.name == :define &&
-                  root.receiver&.slice&.match?(/\AActiveRecord::Schema(?:\[8\.[01]\])?\z/)
+                  root.receiver&.slice&.match?(/\AActiveRecord::Schema(?:\[8\.[012]\])?\z/)
     _, opts = unpack(root, 0, [:version])
     reject(root) if opts.key?(:version) && integer(opts[:version]).negative?
     reject(root) unless root.block.is_a?(Prism::BlockNode) && !root.block.parameters
-    @tables, @indexes, @keys = {}, [], []
+    @tables, @indexes, @keys, @fts5 = {}, [], [], []
     statements(root.block).each { |step| declaration(step) }
-    reject(root) if @tables.empty?
-    {tables: @tables.values, indexes: @indexes, keys: @keys}
+    reject(root) if @tables.empty? && @fts5.empty?
+    {tables: @tables.values, indexes: @indexes, keys: @keys, fts5: @fts5}
   end
 
   private
@@ -79,6 +79,8 @@ class SchemaReader
     return table(step) if step.name == :create_table
     reject(step) if step.block
     case step.name
+    when :create_virtual_table
+      virtual_table(step)
     when :add_index
       args, opts = unpack(step, 2, [:name, :unique])
       index(name(args[0]), args[1], opts)
@@ -87,6 +89,28 @@ class SchemaReader
       foreign_key(name(args[0]), name(args[1]), opts)
     else reject(step)
     end
+  end
+
+  def virtual_table(step)
+    args, = unpack(step, 3, [])
+    table = name(args[0])
+    reject(step) if table.bytesize > 64 || %w[rank rowid].include?(table)
+    reject(step) unless name(args[1]) == "fts5" && args[2].is_a?(Prism::ArrayNode)
+    fields = args[2].elements.dup
+    # SQLite's virtual table argument limit reserves six of its default 2000 slots.
+    reject(step) if fields.size > 1994
+    last = fields.last
+    porter = last.is_a?(Prism::StringNode) &&
+             %w[tokenize=porter tokenize='porter' tokenize="porter"].include?(last.unescaped)
+    fields.pop if porter
+    reject(step) if fields.empty?
+    columns = fields.map do |node|
+      field = name(node)
+      reject(node) if field.bytesize > 64 || field == table || %w[id rank rowid].include?(field)
+      field
+    end
+    reject(step) unless columns.uniq.size == columns.size
+    @fts5 << {name: table, columns: columns, porter: porter}
   end
 
   def table(step)
@@ -132,7 +156,7 @@ class SchemaReader
     when :timestamps
       _, opts = unpack(col, 0, [:null, :precision])
       %w[created_at updated_at].each { |field| column(table, field, :datetime, opts, false) }
-    when :string, :text, :integer, :bigint, :float, :boolean, :datetime, :time, :date, :binary
+    when :string, :text, :integer, :bigint, :float, :boolean, :datetime, :time, :date, :binary, :json
       args, opts = unpack(col, 1, [:null, :default, :precision, :limit])
       column(table, name(args.first), col.name, opts)
     else reject(col)

@@ -21,6 +21,13 @@ type schema struct {
 	Tables  []table
 	Indexes []index
 	Keys    []foreignKey
+	FTS5    []fts5Table
+}
+
+type fts5Table struct {
+	Name    string
+	Columns []string
+	Porter  bool
 }
 
 type table struct {
@@ -134,6 +141,16 @@ func (d schema) sqlite() ([]byte, error) {
 	for _, t := range d.Tables {
 		fmt.Fprintf(&out, "CREATE TABLE %s (\n  %s\n);\n", quote(t.Name), strings.Join(definitions[t.Name], ",\n  "))
 	}
+	for _, t := range d.FTS5 {
+		// FTS5 creates five shadow tables in the same namespace as tables and indexes.
+		for _, suffix := range []string{"", "_data", "_idx", "_content", "_docsize", "_config"} {
+			if names[t.Name+suffix] {
+				return nil, errors.New("duplicate schema object")
+			}
+			names[t.Name+suffix] = true
+		}
+		out.WriteString(t.sql())
+	}
 	for _, idx := range d.Indexes {
 		if names[idx.Name] {
 			return nil, errors.New("duplicate schema object")
@@ -149,11 +166,22 @@ func (d schema) sqlite() ([]byte, error) {
 	return []byte(out.String()), nil
 }
 
+func (t fts5Table) sql() string {
+	args := make([]string, len(t.Columns))
+	for i, field := range t.Columns {
+		args[i] = quote(field)
+	}
+	if t.Porter {
+		args = append(args, "tokenize='porter'")
+	}
+	return fmt.Sprintf("CREATE VIRTUAL TABLE %s USING fts5(%s);\n", quote(t.Name), strings.Join(args, ", "))
+}
+
 func (c column) sql() (string, error) {
 	types := map[string]string{
 		"string": "VARCHAR", "text": "TEXT", "integer": "INTEGER", "bigint": "BIGINT",
 		"boolean": "BOOLEAN", "float": "FLOAT", "binary": "BLOB", "datetime": "DATETIME",
-		"date": "DATE", "time": "TIME",
+		"date": "DATE", "time": "TIME", "json": "JSON",
 	}
 	kind, ok := types[c.Type]
 	if !ok {

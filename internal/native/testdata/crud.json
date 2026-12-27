@@ -23,7 +23,7 @@
    "status":404, "rows":[{"id":2,"shade":"red","copies":1}]},
   {"method":"DELETE", "path":"/stamps/1",
    "status":404, "rows":[{"id":2,"shade":"red","copies":1}]},
-  {"method":"PUT", "path":"/stamps/2", "body":{"stamp":{"shade":"rose"}},
-   "status":200, "reply":{"id":2,"shade":"rose"}, "rows":[{"id":2,"shade":"rose","copies":1}]},
+  {"method":"PUT", "path":"/stamps/2", "body":{"stamp":{"shade":7}},
+   "status":200, "reply":{"id":2,"shade":"7"}, "rows":[{"id":2,"shade":"7","copies":1}]},
   {"method":"DELETE", "path":"/stamps/2", "status":204, "rows":[]}
 ]

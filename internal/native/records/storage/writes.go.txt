@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 func (v *vm) ormTransaction(b block) (result any) {
 	if v.tx != nil {
@@ -59,16 +62,37 @@ func ormAttributes(data *dict) ([]string, map[string]any) {
 	return keys, values
 }
 
+// Type cast before comparing dirty attributes and binding a write. A later
+// read must see the same text as the object returned to the controller.
+func ormCastText(value any, sqlType string) any {
+	kind, _, _ := strings.Cut(sqlType, "(")
+	switch kind {
+	case "CHAR", "VARCHAR", "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT":
+		switch x := value.(type) {
+		case int64:
+			return strconv.FormatInt(x, 10)
+		case bool:
+			if x {
+				return "t"
+			}
+			return "f"
+		}
+	}
+	return value
+}
+
 func (r *relation) updateRecord(x *object, data *dict) {
 	// Parameter filtering can legitimately leave nothing to change.
 	if len(data.Keys) == 0 {
 		return
 	}
 	keys, values := ormAttributes(data)
+	r.v.ormColumns(r.model)
 	changed := make([]string, 0, len(keys))
 	for _, key := range keys {
 		value, column := x.attrs.Data[key]
 		ormCheck(column && !strings.EqualFold(key, r.model.pk))
+		values[key] = ormCastText(values[key], r.model.columns[key])
 		if value != values[key] {
 			changed = append(changed, key)
 		} else {
@@ -193,6 +217,7 @@ func (r *relation) insertSQL(data *dict, updates *list) (string, []any) {
 		ormCheck(known)
 		fields = append(fields, ormQuote(key))
 		placeholders = append(placeholders, "?")
+		values[key] = ormCastText(values[key], r.model.columns[key])
 		params = append(params, values[key])
 	}
 	for _, key := range ormTimestamps {

@@ -46,7 +46,7 @@ func (r *relation) createSQL(data *dict, pk string) (string, []any, any) {
 	for _, name := range keys {
 		_, known := r.model.columns[name]
 		ormCheck(known)
-		args = append(args, values[name])
+		args = append(args, ormCastText(values[name], r.model.columns[name]))
 		fields = append(fields, ormQuote(name))
 		binds = append(binds, "?")
 	}

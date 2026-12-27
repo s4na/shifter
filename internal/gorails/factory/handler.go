@@ -23,6 +23,11 @@ func (idx *index) handler(e ast.Expr) bool {
 		if fn == nil || len(fn.Body.List) != 1 || fn.Type.Params.NumFields() != len(x.Args) {
 			return false
 		}
+		// A closure may read its own named result. Go assigns it before
+		// handing the function to the caller, which the Ruby return bypasses.
+		if fn.Type.Results.NumFields() != 1 || len(fn.Type.Results.List[0].Names) != 0 {
+			return false
+		}
 		for _, arg := range x.Args {
 			if !idx.handler(arg) {
 				return false

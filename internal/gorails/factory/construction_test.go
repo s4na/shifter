@@ -61,6 +61,7 @@ func TestRegistrationHelperBoundaries(t *testing.T) {
 		{"reassignment", "a.palette()", "a.pages = h.NewServeMux();a.palette()"},
 		{"other return", "return a.pages", "return h.NewServeMux()"},
 		{"wrapper effect", "return h.HandlerFunc(", "mutate(); return h.HandlerFunc("},
+		{"named return", "tag(next h.Handler) h.Handler", "tag(next h.Handler) (capture h.Handler)"},
 		{"captured write", "next.ServeHTTP(w,r)", "next=nil;next.ServeHTTP(w,r)"},
 		{"captured address", "next.ServeHTTP(w,r)", "replace(&next);next.ServeHTTP(w,r)"},
 		{"stateful owner", "pages *h.ServeMux", "pages *h.ServeMux; visits int"},

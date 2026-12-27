@@ -2,6 +2,23 @@
 
 参照した版を固定し、アプリのソースを静的に読みました。生成したルーターの検証には合成したパスと独立したテスト用のハンドラーを使いました。移植元のアプリ本体は起動していません。
 
+## 37signals のアプリで確認した経路と処理
+
+[Shifter の測定版](https://github.com/s4na/shifter/tree/cf539a329549e92bcc9635ee7d413e3217787a34) で移植元のソースを静的に読みました。`routes` で経路表を変換してから逆方向、もう一度元の方向に変換し、初回と最後の生成ファイルを比較しました。下の 4 入力でファイルが一致し、各入力から生成した Go ルーターのビルドを確認しました。Rails 版の Campfire は `--production` を指定して開発環境だけの宣言を除きました。
+
+| 対象と測定版 | 移植先 | 往復した経路表の登録数 | `project --partial` で処理を生成できた経路 / 登録数 |
+| --- | --- | ---: | ---: |
+| [Campfire の Rails 版](https://github.com/basecamp/once-campfire/tree/65bcfa81d577617249c24fb7c4edb8bfc7e12c3f) | Go | 180 | 1 / 180 |
+| [Writebook](https://github.com/basecamp/writebook/tree/d73a92f0e484ae5635d29c1ea0fe62a7f06c3975) | Go | 102 | 1 / 102 |
+| [Campfire の Go 版](https://github.com/basecamp/once-campfire-go/tree/c4ab53d00b0a19a55962e03d18057ca6c3da9437) の HTTP パッケージ | Rails | 177 | 0 / 117 |
+| [ONCE](https://github.com/basecamp/once/tree/864ec7c61ebeb11ede79dbe6eef1beb5b4cbe19f) のインストーラー配信サーバー | Rails | 2 | 1 / 2 |
+
+Campfire の Go 版は、往復には名前付きの表、部分移植には通常の登録処理を使いました。両者は重なるので合算できません。通常の登録には早期終了について要確認の箇所が 1 件あります。Rails 版の 180 件と Go 版の表の 177 件を HTTP メソッド、パス変数名を含むパス、拡張子の扱いで照合すると、147 件が一致しました。公式の実装同士にも差があります。ONCE の CLI や端末の管理画面は測定範囲外です。
+
+[Equivalence](https://github.com/s4na/equivalence) で部分移植の生成物を再生成すると、表の順に 27、27、17、11 ファイルが一致しました。Rails 入力の再生成にはアプリと設定、DB 定義、依存関係の宣言を使い、テスト用の画像などは渡していません。全経路の処理を求める `--require-endpoints` では、4 件とも未実装の処理が残り `unknown` でした。
+
+`native` による一括変換は、Rails の両アプリでは Ruby の宣言、Campfire の Go 版ではパッケージの初期化、配信サーバーではサーバーへの受け渡しで止まりました。入力アプリとその変換結果は起動していません。認証、画面、データの保存、配信などの動作が一致するかは未確認です。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

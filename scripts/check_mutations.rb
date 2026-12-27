@@ -103,6 +103,24 @@ if $PROGRAM_NAME == __FILE__
       before: 'reject(node, "unsupported case pattern")', after: "nil",
       package: "./internal/native", test: "TestRejectCasePatterns",
       assertion: /case_test\.go:\d+: expected case rejection for "Custom"$/
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/controllers/base.rb",
+      before: "verbs - %w[GET HEAD]", after: "verbs - %w[GET HEAD POST]",
+      package: "./internal/native/inspection", test: "TestAuditBaseReadAndWriteShareAnAction",
+      assertion: /report_test\.go:\d+: expected only the unsafe method to be blocked:/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: "inspector.available_views = views", after: "inspector.available_views = {}",
+      package: "./internal/native/inspection", test: "TestAuditDistinguishesMissingViews",
+      assertion: /report_test\.go:\d+: expected only the missing view to block generation:/
+    ),
+    Mutation.new(
+      file: "internal/native/browser/runtime.go.txt",
+      before: "return htmlEntities.Replace(str(x))", after: "return str(x)",
+      package: "./internal/native", test: "TestNativeHTMLResponses",
+      assertion: /html_test\.go:\d+: GET .+: unexpected HTML response: 200/
     )
   ]
   results = mutations.map do |mutation|

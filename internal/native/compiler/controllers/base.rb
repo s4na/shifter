@@ -52,13 +52,17 @@ module BaseControllers
     end
   end
 
-  def check_base_action(binding, owner, method)
+  def check_base_verbs(binding, owner)
     # A single action may have both read and write registrations. Never
     # compile a write without Rails' request forgery protection.
     verbs = (@request_methods || {}).fetch(binding, [])
     unless verbs.is_a?(Array) && !verbs.empty? && (verbs - %w[GET HEAD]).empty?
       reject(@types[owner], "browser controllers require GET or HEAD")
     end
+  end
+
+  def check_base_action(binding, owner, method)
+    check_base_verbs(binding, owner)
     reject(method, "unsupported browser action default") unless no_reply_or_return?(method.parameters)
     return if explicit_reply?(method.body)
     unless implicit_view?(binding, owner, method.body)

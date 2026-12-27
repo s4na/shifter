@@ -123,6 +123,11 @@ class Inspector < APICompiler
       end
       chain = lineage(owner)
       if !expanded && chain.any? { |base| includes_module?(@types[base]) }
+        # No concern can lift this restriction. Do not assume a missing
+        # action or helper until included methods have been resolved.
+        if chain.last == BASE
+          next n unless check("action", @types[owner]) { check_base_verbs(binding, owner) }
+        end
         @pending << n
         next
       end

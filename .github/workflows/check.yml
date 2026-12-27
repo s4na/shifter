@@ -54,3 +54,4 @@ jobs:
           ruby demo/check.rb
           ruby demo/full.rb
           ruby demo/changes.rb
+          ruby demo/commands.rb

@@ -2,7 +2,8 @@
 
 [English](demo.md) · **日本語** · [ガイド一覧](README.ja.md)
 
-先に[デモを実行](../demo/README.ja.md)します。移行方向ごとに、元のアプリと移行先のアプリが同じテスト専用の SQLite ファイルを読み取ります。
+先に[デモを実行](../demo/README.ja.md)します。両方向とも、手書きのアプリと [Shifter がハンドラーまで生成したアプリ](applications.ja.md) 2 つを使います。
+各段階で同じテストデータを別々の SQLite ファイルに用意し、ステータス、Content-Type、JSON の値と、順番を含めた行の一覧を確認します。
 
 ## 6 件のリクエストで確認すること
 
@@ -15,7 +16,22 @@
 | `/lamps/3` | ワット数が null の照明 |
 | `/lamps/9` | ステータス 404 と `{"error":"missing"}` |
 
-## Equivalence でも応答を比べる
+## 各段階を 2 つずつ比べる
+
+`equiv traces --requirements` に対応した Equivalence を使います。
+
+```sh
+ruby demo/full.rb --equiv
+```
+
+両方向でそれぞれ 3 組を比較します。各組で HTTP 6 件、SQLite 1 件が一致します。
+続いて SQLite と HTTP の必須の観測を 1 件ずつ、両方の記録から外して試します。
+それぞれ `unknown`（終了コード **2**）を返せば成功です。すべての結果が期待どおりならデモ自体は **0** で終了します。
+
+## 処理ごとの変換と意図的な差を試す
+
+`ruby demo/check.rb` では、生成したルート、レコード、検索処理に手書きのハンドラーをつなぎます。
+移行方向ごとに同じテスト用の SQLite ファイルを共有します。
 
 [Equivalence の `equiv traces`](https://github.com/s4na/equivalence/blob/main/docs/runtime.ja.md) が SQLite に対応した版では、リポジトリのルートで次を実行できます。
 

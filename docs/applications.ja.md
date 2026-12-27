@@ -76,3 +76,24 @@ Go サーバーを停止してから起動してください。先ほどと同�
 - 標準の `net/http` に直接登録した1パッケージ内のハンドラーが対象です。固定テキスト、空の応答、JSON、`database/sql` の1件検索と一覧取得、単純な JSON 応答ヘルパーに対応します。
 - `Scan` の順番と JSON タグを照合し、文字列、64 ビット整数、真偽値、浮動小数点数とそのポインターを扱います。対象列は SQLite で対応する型の値を格納していると仮定します。型変換の境界値、独自のシリアライズや JSON のキー順、他の DB ドライバーの挙動までは再現しません。
 - ミドルウェア、不明な関数呼び出し、追加のヘッダーや更新処理は対象外です。部分変換も `app --partial to-rails` で明示します。ルーターを外から包む処理や別パッケージの初期化は検査できません。
+
+## 生成したアプリを元の言語に戻す
+
+両方の変換で同じ版の Shifter と新しい出力先を使います。
+
+```sh
+work=$(mktemp -d)
+go build -o "$work/shifter" ./cmd/shifter
+"$work/shifter" app to-go demo/rails "$work/go"
+"$work/shifter" app to-rails "$work/go" "$work/back-in-rails"
+"$work/shifter" app to-rails demo/go "$work/rails"
+"$work/shifter" app to-go "$work/rails" "$work/back-in-go"
+```
+
+Shifter は版を記録した `shifter.json` から全ファイルを再生成し、入力ディレクトリとバイト単位で照合します。
+ファイルの追加（`Gemfile.lock` など）、欠落、編集、シンボリックリンクがあれば停止します。
+ビルドや編集の前に、変換直後の状態を別に保管してください。
+レポートとダイジェストで確認できるのは整合性までです。実行前にファイルの出どころを確認してください。
+戻したコードは対応範囲の処理を新しく書き直したものです。コメント、元のディレクトリ構成、独自の変更は復元しません。
+
+[両方向のデモ](../demo/README.ja.md) で 3 段階の結果を確認できます。

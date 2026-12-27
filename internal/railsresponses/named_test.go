@@ -2,6 +2,27 @@ package railsresponses
 
 import "testing"
 
+func TestNamedRedirectsOnlyAcceptDefaultsSuppliedByTheOriginHook(t *testing.T) {
+	for _, test := range []struct {
+		declaration string
+		ok          bool
+	}{
+		{"def default_url_options; {host: configured_host, protocol: scheme, port: port}.compact; end", true},
+		{"def default_url_options; {locale: :en}; end", false},
+		{"def default_url_options; current_options; end", false},
+		{"def url_options; {script_name: '/site'}; end", false},
+		{"self.default_url_options = {format: :html}", false},
+	} {
+		files := map[string]string{"controller.rb": "class BaseController < ActionController::Base\n" +
+			test.declaration + "\nend\nclass NotesController < BaseController\n" +
+			"def show; redirect_to notes_url; end\nend"}
+		r, err := InspectFiles(files, map[string]string{"notes": "/notes"})
+		if err != nil || (len(r.Responses) == 1) != test.ok || (len(r.Issues) == 0) != test.ok {
+			t.Fatal(test, err, r)
+		}
+	}
+}
+
 func TestNamedRedirectsIncludeParentAndModuleDeclarations(t *testing.T) {
 	files := map[string]string{"controller.rb": `module Overrides
   included do

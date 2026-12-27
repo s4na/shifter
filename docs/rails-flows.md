@@ -205,9 +205,13 @@ in the `segment` hook and configure the HTTP(S) origin in `origin`.
 The segment runs first. If you call a `route_redirect` directly, pass
 both `Segment` and `Origin` in `responses.Options`.
 
-Verify that the app runs at the site root with standard URL generation
-and no custom defaults or helper overrides. Query strings, fragments,
-flash options, wildcards and multiple parameters are out of scope.
+Use standard URL generation at the site root. Helpers with `self` are
+accepted. If `default_url_options` only supplies a hash with `host`, `port`
+or `protocol`, implement those choices in `origin`. Verify the origin for
+both relative and absolute helpers. Check for overrides and changes
+outside the inspected files. Route defaults, format constraints, query
+strings, fragments, flash options, wildcards and multiple parameters are
+out of scope.
 Review any omitted or dynamic route declarations before binding.
 
 ## Check the limits

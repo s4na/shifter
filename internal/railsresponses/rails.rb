@@ -120,7 +120,7 @@ class RailsReplies
     helper = target.name.to_s
     match = helper.match(/\A([a-z]\w*)_(path|url)\z/)
     path = match && @paths[match[1]]
-    if target.receiver || !path || @defined.key?(helper)
+    if !local_call?(target) || !path || @defined.key?(helper) || !standard_path?
       raise Unsupported, "expected a known named route without overrides"
     end
     if !path.include?(":")
@@ -129,10 +129,24 @@ class RailsReplies
     end
     arg = single(args)
     unless arg.is_a?(Prism::InstanceVariableReadNode) || arg.is_a?(Prism::LocalVariableReadNode) ||
-        (arg.is_a?(Prism::CallNode) && !arg.receiver && !arg.arguments && !arg.block)
+        (local_call?(arg) && !arg.arguments && !arg.block)
       raise Unsupported, "expected a single route value"
     end
     { kind: "route_redirect", helper:, value: path }
+  end
+
+  # The caller supplies the origin. A custom path, query or mount point
+  # cannot be reproduced by that hook, so reject unknown URL defaults.
+  def standard_path?
+    return false if %w[url_for url_options default_url_options=].any? { |key| @defined.key?(key) }
+    @defined.fetch("default_url_options", []).all? do |method|
+      next false unless method.is_a?(Prism::DefNode) && !method.parameters
+      expr = single(statements(method.body))
+      if expr.is_a?(Prism::CallNode) && !expr.arguments && !expr.block && %i[compact compact_blank].include?(expr.name)
+        expr = expr.receiver
+      end
+      (pairs(expr, options: true).keys - %w[host port protocol]).empty?
+    end
   end
 
   def utf8(node)

@@ -64,15 +64,15 @@ class ControllerIndex
 
   # Include definitions in callbacks such as an included block. A helper
   # can shadow a named route even when it is not itself an action.
-  def remember_method(prefix, name)
+  def remember_method(prefix, name, node)
     owner = prefix.delete_suffix("::")
     @changed[owner] = true if RESPONSES.include?(name)
-    @defined[owner][name] = true
+    (@defined[owner][name] ||= []) << node
   end
 
   def changes(node, prefix)
     if node.is_a?(Prism::DefNode)
-      remember_method(prefix, node.name.to_s) unless node.receiver
+      remember_method(prefix, node.name.to_s, node) unless node.receiver
       return
     end
     path = case node
@@ -81,7 +81,9 @@ class ControllerIndex
       if local_call?(node) && %i[attr attr_reader attr_accessor delegate class_attribute].include?(node.name)
         args = node.arguments&.arguments.to_a
         literals = args.select { |arg| arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode) }
-        literals.each { |arg| remember_method(prefix, arg.unescaped) }
+        literals.each { |arg| remember_method(prefix, arg.unescaped, node) }
+      elsif local_call?(node) && node.name.to_s.end_with?("=")
+        remember_method(prefix, node.name.to_s, node)
       end
       if MUTATIONS.include?(node.name) && local_call?(node)
         @changed[prefix.delete_suffix("::")] = true
@@ -133,7 +135,7 @@ class ControllerIndex
     file, node = declaration(key)
     body = statements(node.body)
     methods, visible = controller_methods(body)
-    names.merge!(@defined[key])
+    names.merge!(@defined[key]) { |_, inherited, more| inherited + more }
     dependencies = node.is_a?(Prism::ClassNode) && node.superclass ? [node.superclass] : []
     inspect_body(file, body, dependencies, review)
     dependencies.each do |dependency|

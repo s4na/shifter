@@ -27,13 +27,13 @@ end`)
     redirect_to journal_path
   end
   def absolute
-    redirect_to journal_url
+    redirect_to self.journal_url
   end
   def code
     redirect_to edit_card_path(@code), status: :see_other
   end
   def identifier
-    redirect_to edit_card_url(@id)
+    redirect_to self.edit_card_url(@id)
   end
   private
   def load_card

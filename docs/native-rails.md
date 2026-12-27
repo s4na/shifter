@@ -136,8 +136,10 @@ helper packages. It never downloads modules or follows replacements.
   at most 8 MiB per directory. It considers up to 16 directly imported
   local packages and 256 distinct helper candidates.
 - If generation fails, the audit can still check a helper in isolation.
-  `helpers_checked` counts distinct helpers checked for the registered
-  declarations. A failing helper is reported at its call site in the entry
+  `helpers_checked` counts distinct helpers checked at direct calls from
+  the inspected declarations. With `--all-functions`, this includes helpers
+  called only from declarations without a route.
+  A failing helper is reported at its call site in the entry
   package. `dependency_issues` counts checks that blocked linking or
   initialization. Multiple files can have issues in the same package.
   An absent field means zero in this diagnostic pass.

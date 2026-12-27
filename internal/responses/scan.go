@@ -165,7 +165,10 @@ func (s *scanner) fragments(h handler) []int {
 		return nil
 	}
 	start := len(s.Responses)
-	s.block(h.body, h, prefix{})
+	last, returned := s.block(h.body, h, prefix{})
+	if !returned {
+		s.exit(last, h.body.Rbrace)
+	}
 	var indexes []int
 	for i := start; i < len(s.Responses); i++ {
 		indexes = append(indexes, i)
@@ -177,6 +180,7 @@ func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) (prefix, bool) {
 	for i, stmt := range b.List {
 		switch x := stmt.(type) {
 		case *ast.ReturnStmt:
+			s.exit(p, x.Pos())
 			return p, true
 		case *ast.BlockStmt:
 			next, returns := s.block(x, h, p)
@@ -206,12 +210,23 @@ func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) (prefix, bool) {
 			ret, ok := b.List[i+1].(*ast.ReturnStmt)
 			terminal = ok && len(ret.Results) == 0
 		}
-		if terminal {
+		if terminal && s.usesWriter(stmt, h) {
 			s.record(stmt, h, p)
+			return p, true
 		}
 		s.advance(&p, stmt, h)
 	}
 	return p, false
+}
+
+// A path can write before a final cleanup statement, or return from a
+// nested block without a terminal call. Report the unresolved effect once
+// at that exit, even if another branch produced a usable fragment.
+func (s *scanner) exit(p prefix, pos token.Pos) {
+	if p != (prefix{}) {
+		at := s.pos.PositionFor(pos, false)
+		s.Issues = append(s.Issues, Issue{at.Filename, at.Line, "untranslated writer effects at handler exit"})
+	}
 }
 
 func (s *scanner) record(stmt ast.Stmt, h handler, pre prefix) {

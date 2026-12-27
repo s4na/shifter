@@ -123,3 +123,34 @@ func TestLookupMissingDirectoryAndUnsafeFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestLookupRejectsAmbiguousPartial(t *testing.T) {
+	for _, other := range []string{"_label.ja.html.erb", "_label.html+small.erb", "_label.json.jbuilder", "_label.erb", "_label"} {
+		root := viewFixture(t, map[string]string{
+			"app/views/cards/show.html.erb":   `<%= render "cards/label" %>`,
+			"app/views/cards/_label.html.erb": "default",
+			"app/views/cards/" + other:        "alternative",
+		})
+		views, err := Lookup(root, map[string]string{"cards#show": "CardsController"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(views) != 0 {
+			t.Fatalf("accepted competing partial %s", other)
+		}
+	}
+}
+
+func TestLookupRequiresExactPartial(t *testing.T) {
+	for _, other := range []string{"cards/label.html.erb", "cards/_Label.html.erb", "cards/_label.en.html.erb", "other/_label.html.erb"} {
+		root := viewFixture(t, map[string]string{
+			"app/views/cards/show.html.erb": `<%= render "cards/label" %>`,
+			"app/views/cards/edit.html.erb": "edit",
+			"app/views/" + other:            "other",
+		})
+		views, err := Lookup(root, map[string]string{"cards#show": "CardsController", "cards#edit": "CardsController"})
+		if err != nil || len(views) != 1 || views["cards#edit"].Code == "" {
+			t.Fatal(other, views, err)
+		}
+	}
+}

@@ -207,6 +207,26 @@ func TestListAccess(t *testing.T) {
 	failure(t, "TypeError", func(){ call(xs, "[]", int64(0), "1") })
 }
 
+func TestListAssign(t *testing.T) {
+	items := array(int64(3))
+	if call(items, "[]=", int64(-1), false) != false || call(items, "[]=", int64(2), "x") != "x" ||
+		jsonText(items) != "[false,null,\"x\"]" {
+		t.Fatal("single item assignment")
+	}
+	failure(t, "IndexError", func(){ call(items, "[]=", int64(math.MinInt64), nil) })
+	failure(t, "TypeError", func(){ call(items, "[]=", "0", nil) })
+	for _, args := range [][]any{
+		{int64(1<<19), true}, {int64(math.MaxInt64), true}, {int64(0), int64(2), true},
+	} {
+		if _, ok := new(frame).primitive(items, "[]=", args, nil); ok || len(*items) != 3 {
+			t.Fatalf("accepted unsupported assignment: %v", args)
+		}
+	}
+	if call(items, "[]=", int64(1<<19-1), true) != true || len(*items) != 1<<19 {
+		t.Fatal("last supported index")
+	}
+}
+
 func TestCollections(t *testing.T) {
 	d := hash("a", false, sym("a"), nil)
 	if call(d, "fetch", sym("a"), true) != nil || call(d, "fetch", "a", true) != false {

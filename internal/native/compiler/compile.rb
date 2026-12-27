@@ -125,8 +125,7 @@ class APICompiler
     reject(node, "unsupported receiver method")
   end
 
-  def check_call(owner, static, node, arity)
-    key = node.name.to_s
+  def check_call(owner, static, node, key, arity)
     receiver = node.receiver
     trailing = node.arguments&.arguments&.last
     if trailing.is_a?(Prism::KeywordHashNode) && trailing.elements.any? { |pair| pair.is_a?(Prism::AssocSplatNode) }

@@ -74,10 +74,22 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	source, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, "app")
+	source, err := ReadRails(dir)
 	if err != nil {
 		return nil, err
 	}
+	return source.Generate(dir, production)
+}
+
+// RailsSource keeps compilation and the independent audit of excluded
+// declarations on the same snapshot of app/*.rb and its subdirectories.
+type RailsSource map[string]string
+
+func ReadRails(dir *os.Root) (RailsSource, error) {
+	return (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, "app")
+}
+
+func (source RailsSource) Generate(dir *os.Root, production bool) (map[string][]byte, error) {
 	rules, err := ruby.Inflections(dir)
 	if err != nil {
 		return nil, err

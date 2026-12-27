@@ -63,6 +63,14 @@ Campfire の Go 版を同じ 117 件の登録で比較しました。単一パ�
 クラスや呼び出し先の影響を受ける可能性がある経路は、直接の失敗と重なる分を含めて 179 件と 99 件でした。
 サーバーはどちらも生成できていません。
 
+[変換対象外のクラスも調べる版](https://github.com/s4na/shifter/tree/38f2ef335b434927e625a11348dcd43839c08c2d) で、
+同じ Rails 入力を `native --audit --reject-skipped --production to-go` で調べました。
+HTTP サーバーへの変換対象外と特定できたのは、Campfire で少なくとも 26 クラス（直接定義したメソッド 41 件）、
+Writebook で少なくとも 5 クラス（同 3 件）です。ジョブ、メーラー、チャンネル、接続の順に、
+Campfire は 13、4、8、1 クラス、Writebook は 2、1、1、1 クラスでした。
+どちらも継承などの検査が完了せず、一覧は不完全です。2 回ずつ実行した診断結果は一致し、
+直接の失敗と未検査の経路数は直前の測定と同じでした。対象アプリと生成物は起動していません。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

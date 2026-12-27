@@ -32,9 +32,12 @@ module BaseControllers
   end
 
   # Rails keeps the response body and forgery verification state in @_ fields.
-  # The generated controller's instance variables are ordinary user data.
+  # Action View also copies controller assigns into an initialized view.
+  # Inlining a partial must not bypass a replacement renderer or context.
+  VIEW_STATE = %i[@view_renderer @lookup_context @output_buffer @virtual_path @current_template @view_flow].freeze
+
   def check_base_state(node)
-    if node.respond_to?(:name) && node.name.to_s.start_with?("@_")
+    if node.respond_to?(:name) && (node.name.to_s.start_with?("@_") || VIEW_STATE.include?(node.name))
       reject(node, "unsupported browser controller state")
     end
     node.compact_child_nodes.each { |child| check_base_state(child) }
@@ -71,8 +74,26 @@ module BaseControllers
     used_views << binding
   end
 
+  # Rails can include any *Helper in its view context. Inlining a render
+  # must not bypass an application definition of render or its dependencies.
+  def standard_view_context?
+    return false unless defined?(ActionView::Base)
+    @types.none? do |name, node|
+      next true if name == "ActionView" || name.start_with?("ActionView::")
+      next false unless node.is_a?(Prism::ModuleNode) && name.end_with?("Helper")
+      statements(node.body).any? do |member|
+        case member
+        when Prism::DefNode
+          member.receiver || ActionView::Base.method_defined?(member.name) ||
+            ActionView::Base.private_method_defined?(member.name)
+        when Prism::CallNode then !%i[private protected public].include?(member.name)
+        end
+      end
+    end
+  end
+
   def implicit_view?(binding, owner, body)
-    return false unless @available_views&.key?(binding)
+    return false unless @available_views&.key?(binding) && standard_view_context?
     path = binding.partition("#").first
     return false unless ActiveSupport::Inflector.underscore(owner.delete_suffix("Controller")) == path
     chain = lineage(owner)

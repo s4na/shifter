@@ -59,7 +59,9 @@ module Expressions
       name = instance_name(node)
       slot = fresh
       line "#{slot} := c.get(#{name})"
-      conditional_write(node, target, slot, name)
+      conditional_write(node, target, slot) { line "c.set(#{name}, #{slot})" }
+    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode
+      index_write(node, target)
     when Prism::MultiWriteNode
       multiple(node, target)
     when Prism::CallNode
@@ -78,12 +80,29 @@ module Expressions
     quote(node.name)
   end
 
-  def conditional_write(node, target, slot, instance = nil)
+  def conditional_write(node, target, slot)
     line "if #{'!' if node.operator == '||='}truth(#{slot}) {"
     emit(node.value, "#{slot} = ")
-    line "c.set(#{instance}, #{slot})" if instance
+    yield if block_given?
     line "}"
     line "#{target}#{slot}"
+  end
+
+  # Keep the original receiver and key across the read and the conditional
+  # write. The result is the old value or the RHS, never the setter's result.
+  def index_write(node, target)
+    args = node.arguments&.arguments.to_a
+    unless args.one? && !node.block && !node.safe_navigation? &&
+        !args.first.is_a?(Prism::SplatNode) && !args.first.is_a?(Prism::KeywordHashNode)
+      reject(node, "unsupported index assignment")
+    end
+    receiver = value(node.receiver) unless node.receiver.is_a?(Prism::SelfNode)
+    key = value(args.first)
+    slot = fresh
+    line "#{slot} := #{invocation(node, receiver, :[], [key])}"
+    conditional_write(node, target, slot) do
+      line invocation(node, receiver, :[]=, [key, slot])
+    end
   end
 
   def multiple(node, target)
@@ -137,17 +156,7 @@ module Expressions
     operands = node.arguments&.arguments.to_a
     args = operands.map { |n| value(n) }
     args[-1] = "keywordHash{#{args.last}}" if operands.last.is_a?(Prism::KeywordHashNode)
-    block = block_function(node.block)
-    @context.check_call(@owner, @static, node, args.size)
-    prefix = if receiver
-      "c.send(#{receiver}, "
-    elsif node.receiver
-      "c.invokeSelf("
-    else
-      "c.invoke("
-    end
-    params = args.empty? ? "nil" : "[]any{#{args.join(",")}}"
-    text = "#{prefix}#{quote(node.name)}, #{params}, #{block})"
+    text = invocation(node, receiver, node.name, args, block_function(node.block))
     # Setters return the right hand side, even if the method returns something else.
     if node.attribute_write?
       reject(node, "unsupported setter") if args.empty? || node.block
@@ -157,6 +166,19 @@ module Expressions
       line "#{target}#{text}"
     end
     line "}" if guarded
+  end
+
+  def invocation(node, receiver, name, args, block = "nil")
+    @context.check_call(@owner, @static, node, name.to_s, args.size)
+    prefix = if receiver
+      "c.send(#{receiver}, "
+    elsif node.receiver
+      "c.invokeSelf("
+    else
+      "c.invoke("
+    end
+    params = args.empty? ? "nil" : "[]any{#{args.join(",")}}"
+    "#{prefix}#{quote(name)}, #{params}, #{block})"
   end
 
   def expression(node)

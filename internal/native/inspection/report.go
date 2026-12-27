@@ -20,24 +20,44 @@ type Problem struct {
 	CandidateRoutes []int  `json:"candidate_routes,omitempty"`
 }
 
+type SkippedClass struct {
+	Kind    string `json:"kind"`
+	File    int    `json:"file"`
+	Line    int    `json:"line"`
+	Column  int    `json:"column"`
+	Methods int    `json:"methods"`
+}
+
+// FrameworkScope covers four Rails base classes outside the native HTTP
+// server. A missing or incomplete index must never pass a strict scope check.
+type FrameworkScope struct {
+	Complete bool           `json:"complete"`
+	Skipped  []SkippedClass `json:"skipped"`
+}
+
+func (r Report) NoSkippedClasses() bool {
+	return r.Framework != nil && r.Framework.Complete && r.Framework.Skipped != nil && len(r.Framework.Skipped) == 0
+}
+
 type Report struct {
-	Format           string         `json:"format"`
-	Target           string         `json:"target"`
-	Production       bool           `json:"production,omitempty"`
-	Result           string         `json:"result"`
-	Routes           int            `json:"routes"`
-	GeneratedFiles   int            `json:"generated_files"`
-	Schema           string         `json:"schema,omitempty"`
-	SourceFiles      int            `json:"source_files,omitempty"`
-	Types            int            `json:"types,omitempty"`
-	MethodsChecked   int            `json:"methods_checked,omitempty"`
-	HelpersChecked   int            `json:"helpers_checked,omitempty"`
-	DependencyIssues int            `json:"dependency_issues,omitempty"`
-	Blocked          []int          `json:"blocked_routes,omitempty"`
-	Pending          []int          `json:"unchecked_routes,omitempty"`
-	Unchecked        map[string]int `json:"unchecked,omitempty"`
-	Problems         []Problem      `json:"problems"`
-	Scope            string         `json:"scope"`
+	Format           string          `json:"format"`
+	Target           string          `json:"target"`
+	Production       bool            `json:"production,omitempty"`
+	Result           string          `json:"result"`
+	Routes           int             `json:"routes"`
+	GeneratedFiles   int             `json:"generated_files"`
+	Framework        *FrameworkScope `json:"framework,omitempty"`
+	Schema           string          `json:"schema,omitempty"`
+	SourceFiles      int             `json:"source_files,omitempty"`
+	Types            int             `json:"types,omitempty"`
+	MethodsChecked   int             `json:"methods_checked,omitempty"`
+	HelpersChecked   int             `json:"helpers_checked,omitempty"`
+	DependencyIssues int             `json:"dependency_issues,omitempty"`
+	Blocked          []int           `json:"blocked_routes,omitempty"`
+	Pending          []int           `json:"unchecked_routes,omitempty"`
+	Unchecked        map[string]int  `json:"unchecked,omitempty"`
+	Problems         []Problem       `json:"problems"`
+	Scope            string          `json:"scope"`
 }
 
 func (r *Report) problem(stage, reason string) {
@@ -82,7 +102,17 @@ func InspectInput(in native.Input) (Report, error) {
 		return r, errors.New("could not open the source directory")
 	}
 	defer dir.Close()
-	files, err := in.Generate()
+	var files map[string][]byte
+	var source native.RailsSource
+	if target == "to-go" {
+		r.Framework = &FrameworkScope{}
+		source, err = native.ReadRails(dir)
+		if err == nil {
+			files, err = source.Generate(dir, production)
+		}
+	} else {
+		files, err = in.Generate()
+	}
 	if err == nil {
 		var manifest struct{ Routes int }
 		if json.Unmarshal(files["shifter-native.json"], &manifest) != nil || manifest.Routes == 0 {
@@ -93,11 +123,12 @@ func InspectInput(in native.Input) (Report, error) {
 		r.Routes = manifest.Routes
 		if target == "to-go" {
 			r.schema(files["schema.sql"], nil)
+			r.inspectSkipped(source)
 		}
 		return r, nil
 	}
 	if target == "to-go" {
-		r.rails(dir)
+		r.rails(dir, source)
 	} else {
 		r.goServer(in)
 	}

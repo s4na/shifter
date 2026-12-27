@@ -19,6 +19,7 @@ var impact string
 var reader string
 
 type findings struct {
+	Framework      FrameworkScope
 	Pending        []int
 	Files, Types   int
 	MethodsChecked int `json:"methods_checked"`
@@ -27,7 +28,21 @@ type findings struct {
 	Problems       []Problem
 }
 
-func (r *Report) rails(dir *os.Root) {
+func inspectDeclarations(files native.RailsSource, actions [][3]*string, rules string, layouts map[string]bool, scopeOnly bool) (findings, error) {
+	return ruby.Parse[findings]("diagnostics", compiler.Reader()+impact+"\n"+reader, []any{files, actions, rules, layouts, scopeOnly})
+}
+
+// A successful HTTP compilation can still exclude entire framework classes.
+func (r *Report) inspectSkipped(files native.RailsSource) {
+	report, err := inspectDeclarations(files, nil, "", nil, true)
+	if err != nil {
+		r.problem("inspection", "unable to check skipped classes")
+		return
+	}
+	r.Framework = &report.Framework
+}
+
+func (r *Report) rails(dir *os.Root, files native.RailsSource) {
 	rules, err := ruby.Inflections(dir)
 	if err == nil && rules != "" {
 		_, err = ruby.Parse[bool]("inflections", ruby.InflectionsReader()+"\nrequire \"json\"\nStaticInflections.read(JSON.parse(STDIN.read)); puts JSON.generate(true)", rules)
@@ -67,18 +82,18 @@ func (r *Report) rails(dir *os.Root) {
 			}
 		}
 	}
-	files, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, "app")
-	if err != nil {
+	if files == nil {
 		r.problem("source", "could not read Ruby files")
 		r.pendingRoutes()
 		return
 	}
-	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+impact+"\n"+reader, []any{files, actions, rules, layouts})
+	report, err := inspectDeclarations(files, actions, rules, layouts, false)
 	if err != nil {
 		r.problem("inspection", "unable to check Ruby declarations")
 		r.pendingRoutes()
 		return
 	}
+	r.Framework = &report.Framework
 	r.SourceFiles, r.Types, r.MethodsChecked = report.Files, report.Types, report.MethodsChecked
 	r.Blocked, r.Pending, r.Unchecked = report.Blocked, report.Pending, report.Unchecked
 	r.Problems = append(r.Problems, report.Problems...)

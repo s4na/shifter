@@ -22,10 +22,11 @@ class Script
     node.compact_child_nodes.each { |child| collect(child) }
   end
 
-  def walk(node, &block)
+  def walk(node, singleton = false, &block)
     return if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
-    yield node
-    node.compact_child_nodes.each { |child| walk(child, &block) }
+    singleton = true if node.is_a?(Prism::SingletonClassNode)
+    yield node, singleton
+    node.compact_child_nodes.each { |child| walk(child, singleton, &block) }
   end
 
   def units
@@ -45,10 +46,10 @@ class Script
     roots = [body]
     roots << node.superclass if node.is_a?(Prism::ClassNode)
     roots.compact.each do |root|
-      walk(root) do |part|
+      walk(root) do |part, singleton|
         case part
         when Prism::DefNode
-          key = method_key(part.receiver, part.name)
+          key = method_key(singleton || part.receiver, part.name)
           methods[key] = part
         when Prism::ConstantReadNode
           imports << @peers[part.slice] if @peers.key?(part.slice) && name != part.slice
@@ -57,16 +58,19 @@ class Script
     end
 
     methods.each do |key, method|
+      singleton = key.start_with?("self.")
       walk(method) do |part|
         case part
         when Prism::CallNode
           if !part.receiver || part.receiver.is_a?(Prism::SelfNode)
-            target = method_key(method.receiver, part.name)
+            target = method_key(singleton, part.name)
             edges << [key, target] if methods.key?(target)
           end
-        when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode
+        when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode,
+             Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode,
+             Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableTargetNode
           # Sharing an instance variable also connects two methods.
-          variable = [!method.receiver.nil?, part.name]
+          variable = [singleton, part.name]
           variables[variable] ||= key
           edges << [key, variables[variable]]
         end

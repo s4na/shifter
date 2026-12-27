@@ -136,6 +136,12 @@ func TestRubyReceiverGroups(t *testing.T) {
 		groups int
 	}{
 		{"def self.first = second; def self.second = 42", 1},
+		{"def first = (@x ||= 1); def second = @x", 1},
+		{"def first = (@x &&= 1); def second = @x", 1},
+		{"def first = (@x += 1); def second = @x", 1},
+		{"def first; @x, @y = pair; end; def second = @x", 1},
+		{"class << self; def first = second; end; def self.second = 42", 1},
+		{"class << self; def first = @x; end; def second = @x", 2},
 		{"def self.first = self.second; def second = 42", 2},
 		{"def self.first = @value; def second = @value", 2},
 		{"def first = self.second; def second = 42; def self.second = 42", 2},

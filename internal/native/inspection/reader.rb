@@ -92,7 +92,11 @@ class Inspector < APICompiler
       {kind: KINDS.fetch(base), file: @locations.fetch(node), line: node.location.start_line,
        column: node.location.start_column + 1, methods: statements(node.body).count { |m| m.is_a?(Prism::DefNode) }}
     end
-    {complete: @issues.empty? && @unchecked.empty?, skipped: skipped}
+    # A conditional can hide a declaration from collect_member even when
+    # the file parses. Compare the full syntax tree to the class index.
+    declared = @locations.each_key.count { |node| node.is_a?(Prism::ClassNode) }
+    indexed = @types.each_value.count { |node| node.is_a?(Prism::ClassNode) }
+    {complete: @issues.empty? && @unchecked.empty? && declared == indexed, skipped: skipped}
   end
 
   def inspect_framework(valid)

@@ -97,6 +97,7 @@ def complete_inventory?(checks)
     ./internal/native/inspection/TestPartialFrameworkScope
     ./internal/native/inspection/TestScopeRequiresPositiveEvidence
     ./cmd/shifter/TestRejectSkippedClasses
+    ./internal/native/inspection/TestUnindexedFrameworkClass
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   distinct = checks.uniq { |check| [check.file, check.before, check.after] }
@@ -380,6 +381,12 @@ def mutation_checks
       before: "if rejectSkipped && !report.NoSkippedClasses() {", after: "if false {",
       package: "./cmd/shifter", test: "TestRejectSkippedClasses",
       assertion: /audit_test\.go:\d+: accepted skipped class$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: " && declared == indexed", after: "",
+      package: "./internal/native/inspection", test: "TestUnindexedFrameworkClass",
+      assertion: /framework_test\.go:\d+: missed unindexed declaration: /
     )
   ]
 end

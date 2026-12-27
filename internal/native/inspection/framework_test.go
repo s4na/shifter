@@ -55,6 +55,23 @@ func TestPartialFrameworkScope(t *testing.T) {
 	}
 }
 
+func TestUnindexedFrameworkClass(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": "Rails.application.routes.draw do; get 'spindles', to: 'spindles#index'; end",
+		"app/other.rb": `class SpindleJob < ActiveJob::Base; end
+module Box
+  if true
+    class SpindleMail < ActionMailer::Base; end
+  end
+end`,
+	})
+	r, _ := blocked(t, "to-go", root, "class")
+	if r.Framework == nil || r.Framework.Complete || len(r.Framework.Skipped) != 1 ||
+		r.Framework.Skipped[0].Kind != "job" {
+		t.Fatalf("missed unindexed declaration: %+v", r.Framework)
+	}
+}
+
 func TestScopeRequiresPositiveEvidence(t *testing.T) {
 	for _, scope := range []*FrameworkScope{nil, {Complete: true}, {Skipped: []SkippedClass{}}} {
 		if (Report{Framework: scope}).NoSkippedClasses() {

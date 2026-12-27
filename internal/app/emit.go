@@ -35,6 +35,10 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 		files["shifted/router.go"] = router["router.go"]
 		files["shifted/routes.json"] = router["routes.json"]
 		err = emitGo(p.Endpoints, files)
+	case "to-rails":
+		files["config/routes.rb"] = router["config/routes.rb"]
+		files["routes.json"] = router["routes.json"]
+		err = emitRails(p.Endpoints, files)
 	default:
 		return nil, fmt.Errorf("unsupported application target")
 	}

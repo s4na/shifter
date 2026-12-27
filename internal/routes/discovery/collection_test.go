@@ -80,3 +80,35 @@ func TestCollectionRedirectNeedsAnIndependentRoute(t *testing.T) {
 		t.Fatal(err, report)
 	}
 }
+
+func TestCollectionInvalidBytesDoNotHideOtherRoutes(t *testing.T) {
+	const group = `resources :lanterns, path: "row", constraints: {id: RULE, format: /rss|xml/} do
+  resources :colors, only: :index do
+    get "palette", on: :collection
+  end
+  collection do
+    get "showcase", to: redirect("/places")
+  end
+end`
+	for name, declaration := range map[string]string{
+		"resource":             strings.Replace(group, "row", `bad\xFF`, 1),
+		"nested":               strings.Replace(group, "palette", `bad\xFF`, 1),
+		"collection":           strings.Replace(group, "showcase", `bad\xFF`, 1),
+		"destination":          strings.Replace(group, "places", `bad\xFF`, 1),
+		"ordinary resource":    `resources :halls, path: "bad\xFF"`,
+		"ordinary destination": `get "old", to: redirect("/bad\xFF")`,
+		"block destination":    `get "old/:id", to: redirect { |p, r| "#{r.script_name}/bad\xFF/#{p[:id]}" }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			report, err := Rails(railsFixture(t, `Rails.application.routes.draw do
+  get "first", to: "notes#first"
+  `+declaration+`
+  get "last", to: "notes#last"
+end`))
+			if err != nil || len(report.Routes) != 2 || report.Routes[0].Path != "/first" ||
+				report.Routes[1].Path != "/last" || len(report.Issues) != 1 || report.Issues[0].Line != 3 {
+				t.Fatal(err, report)
+			}
+		})
+	}
+}

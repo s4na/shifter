@@ -78,8 +78,14 @@ class RouteReader
 
   def literal(node)
     case node
-    when Prism::StringNode then node.unescaped
-    when Prism::SymbolNode then node.unescaped.to_sym
+    when Prism::StringNode, Prism::SymbolNode
+      # Escapes can produce invalid bytes in otherwise valid source.
+      # Reject before the mapper sees this declaration or mutates its routes.
+      value = node.unescaped
+      unless value.ascii_only? || (value.encoding == Encoding::UTF_8 && value.valid_encoding?)
+        raise RouteSyntaxError, "expected UTF-8 route literal"
+      end
+      node.is_a?(Prism::SymbolNode) ? value.to_sym : value
     when Prism::TrueNode then true
     when Prism::FalseNode then false
     when Prism::NilNode then nil

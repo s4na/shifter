@@ -14,7 +14,7 @@ class CollectionRedirect
     return unless call.name == :resources && (children = body(call))
     name, options = arguments(call)
     return unless name && options && (options.keys - %w[only path constraints]).empty?
-    return unless name.is_a?(Prism::SymbolNode) && SEGMENT.match?(name.unescaped)
+    return unless name.is_a?(Prism::SymbolNode) && literal_segment?(name)
     return unless actions?(options["only"])
     path = options.fetch("path", name)
     return unless literal_segment?(path)
@@ -57,8 +57,9 @@ class CollectionRedirect
     block.body.body if block.is_a?(Prism::BlockNode) && !block.parameters && block.body.is_a?(Prism::StatementsNode)
   end
 
-  def literal_segment?(node)
-    (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) && SEGMENT.match?(node.unescaped)
+  def literal_segment?(node, pattern = SEGMENT)
+    return false unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+    node.unescaped.ascii_only? && pattern.match?(node.unescaped)
   end
 
   def arguments(call)
@@ -101,7 +102,7 @@ class CollectionRedirect
       next false unless direct?(child, :get) && !child.block
       path, local = arguments(child)
       local && (local.keys - %w[to as on constraints]).empty? && local.values.all? { |v| static?(v) } &&
-        path.is_a?(Prism::StringNode) && path.unescaped.match?(%r{\A/?[A-Za-z0-9_-]+\z})
+        path.is_a?(Prism::StringNode) && literal_segment?(path, %r{\A/?[A-Za-z0-9_-]+\z})
     end
   end
 

@@ -91,3 +91,21 @@ func TestNativeRejectsPartialOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectOverwrittenViewState(t *testing.T) {
+	dir := partialInput(t, `<%= render "marks/label" %>`)
+	path := filepath.Join(dir, "app/controllers/marks_controller.rb")
+	for _, change := range []string{
+		"def show\n    @view_renderer = nil",
+		"before_action :configure_view\n  def configure_view; @lookup_context = nil; end\n  def show",
+	} {
+		code := strings.Replace(htmlController, "def show", change, 1)
+		if err := os.WriteFile(path, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+		files, err := ToGo(dir)
+		if err == nil || files != nil || !strings.Contains(err.Error(), "unsupported browser controller state") {
+			t.Fatalf("accepted shadowed view state: %v", err)
+		}
+	}
+}

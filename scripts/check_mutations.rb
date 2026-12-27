@@ -98,6 +98,7 @@ def complete_inventory?(checks)
     ./internal/native/inspection/TestScopeRequiresPositiveEvidence
     ./cmd/shifter/TestRejectSkippedClasses
     ./internal/native/inspection/TestUnindexedFrameworkClass
+    ./internal/native/TestRejectOverwrittenViewState
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   distinct = checks.uniq { |check| [check.file, check.before, check.after] }
@@ -387,6 +388,12 @@ def mutation_checks
       before: " && declared == indexed", after: "",
       package: "./internal/native/inspection", test: "TestUnindexedFrameworkClass",
       assertion: /framework_test\.go:\d+: missed unindexed declaration: /
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/controllers/base.rb",
+      before: " || VIEW_STATE.include?(node.name)", after: "",
+      package: "./internal/native", test: "TestRejectOverwrittenViewState",
+      assertion: /partial_test\.go:\d+: accepted shadowed view state: <nil>$/
     )
   ]
 end

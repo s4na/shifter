@@ -211,6 +211,35 @@ opens SQLite read-only and binds the captured path values.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
 
+## Check numeric path values before a Go query
+
+Try this [Go handler](../internal/app/testdata/typed/app.go). It checks
+two numbers and binds them in the opposite order. The test uses a
+temporary SQLite file and sends requests to Rails without a listener.
+
+```sh
+go run ./cmd/shifter app to-rails internal/app/testdata/typed
+go test -count=1 -run '^TestGoPathChecksRunBeforeTheQuery$' ./internal/app
+```
+
+Expect one endpoint, no issues and a passing test. In the report,
+`path_checks` lists the guards in request order. The `args` list follows
+SQL bind order, with `go_int64` for the checked numbers. The sample
+returns 400 for an invalid area and 422 for an invalid ID. The first
+failure stops the request before the query runs.
+
+- Start the handler with one or more declarations like
+  `id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)`.
+  Check each named segment once. Each declaration needs an immediate
+  `if err != nil` with a fixed `http.Error`, `http.NotFound` or error
+  status and a return.
+- Use each number in the single-record or list query that follows.
+  You can also pass the original path string in another SQL position.
+  Other bases, ignored errors, custom checks and intervening operations
+  require manual review. For partial projects, see [path readers](path-inputs.md).
+- Compare the status, media type and body. Rails can add default headers
+  such as `X-Content-Type-Options: nosniff` to JSON responses.
+
 ## Try SQLite writes from Go
 
 After [preparing the demo](../demo/README.md), run this example from the

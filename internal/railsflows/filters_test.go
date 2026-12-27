@@ -47,6 +47,10 @@ func TestUnresolvedFilterAloneDoesNotCreateAFlow(t *testing.T) {
 		"def update; save(checked); end; def checked; audit; params.permit(:body); end",
 		"def update; save(checked); end; def checked; params.permit(:body); end; prepend Overrides",
 		"def update; save(params.permit(:body).merge(owner: current_user)); end",
+		"def update; save((params.permit(:body)).merge(owner: current_user)); end",
+		"def update; save(checked.permit(:other)); end; def checked; params.permit(:body); end",
+		"def update; save(checked.merge(owner: current_user)); end; def checked; params.permit(:body); end",
+		"def update; save(((self.checked)).merge(owner: current_user)); end; def checked; params.permit(:body); end",
 	} {
 		report := analyze(t, "module Overrides; def checked; super; end; end\n"+
 			"class NotesController < ActionController::API\n"+source+"\nend", r)

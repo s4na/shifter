@@ -2,7 +2,7 @@
 
 Shifter は Go と Ruby の関数、Go と Rails の GET API を双方向に変換します。変換したコードを読み直して元の言語に戻し、途中のコードも実行して結果を比べます。
 
-既存の Web アプリからは、[ルートを Go と Rails の間で移せます](ROUTES.md)。処理本体の変換は、以下の関数と GET API の形式に対応しています。
+既存の Web アプリからは、[ルートを Go と Rails の間で移せます](ROUTES.md)。[SQLite の読み取り処理](RECORDS.md) も生成できます。処理本体の変換は、以下の関数と GET API の形式に対応しています。
 
 ## 4通りの往復を試す
 
@@ -18,7 +18,7 @@ Shifter は Go と Ruby の関数、Go と Rails の GET API を双方向に変�
 64 ビット環境で Go 1.26 以降と Ruby 3.3 以降を用意してください。HTTP テストには Rails の Railties と Action Pack を使います。リポジトリのルートで次を実行します。
 
 ```sh
-gem install railties -v '~> 8.1.0' --no-document
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
 go test -count=1 -v ./...
 ```
 

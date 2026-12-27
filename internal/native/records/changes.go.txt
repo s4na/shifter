@@ -3,9 +3,32 @@ package main
 import "strings"
 
 // An instance keeps the values assigned in Ruby even if SQL fails.
-// Remember only the original values of touched columns. A nil original
+// Track assigned columns and mutable JSON values. A nil original
 // is different from an attribute we have never changed.
 type originalValues map[*object]map[string]any
+
+// Keep independent originals for in-place edits such as row.data["n"] = 2.
+// Retaining the same pointer would hide the change even on update!({}).
+func (m *modelSpec) resetChanges(x *object) {
+	saved := m.dirty[x]
+	delete(m.dirty, x)
+	for key, value := range x.attrs.Data {
+		name, ok := key.(string)
+		if !ok || m.columns[name] != "JSON" {
+			continue
+		}
+		switch value.(type) {
+		case *dict, *list:
+			text := jsonText(value)
+			m.dirty.remember(x, name, parseJSON(text))
+			// Saving recasts symbol keys and values to strings and
+			// detaches the record from previously returned containers.
+			if _, tracked := saved[name]; tracked {
+				x.attrs.Put(name, parseJSON(text))
+			}
+		}
+	}
+}
 
 func (values *originalValues) remember(x *object, column string, original any) {
 	if *values == nil {
@@ -24,15 +47,17 @@ func (values *originalValues) remember(x *object, column string, original any) {
 func (r *relation) changedAttributes(x *object, data *dict) ([]string, map[string]any) {
 	m := r.model
 	if len(data.Keys) > 0 {
-		keys, input := ormAttributes(data)
+		keys, input := m.bindings(data)
 		for _, key := range keys {
 			_, loaded := x.attrs.Data[key]
-			_, column := m.columns[key]
-			ormCheck(loaded && column && !strings.EqualFold(key, m.pk))
+			ormCheck(loaded && !strings.EqualFold(key, m.pk))
+			if m.columns[key] == "JSON" {
+				input[key] = ormJSONValue(input[key])
+			}
 		}
 		for _, key := range keys {
 			m.dirty.remember(x, key, x.attrs.Data[key])
-			x.attrs.Put(key, ormCastText(input[key], m.columns[key]))
+			x.attrs.Put(key, input[key])
 		}
 	}
 
@@ -41,16 +66,17 @@ func (r *relation) changedAttributes(x *object, data *dict) ([]string, map[strin
 	// the caller. Do not overwrite unrelated columns on a stale instance.
 	var keys []string
 	values := map[string]any{}
+	c := &frame{v: r.v}
 	for _, field := range x.attrs.Keys {
 		key, ok := field.(string)
 		before, tracked := m.dirty[x][key]
-		if ok && tracked && before != x.attrs.Data[key] {
+		if ok && tracked && !c.valueEqual(before, x.attrs.Data[key], 0) {
 			keys = append(keys, key)
 			values[key] = x.attrs.Data[key]
 		}
 	}
 	if len(keys) == 0 {
-		delete(m.dirty, x)
+		m.resetChanges(x)
 		return nil, nil
 	}
 	keys = r.updateTimes(x, keys, values)
@@ -69,6 +95,11 @@ func (r *relation) changedAttributes(x *object, data *dict) ([]string, map[strin
 func (m *modelSpec) finishUpdates(committed bool) {
 	if !committed {
 		for x, original := range m.beforeTx {
+			for key, value := range m.dirty[x] {
+				if _, seen := original[key]; !seen {
+					original[key] = value
+				}
+			}
 			m.dirty[x] = original
 		}
 	}

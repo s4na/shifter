@@ -79,6 +79,18 @@ if $PROGRAM_NAME == __FILE__
       before: "guard.Init != nil || guard.Else != nil", after: "guard.Else != nil",
       package: "./internal/gorails/startup", test: "TestUnverifiedParse/guard_effect",
       assertion: /setup_test\.go:\d+: accepted unverified template setup$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: "next n if @failed_methods[method]", after: "next n if false",
+      package: "./internal/native/inspection", test: "TestAuditRailsBlockedAndUncheckedRoutes",
+      assertion: /report_test\.go:\d+: unexpected route coverage:/
+    ),
+    Mutation.new(
+      file: "cmd/shifter/schema.go",
+      before: '"schema.sql": ddl', after: '"schema.sql": nil',
+      package: "./cmd/shifter", test: "TestIndependentSchema",
+      assertion: /schema_test\.go:\d+: incomplete SQLite schema$/
     )
   ]
   results = mutations.map do |mutation|

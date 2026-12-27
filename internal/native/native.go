@@ -50,11 +50,14 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := discovery.RailsRoutes(input, production)
+	rules, err := ruby.Inflections(dir)
 	if err != nil {
 		return nil, err
 	}
-	// Unlike the routes command, native always needs an output directory.
+	registry, err := discovery.RailsWithInflections(dir, production, rules)
+	if err != nil {
+		return nil, err
+	}
 	if n := len(registry.Report.Issues); n > 0 {
 		return nil, fmt.Errorf("未対応のルート宣言が %d 件あります。shifter routes to-go 入力ディレクトリ で内容を確認してください", n)
 	}
@@ -62,15 +65,15 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	bindings, actions, err := bind(registry)
+	bindings, actions, err := Bind(registry, rules)
 	if err != nil {
 		return nil, err
 	}
-	functions, err := compiler.CompileRoutes(source, actions)
+	functions, err := compiler.CompileWithInflections(source, actions, rules)
 	if err != nil {
 		return nil, err
 	}
-	ddl, err := compileSchema(dir)
+	ddl, err := CompileSchema(dir, rules)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +89,12 @@ func toGo(input string, production bool) (map[string][]byte, error) {
 	return out, nil
 }
 
-func bind(registry routes.Registry) (string, map[string]string, error) {
+// Bind builds the exact dispatch table used by generation and the offline audit.
+func Bind(registry routes.Registry, rules string) (string, map[string]string, error) {
+	names, err := controllerNames(registry, rules)
+	if err != nil {
+		return "", nil, err
+	}
 	actions := map[string]string{}
 	seen := map[string]bool{}
 	var out strings.Builder
@@ -117,6 +125,12 @@ func bind(registry routes.Registry) (string, map[string]string, error) {
 			parts[i] = class.String()
 		}
 		owner := strings.Join(parts, "::") + "Controller"
+		if names != nil {
+			owner = names[path]
+			if owner == "" {
+				return "", nil, fmt.Errorf("unresolved controller inflection")
+			}
+		}
 		actions[r.Target] = owner
 		paths := slices.Sorted(maps.Keys(r.Defaults))
 		for part := range strings.SplitSeq(r.Path, "/") {
@@ -133,14 +147,36 @@ func bind(registry routes.Registry) (string, map[string]string, error) {
 	return out.String(), actions, nil
 }
 
-func compileSchema(dir *os.Root) ([]byte, error) {
+func controllerNames(registry routes.Registry, rules string) (map[string]string, error) {
+	if rules == "" {
+		return nil, nil
+	}
+	paths := map[string]bool{}
+	for _, r := range registry.Routes {
+		if _, ok := registry.Rack[r.Target]; ok {
+			continue
+		}
+		name, _, _ := strings.Cut(r.Target, "#")
+		paths[name] = true
+	}
+	const resolve = `
+require "json"
+rules, paths = JSON.parse(STDIN.read)
+StaticInflections.read(rules)
+puts JSON.generate(paths.to_h { |path| [path, ActiveSupport::Inflector.camelize(path) + "Controller"] })
+`
+	return ruby.Parse[map[string]string]("controller names", ruby.InflectionsReader()+resolve, []any{rules, slices.Sorted(maps.Keys(paths))})
+}
+
+// CompileSchema checks schema generation independently of controller generation.
+func CompileSchema(dir *os.Root, rules string) ([]byte, error) {
 	const file = "db/schema.rb"
 	files, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, file)
 	if err != nil {
 		return nil, err
 	}
 	if source, ok := files[file]; ok {
-		return schema.Compile(source)
+		return schema.CompileWithInflections(source, rules)
 	}
 	return nil, nil
 }

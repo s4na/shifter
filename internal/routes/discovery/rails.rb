@@ -323,7 +323,8 @@ class RouteReader
   end
 end
 
-source, production = JSON.parse(STDIN.read)
+source, production, rules = JSON.parse(STDIN.read)
+StaticInflections.read(rules) unless rules.to_s.empty?
 result = Prism.parse(source)
 abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
 puts JSON.generate(RouteReader.new(production).read(result.value))

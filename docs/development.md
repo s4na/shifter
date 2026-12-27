@@ -25,6 +25,8 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A function source file | `to-ruby` or `to-go` | Translated source on standard output |
 | A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
 | A Rails app | `app to-go` | A report or a Go server |
+| A server before conversion | [`native --audit`](native.md#find-blockers-before-writing-files) | A JSON report of generation blockers |
+| A Rails schema | [`schema to-sqlite`](native.md#translate-just-the-schema) | A script for a new database |
 | A Rails API | [`native to-go`](native.md) | A Go server with generated actions for every route |
 | A Go ServeMux | [`native to-rails`](native-rails.md) | A Rails API with the handlers and their dependencies |
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
@@ -98,6 +100,7 @@ temporary copy. Go reads that copy with `-overlay` and leaves the checkout
 untouched. The checks cover numeric path parameters, an `action_name`
 override, a prefixed path parameter that conflicts with a write, the shared
 size limit for embedded templates and side effects in a parse error guard.
+Other cases hide a failed action in the audit and empty the schema file.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

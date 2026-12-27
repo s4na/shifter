@@ -25,10 +25,14 @@ class APICompiler
                           not require permit create! destroy! update! reload host port path get setex post body read
                           query_parameters path_parameters get_header has_header? media_type set_header]
 
-  def compile(files, actions)
+  def initialize_index(scoped)
     @types, @parents, @methods, @values, @filters, @accessors = {}, {}, {}, {}, {}, {}
     @registrations, @enclosing, @links = [], {}, {}
-    @scoped, @omitted, @abstract = !actions.nil?, {}, {}
+    @scoped, @omitted, @abstract = scoped, {}, {}
+  end
+
+  def compile(files, actions)
+    initialize_index(!actions.nil?)
     files.sort.each do |_, source|
       parsed = Prism.parse(source)
       reject(nil, "invalid Ruby source") unless parsed.success? && parsed.source.source.encoding == Encoding::UTF_8
@@ -252,30 +256,36 @@ class APICompiler
     if @types.key?(owner) || @values.key?(owner) || BUILTINS.include?(owner) || owner == API || owner == "Module"
       reject(node, "duplicate or reserved class")
     end
-    @types[owner], @enclosing[owner] = node, prefix
-    @parents[owner] = klass ? (node.superclass ? constant_name(node.superclass) : "") : "Module"
+    parent = klass ? (node.superclass ? constant_name(node.superclass) : "") : "Module"
+    members = statements(node.body)
+    @types[owner], @enclosing[owner], @parents[owner] = node, prefix, parent
     visible = true
-    statements(node.body).each do |member|
-      case member
-      when Prism::ClassNode, Prism::ModuleNode
-        collect(member, "#{owner}::")
-      when Prism::DefNode
-        reject(member, "unsupported method receiver") if member.receiver && !member.receiver.is_a?(Prism::SelfNode)
-        static = !!member.receiver
-        key = [owner, static, member.name.to_s]
-        reject(member, "duplicate method") if @methods.key?(key)
-        @methods[key] = [member, static || (visible && member.name != :initialize)]
-      when Prism::ConstantWriteNode
-        full = "#{owner}::#{member.name}"
-        reject(member, "duplicate constant") if @types.key?(full) || @values.key?(full)
-        @values[full] = true
-      when Prism::CallNode
-        visible = member.name == :public if %i[private protected public].include?(member.name)
-        if member.name == :thread_mattr_accessor
-          @accessors[[owner, name(one(member.arguments&.arguments.to_a, member))]] = true
-        end
+    members.each do |member|
+      visible = collect_member(owner, member, visible)
+    end
+  end
+
+  def collect_member(owner, member, visible)
+    case member
+    when Prism::ClassNode, Prism::ModuleNode
+      collect(member, "#{owner}::")
+    when Prism::DefNode
+      reject(member, "unsupported method receiver") if member.receiver && !member.receiver.is_a?(Prism::SelfNode)
+      static = !!member.receiver
+      key = [owner, static, member.name.to_s]
+      reject(member, "duplicate method") if @methods.key?(key)
+      @methods[key] = [member, static || (visible && member.name != :initialize)]
+    when Prism::ConstantWriteNode
+      full = "#{owner}::#{member.name}"
+      reject(member, "duplicate constant") if @types.key?(full) || @values.key?(full)
+      @values[full] = true
+    when Prism::CallNode
+      visible = member.name == :public if %i[private protected public].include?(member.name)
+      if member.name == :thread_mattr_accessor
+        @accessors[[owner, name(one(member.arguments&.arguments.to_a, member))]] = true
       end
     end
+    visible
   end
 
   def lineage(owner)
@@ -300,9 +310,13 @@ class APICompiler
   end
 
   def lookup(owner, static, key)
+    @methods[method_key(owner, static, key)]
+  end
+
+  def method_key(owner, static, key)
     lineage(owner).each do |base|
-      method = @methods[[base, static, key]]
-      return method if method
+      id = [base, static, key]
+      return id if @methods.key?(id)
     end
     nil
   end
@@ -321,11 +335,4 @@ class APICompiler
   def register(kind, owner, args)
     @registrations << "v.#{kind}(#{quote(owner)}, #{args})"
   end
-end
-
-begin
-  files, actions = JSON.parse(STDIN.read)
-  puts JSON.generate(APICompiler.new.compile(files || {}, actions))
-rescue Unsupported => error
-  abort error.message
 end

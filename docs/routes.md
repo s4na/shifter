@@ -45,6 +45,13 @@ declarations in the selected branch still need review. The selection stays
 in `routes.json` as `production: true`. Omit the option on a return trip.
 Without this flag, environment tests in the original source need review.
 
+When expanding Rails routes Shifter reads the optional
+`config/initializers/inflections.rb` as text. Use literal English
+`irregular` and `acronym` rules in an `ActiveSupport::Inflector.inflections`
+block. Other initializer code in that file stops route generation.
+[Native conversion](native.md) uses the same rules for controllers, models
+and foreign keys. Shifter never loads the initializer.
+
 ## Read a Go route table
 
 Use `--table` when a Go package stores routes in a slice of structs with

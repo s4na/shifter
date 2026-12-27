@@ -2,6 +2,7 @@ package schema
 
 import (
 	"bytes"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -31,8 +32,6 @@ const sample = `ActiveRecord::Schema[8.1].define(version: 2026_01_01_000001) do
   add_foreign_key :paths, :plots, on_delete: :cascade
 end`
 
-// The test runner executes only generated SQL for the fixed synthetic
-// example above, on throwaway in-memory SQLite connections.
 func TestSQLite(t *testing.T) {
 	ddl, err := Compile(sample)
 	if err != nil {
@@ -85,6 +84,47 @@ raise if used.transaction_active?
 raise unless used.execute("SELECT name FROM sqlite_schema") == [["untouched"]]
 raise unless used.get_first_value("SELECT qty FROM untouched") == 9
 `
+	exerciseSQLite(t, ddl, exercise)
+}
+
+func TestSQLiteJSONAndFTS5(t *testing.T) {
+	const source = `ActiveRecord::Schema[8.2].define do
+  create_table :orchards do |t|
+    t.json :layout, null: false
+    t.json :schedule, default: nil
+  end
+  create_virtual_table "seeds", "fts5", ["variety", "tokenize=porter"]
+  create_virtual_table :bulbs, :fts5, ["variety", "notes", "tokenize='porter'"]
+  create_virtual_table :trees, :fts5, [:variety, :notes, 'tokenize="porter"']
+  create_virtual_table :shrubs, :fts5, ["variety"]
+end`
+	ddl, err := Compile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exerciseSQLite(t, ddl, `
+require "sqlite3"
+db = SQLite3::Database.new(":memory:")
+db.execute_batch(STDIN.read)
+raise unless db.execute("PRAGMA table_info(orchards)").drop(1).map { |row| row[1..4] } == [
+  ["layout", "JSON", 1, nil], ["schedule", "JSON", 0, "NULL"]
+]
+db.execute("INSERT INTO orchards(layout) VALUES (?)", ['{"rows":3}'])
+raise unless db.get_first_row("SELECT layout, schedule FROM orchards") == ['{"rows":3}', nil]
+%w[seeds bulbs trees shrubs].each do |table|
+  db.execute("INSERT INTO #{table}(variety) VALUES ('apples')")
+  raise unless db.get_first_value("SELECT count(*) FROM #{table} WHERE variety MATCH 'apples'") == 1
+  expected = table == "shrubs" ? 0 : 1
+  raise unless db.get_first_value("SELECT count(*) FROM #{table} WHERE variety MATCH 'apple'") == expected
+end
+raise unless db.execute("PRAGMA table_info(bulbs)").map { |row| row[1] } == %w[variety notes]
+`)
+}
+
+// Execute only DDL compiled from fixed synthetic fixtures, using throwaway
+// in-memory SQLite connections.
+func exerciseSQLite(t *testing.T, ddl []byte, exercise string) {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "ruby", "-e", exercise)
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = bytes.NewReader(ddl)
@@ -93,14 +133,62 @@ raise unless used.get_first_value("SELECT qty FROM untouched") == 9
 	}
 }
 
+func TestRejectUnsupportedFTS5(t *testing.T) {
+	const start = `ActiveRecord::Schema[8.2].define do
+  create_table :orchards do |t|
+    t.integer :trees_id
+  end
+  create_virtual_table :trees, :fts5, ["variety"]
+  `
+	for _, declaration := range []string{
+		`create_virtual_table :seeds, :other, ["variety"]`,
+		`create_virtual_table :seeds, :fts5, []`,
+		`create_virtual_table :seeds, :fts5, ["tokenize=porter"]`,
+		`create_virtual_table :seeds, :fts5, ["tokenize=porter", "name"]`,
+		`create_virtual_table :seeds, :fts5, ["name", "tokenize=unicode61"]`,
+		`create_virtual_table :seeds, :fts5, ["name", "content=orchards"]`,
+		`create_virtual_table :seeds, :fts5, ["name", "name"]`,
+		`create_virtual_table :seeds, :fts5, ["seeds"]`,
+		`create_virtual_table :seeds, :fts5, ["rank"]`,
+		`create_virtual_table :seeds, :fts5, ["rowid"]`,
+		`create_virtual_table :seeds, :fts5, ["id"]`,
+		`create_virtual_table :seeds, :fts5, ["name); DROP TABLE orchards; --"]`,
+		`create_virtual_table :seeds, :fts5, ["#{dynamic}"]`,
+		`create_virtual_table :seeds, :fts5, fields`,
+		`create_virtual_table :seeds, :fts5, ["name"], force: true`,
+		`create_virtual_table :seeds, :fts5, ["name"] do; other; end`,
+		`create_virtual_table :rank, :fts5, ["name"]`,
+		`create_virtual_table :trees, :fts5, ["name"]`,
+		`create_virtual_table :orchards, :fts5, ["name"]`,
+		`create_virtual_table :trees_content, :fts5, ["name"]`,
+		`create_table :trees_idx do |t|; end`,
+		`add_index :orchards, :trees_id, name: :trees_config`,
+		`add_index :trees, :variety`,
+		`add_foreign_key :orchards, :trees, column: :trees_id`,
+		`create_virtual_table :seeds, :fts5, ["` + strings.Repeat("a", 65) + `"]`,
+	} {
+		t.Run(declaration, func(t *testing.T) {
+			reject(t, start+declaration+"\nend")
+		})
+	}
+	fields := make([]string, 1994)
+	for i := range fields {
+		fields[i] = fmt.Sprintf(":field%d", i)
+	}
+	reject(t, start+"create_virtual_table :seeds, :fts5, ["+strings.Join(fields, ", ")+", 'tokenize=porter']\nend")
+}
+
 func TestRejectEntireSchema(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"[8.1]", "[dynamic]"},
+		{"[8.1]", "[8.3]"},
 		{"version:", "unknown:"},
 		{"force: :cascade", "options: 'STRICT'"},
 		{"do |t|", "do |t, x = side_effect|"},
 		{"t.string", "other.string"},
 		{"t.string", "t.virtual"},
+		{"t.string", "t.json"},
+		{"row.text", "row.json"},
 		{"limit: 30", "collation: :nocase"},
 		{"limit: 30", "null: true"},
 		{"limit: 30", "limit: 1 + 2"},

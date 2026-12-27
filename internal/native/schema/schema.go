@@ -21,6 +21,13 @@ type schema struct {
 	Tables  []table
 	Indexes []index
 	Keys    []foreignKey
+	FTS5    []fts5Table
+}
+
+type fts5Table struct {
+	Name    string
+	Columns []string
+	Porter  bool
 }
 
 type table struct {
@@ -52,10 +59,16 @@ type foreignKey struct {
 // Compile does not load Rails or run the application. Execute the script
 // on a new connection with a batch runner that stops at the first error.
 func Compile(source string) ([]byte, error) {
-	if !utf8.ValidString(source) || strings.ContainsAny(source, "\x00\x04\x1a") {
+	return CompileWithInflections(source, "")
+}
+
+// CompileWithInflections reads the schema with literal English naming rules
+// supplied as source text from the optional inflections initializer.
+func CompileWithInflections(source, inflections string) ([]byte, error) {
+	if !utf8.ValidString(source) || strings.ContainsAny(source, "\x00\x04\x1a") || !utf8.ValidString(inflections) {
 		return nil, errors.New("invalid schema source")
 	}
-	d, err := ruby.Parse[schema]("Rails schema", reader, source)
+	d, err := ruby.Parse[schema]("Rails schema", ruby.InflectionsReader()+reader, [2]string{source, inflections})
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +147,16 @@ func (d schema) sqlite() ([]byte, error) {
 	for _, t := range d.Tables {
 		fmt.Fprintf(&out, "CREATE TABLE %s (\n  %s\n);\n", quote(t.Name), strings.Join(definitions[t.Name], ",\n  "))
 	}
+	for _, t := range d.FTS5 {
+		// FTS5 creates five shadow tables in the same namespace as tables and indexes.
+		for _, suffix := range []string{"", "_data", "_idx", "_content", "_docsize", "_config"} {
+			if names[t.Name+suffix] {
+				return nil, errors.New("duplicate schema object")
+			}
+			names[t.Name+suffix] = true
+		}
+		out.WriteString(t.sql())
+	}
 	for _, idx := range d.Indexes {
 		if names[idx.Name] {
 			return nil, errors.New("duplicate schema object")
@@ -149,11 +172,22 @@ func (d schema) sqlite() ([]byte, error) {
 	return []byte(out.String()), nil
 }
 
+func (t fts5Table) sql() string {
+	args := make([]string, len(t.Columns))
+	for i, field := range t.Columns {
+		args[i] = quote(field)
+	}
+	if t.Porter {
+		args = append(args, "tokenize='porter'")
+	}
+	return fmt.Sprintf("CREATE VIRTUAL TABLE %s USING fts5(%s);\n", quote(t.Name), strings.Join(args, ", "))
+}
+
 func (c column) sql() (string, error) {
 	types := map[string]string{
 		"string": "VARCHAR", "text": "TEXT", "integer": "INTEGER", "bigint": "BIGINT",
 		"boolean": "BOOLEAN", "float": "FLOAT", "binary": "BLOB", "datetime": "DATETIME",
-		"date": "DATE", "time": "TIME",
+		"date": "DATE", "time": "TIME", "json": "JSON",
 	}
 	kind, ok := types[c.Type]
 	if !ok {

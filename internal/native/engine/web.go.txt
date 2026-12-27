@@ -1,0 +1,281 @@
+package main
+
+import (
+	"database/sql"
+	"example.invalid/translated/shifted"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+type requestView struct{}
+type responseView struct{}
+type bodyView struct{}
+type callback struct {
+	name         string
+	only, except []string
+	skip         bool
+	test         func(*frame) any
+}
+
+func (v *vm) before(owner, name string, only, except []string, skip bool, condition func(*frame) any) {
+	v.callbacks[owner] = append(v.callbacks[owner], callback{name, only, except, skip, condition})
+}
+func (cb callback) enabled(f *frame, action string) bool {
+	return (len(cb.only) == 0 || slices.Contains(cb.only, action)) && !slices.Contains(cb.except, action) && (cb.test == nil || truth(cb.test(f)))
+}
+
+func (f *frame) process(action string) {
+	v := f.v
+	chain := v.lineage(f.owner)
+	defer func() {
+		if err := recover(); err != nil {
+			for _, base := range chain {
+				for _, h := range slices.Backward(v.handlers[base]) {
+					if v.matches(err, h.classes) {
+						h.body(&frame{v, f.self, h.owner})
+						return
+					}
+				}
+			}
+			panic(err)
+		}
+	}()
+	var filters []callback
+	for _, base := range slices.Backward(chain) {
+		filters = append(filters, v.callbacks[base]...)
+	}
+	for i, cb := range filters {
+		if cb.skip || !cb.enabled(f, action) {
+			continue
+		}
+		if slices.ContainsFunc(filters[i+1:], func(s callback) bool { return s.skip && cb.name == s.name && s.enabled(f, action) }) {
+			continue
+		}
+		f.invoke(cb.name, nil, nil)
+		if v.status != 0 {
+			return
+		}
+	}
+	frame, def := f.lookup(f.self, action)
+	if frame == nil || !def.public {
+		raise("ActionNotFound")
+	}
+	def.body(frame, nil)
+}
+
+type binding struct {
+	owner, action string
+	paths         []string
+	status        int
+	media, text   string
+}
+
+// NewHandler binds every generated action without loading the source project.
+func NewHandler(db *sql.DB, dialect string) (http.Handler, error) {
+	return shifted.Bind(func(route shifted.Route) (http.Handler, error) {
+		entry, ok := bindings[route.Method+" "+route.Path]
+		if !ok {
+			return nil, fmt.Errorf("missing action")
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if entry.status != 0 {
+				w.Header().Set("Content-Type", entry.media)
+				w.WriteHeader(entry.status)
+				if r.Method != "HEAD" {
+					io.WriteString(w, entry.text)
+				}
+				return
+			}
+			v := runtimeFor(db, dialect, r)
+			v.paths = entry.paths
+			v.execute(entry)
+			for name, values := range v.headers {
+				w.Header()[name] = values
+			}
+			w.WriteHeader(v.status)
+			if r.Method != "HEAD" {
+				io.WriteString(w, v.body)
+			}
+		}), nil
+	})
+}
+
+func (v *vm) execute(e binding) {
+	defer func() {
+		if recover() != nil {
+			v.status = 500
+			v.body = ""
+			v.headers = make(http.Header)
+		}
+	}()
+	f := &frame{v, &object{name: e.owner, attrs: hash()}, e.owner}
+	f.process(e.action)
+	// An untranslated path must never masquerade as a successful action.
+	if v.status == 0 {
+		raise("MissingResponse")
+	}
+}
+
+func statusCode(x any) int {
+	if i, ok := x.(int64); ok && i >= 200 && i <= 599 {
+		return int(i)
+	}
+	if s, ok := x.(sym); ok {
+		codes := map[sym]int{"ok": 200, "created": 201, "accepted": 202, "no_content": 204, "bad_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404, "conflict": 409, "unprocessable_entity": 422, "unprocessable_content": 422, "internal_server_error": 500, "service_unavailable": 503}
+		if n := codes[s]; n != 0 {
+			return n
+		}
+	}
+	raise("ArgumentError")
+	return 0
+}
+func (v *vm) head(args []any) any {
+	if v.status != 0 || len(args) != 1 {
+		raise("ArgumentError")
+	}
+	v.status = statusCode(args[0])
+	return true
+}
+func (v *vm) render(args []any) any {
+	opts, ok := arg(args, 0).(*dict)
+	if !ok || v.status != 0 || len(args) != 1 {
+		raise("ArgumentError")
+	}
+	status := 200
+	if x, ok := opts.Data[sym("status")]; ok {
+		status = statusCode(x)
+	}
+	data, json := opts.Data[sym("json")]
+	plain, text := opts.Data[sym("plain")]
+	if json == text || len(opts.Keys) > 1 && opts.Data[sym("status")] == nil || len(opts.Keys) > 2 {
+		raise("ArgumentError")
+	}
+	body, media := "", "application/json; charset=utf-8"
+	if text {
+		body, media = str(plain), "text/plain; charset=utf-8"
+	} else if s, ok := data.(string); ok {
+		body = s
+	} else {
+		body = strings.NewReplacer("<", "\\u003c", ">", "\\u003e", "&", "\\u0026", "\u2028", "\\u2028", "\u2029", "\\u2029").Replace(jsonText(data))
+	}
+	v.status = status
+	if status != 204 && status != 205 && status != 304 {
+		v.headers.Set("Content-Type", media)
+		v.body = body
+	}
+	return body
+}
+
+func (v *vm) query() *dict {
+	out := hash()
+	for part := range strings.SplitSeq(v.req.URL.RawQuery, "&") {
+		if part == "" {
+			continue
+		}
+		key, val, has := strings.Cut(part, "=")
+		k, e1 := url.QueryUnescape(key)
+		value, e2 := url.QueryUnescape(val)
+		if e1 != nil || e2 != nil || strings.ContainsAny(k, "[]") {
+			raise("ArgumentError")
+		}
+		if has {
+			out.Put(k, value)
+		} else {
+			out.Put(k, nil)
+		}
+	}
+	return out
+}
+func (v *vm) params() *dict {
+	out := v.query()
+	for _, key := range slices.Clone(out.Keys) {
+		out.Put(sym(key.(string)), out.Data[key])
+	}
+	for _, key := range v.paths {
+		if value := v.req.PathValue(key); value != "" {
+			out.Put(key, value)
+			out.Put(sym(key), value)
+		}
+	}
+	return out
+}
+func (v *vm) web(recv any, name string, args []any) any {
+	r := v.req
+	switch recv.(type) {
+	case requestView:
+		switch name {
+		case "query_parameters":
+			return v.query()
+		case "path_parameters":
+			result := hash()
+			for _, key := range v.paths {
+				if value := r.PathValue(key); value != "" {
+					result.Put(sym(key), value)
+				}
+			}
+			return result
+		case "get_header", "has_header?":
+			key := str(arg(args, 0))
+			if !strings.HasPrefix(key, "HTTP_") && key != "CONTENT_TYPE" && key != "CONTENT_LENGTH" {
+				raise("ArgumentError")
+			}
+			key = strings.ReplaceAll(strings.TrimPrefix(key, "HTTP_"), "_", "-")
+			values := r.Header.Values(key)
+			if name == "has_header?" {
+				return len(values) > 0
+			}
+			if len(values) == 0 {
+				return nil
+			}
+			return strings.Join(values, ", ")
+		case "media_type":
+			media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil {
+				return nil
+			}
+			return media
+		case "body":
+			return bodyView{}
+		}
+	case bodyView:
+		if name == "read" {
+			limit := int64(8 << 20)
+			if len(args) > 0 {
+				limit = args[0].(int64)
+				if limit < 0 || limit > 8<<20 {
+					raise("ArgumentError")
+				}
+			}
+			reader := io.Reader(r.Body)
+			if len(args) > 0 {
+				reader = io.LimitReader(reader, limit)
+			} else {
+				reader = io.LimitReader(reader, limit+1)
+			}
+			data, err := io.ReadAll(reader)
+			if err != nil || int64(len(data)) > limit {
+				raise("IOError")
+			}
+			if len(args) > 0 && limit > 0 && len(data) == 0 {
+				return nil
+			}
+			return string(data)
+		}
+	case responseView:
+		if name == "set_header" {
+			key, value := str(args[0]), str(args[1])
+			if strings.ContainsAny(key+value, "\r\n") {
+				raise("ArgumentError")
+			}
+			v.headers.Set(key, value)
+			return value
+		}
+	}
+	raise("NoMethodError")
+	return nil
+}

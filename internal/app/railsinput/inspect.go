@@ -52,6 +52,10 @@ func Inspect(root string, registered routes.Report) (endpoint.Report, error) {
 			break
 		}
 	}
+	in.Templates, err = templates(root, dir)
+	if err != nil {
+		return endpoint.Report{}, err
+	}
 	report, err := readActions(root, in)
 	if err != nil {
 		return endpoint.Report{}, err

@@ -27,10 +27,13 @@ var recordWrite string
 //go:embed health.rb
 var health string
 
+//go:embed view_projection.rb
+var viewProjection string
+
 //go:embed actions.rb
 var actions string
 
-var railsActions = strings.Join([]string{syntax, declarations, relation, recordWrite, health, actions}, "\n")
+var railsActions = strings.Join([]string{syntax, declarations, relation, recordWrite, health, viewProjection, actions}, "\n")
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.

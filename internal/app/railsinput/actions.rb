@@ -20,7 +20,7 @@ class Actions
       raise Unsupported, "unsupported HTTP method" unless writing || route["method"] == "GET"
       path, action = route.fetch("target").split("#", 2)
       raise Unsupported, "unknown controller target" unless path && action
-      file, method, helpers = @classes.controller(path, action, writing:)
+      file, method, helpers, @framework = @classes.controller(path, action, writing:)
       line = method.location.start_line
       endpoint = if writing
         RecordWrite.new(@classes, @input, route, file, helpers).compile(statements(method.body))
@@ -51,7 +51,7 @@ class Actions
     unless local?(result.predicate, assignment) && alternative.is_a?(Prism::ElseNode)
       raise Unsupported, "expected record presence check"
     end
-    found = response(single(statements(result.statements)), assignment)
+    found = response(single(statements(result.statements)), assignment, guarded: true)
     absent = response(single(statements(alternative.statements)))
     unless found[:kind] == "one" && absent[:status] == 404 &&
         (absent[:kind] == "empty" || (absent[:kind] == "json" && !absent[:body].nil?))
@@ -60,7 +60,7 @@ class Actions
     found.merge(missing_status: 404, missing: absent[:body])
   end
 
-  def response(call, assignment = nil)
+  def response(call, assignment = nil, guarded: false)
     options = single(arguments(call))
     raise Unsupported, "expected a controller response" if call.receiver
     if call.name == :head && !assignment
@@ -80,6 +80,11 @@ class Actions
     raise Unsupported, "response body for bodyless status" if [204, 205, 304].include?(code)
     if !assignment && opts.keys == ["plain"] && opts["plain"].is_a?(Prism::StringNode)
       return { kind: "text", status: code, body: opts["plain"].unescaped }
+    end
+    if assignment && opts.key?("formats")
+      projection = ViewProjection.new(@input, @route, @framework)
+      relation = Relation.new(@classes, @input, @route)
+      return projection.compile(assignment, opts, relation, guarded:).merge(status: code)
     end
     value = opts.delete("json")
     raise Unsupported, "unsupported rendering options" unless value && (opts.keys - %w[only except]).empty?

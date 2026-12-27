@@ -11,7 +11,7 @@ Install the following gems in an isolated Ruby environment. This step downloads
 packages. Railties brings in Action Pack. Ruby also needs Prism for parsing Rails code.
 
 ```sh
-gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' --no-document
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' 'jbuilder:2.15.1' --no-document
 ```
 
 The [lamp demo](../demo/README.md) and [generated Go server](applications.md)
@@ -26,6 +26,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
 | A Rails app | `app to-go` | A report or a Go server |
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
+| Rails Jbuilder | [`views to-go`](views.md) | A report or a Go JSON renderer |
 | Rails Strong Parameters | `params to-go` | A report or a Go filter for JSON requests |
 | Rails association reads | `associations to-go` | A report or Go code for SQLite |
 | Go HTTP responses | [`responses to-rails`](responses.md) | A report or Rack responses to call individually |
@@ -33,7 +34,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | SQLite writes in Go (one way) | `mutations to-rails` | A report or a Ruby adapter |
 | Route declarations, a schema or a set of queries | `routes`, `records` or `queries` followed by `to-go` or `to-rails` | A report or code for the selected part |
 
-Use `go run ./cmd/shifter` before the command. For `app`, `params`, `associations`, `routes`, `records`,
+Use `go run ./cmd/shifter` before the command. For `app`, `views`, `params`, `associations`, `routes`, `records`,
 `mutations`, `responses`, `project` and `queries`, give the input alone to print a JSON report. A successful inspection
 exits **0** even if `issues` contains warnings. Check the report before continuing.
 

@@ -11,7 +11,7 @@
 Railties と一緒に Action Pack が入ります。Rails コードの解析には Ruby の Prism も必要です。
 
 ```sh
-gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' --no-document
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' 'jbuilder:2.15.1' --no-document
 ```
 
 [照明のデモ](../demo/README.ja.md)と[生成した Go サーバー](applications.ja.md)で SQLite ドライバーをビルドするには、cgo と C コンパイラーが必要です。
@@ -25,6 +25,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
+| Rails の Jbuilder | [`views to-go`](views.ja.md) | レポートまたは JSON を組み立てる Go コード |
 | Rails の Strong Parameters | `params to-go` | レポートまたは JSON の入力項目を絞り込む Go コード |
 | Rails の関連先の読み取り | `associations to-go` | レポートまたは SQLite を読む Go コード |
 | Go の HTTP 応答 | [`responses to-rails`](responses.ja.md) | レポートまたは個別に呼び出せる Rack の応答 |
@@ -33,7 +34,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
 
 各コマンドの前に `go run ./cmd/shifter` を付けます。
-`app`、`params`、`associations`、`routes`、`records`、`mutations`、`responses`、`project`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。
+`app`、`views`、`params`、`associations`、`routes`、`records`、`mutations`、`responses`、`project`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。
 解析に成功すると、`issues` に注意点が残っていても終了コードは **0** です。先にレポートを確認してください。
 
 存在しないディレクトリを出力先として追加するとファイルを生成します。

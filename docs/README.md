@@ -18,6 +18,7 @@ if you already have Go and Ruby.
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Reuse a fixed Go reply in Rack | [HTTP responses](responses.md) |
 | Preserve branches while replacing hooks | [Go handler control flow](flows.md) |
+| Render a JSON document in Go | [Jbuilder views](views.md) |
 | Keep only permitted JSON fields | [Rails request parameters](parameters.md) |
 | Load related rows | [Rails associations](associations.md) |
 | Read one row by primary key | [SQLite records](records.md) |

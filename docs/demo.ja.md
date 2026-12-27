@@ -18,14 +18,18 @@
 
 ## 各段階を 2 つずつ比べる
 
-`equiv traces --requirements` に対応した Equivalence を使います。
+各デモの `--equiv` には、`equiv traces --requirements` で項目へのポインターを指定できる版の
+[Equivalence](https://github.com/s4na/equivalence/blob/main/docs/runtime.ja.md) を使います。
+テスト計画から必須の項目を決めます。各応答でステータスと本文を確認し、サーバー全体と書き込みのデモではメディア型も必須にします。
+Rails の書き込みデモの例外ページでは、HTTP のうちステータスだけが必須です。
+書き込みのデモではリクエストごとに SQLite の記録も必須です。
 
 ```sh
 ruby demo/full.rb --equiv
 ```
 
 両方向でそれぞれ 3 組を比較します。各組で HTTP 6 件、SQLite 1 件が一致します。
-続いて SQLite と HTTP の必須の観測を 1 件ずつ、両方の記録から外して試します。
+続いて両方の記録から SQLite、HTTP 応答全体、HTTP 応答の本文だけをそれぞれ 1 件ずつ除いた 3 通りを試します。
 それぞれ `unknown`（終了コード **2**）を返せば成功です。すべての結果が期待どおりならデモ自体は **0** で終了します。
 
 ## 処理ごとの変換と意図的な差を試す
@@ -33,7 +37,7 @@ ruby demo/full.rb --equiv
 `ruby demo/check.rb` では、生成したルート、レコード、検索処理に手書きのハンドラーをつなぎます。
 移行方向ごとに同じテスト用の SQLite ファイルを共有します。
 
-[Equivalence の `equiv traces`](https://github.com/s4na/equivalence/blob/main/docs/runtime.ja.md) が SQLite に対応した版では、リポジトリのルートで次を実行できます。
+リポジトリのルートで次を実行します。
 
 ```sh
 ruby demo/check.rb --equiv

@@ -20,7 +20,12 @@ The demo checks the status, Content-Type, parsed JSON and ordered SQLite rows.
 
 ## Compare every pair of stages
 
-Use Equivalence with support for `equiv traces --requirements`.
+For all demos with `--equiv`, use [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/runtime.md)
+with support for field pointers in `equiv traces --requirements`.
+The requirements come from the test plan. Every response requires a
+status and body, plus a media type in the full server and write demos.
+Framework exception pages in the Rails write demo require only a status.
+The write demos also require a SQLite observation after every request.
 
 ```sh
 ruby demo/full.rb --equiv
@@ -28,7 +33,8 @@ ruby demo/full.rb --equiv
 
 For each direction the demo compares all three pairs. Expect six HTTP
 matches and one SQLite match in each comparison. The demo then omits the
-same required observation on both sides, once for SQLite and once for HTTP.
+same evidence on both sides in three ways. It drops the SQLite observation,
+the whole HTTP observation, then only the body of one HTTP response.
 Each of these checks should return `unknown` (exit **2**). The demo itself
 exits **0** when every result is as expected.
 
@@ -37,8 +43,7 @@ exits **0** when every result is as expected.
 `ruby demo/check.rb` connects the generated routes, records and queries with
 handwritten handlers. It uses a shared SQLite fixture per direction.
 
-Use a version of [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/runtime.md)
-that supports SQLite in `equiv traces`. Run this command from the repository root.
+Run this command from the repository root.
 
 ```sh
 ruby demo/check.rb --equiv

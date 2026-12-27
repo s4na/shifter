@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -15,15 +16,17 @@ var goRouter []byte
 var railsRouter []byte
 
 func Inspect(direction, root string) (Report, error) {
-	var source Report
-	var err error
-	switch direction {
-	case "to-go":
-		source, err = Rails(root)
-	case "to-rails":
-		source, err = Go(root)
-	default:
+	if direction != "to-go" && direction != "to-rails" {
 		return Report{}, fmt.Errorf("to-go または to-rails を指定してください")
+	}
+	source, generated, err := generatedRoutes(direction, root)
+	if generated || err != nil {
+		return source, err
+	}
+	if direction == "to-go" {
+		source, err = Rails(root)
+	} else {
+		source, err = Go(root)
 	}
 	if err != nil {
 		return Report{}, err
@@ -46,20 +49,28 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 	if len(report.Issues) > 0 && !partial {
 		return nil, fmt.Errorf("未対応の宣言が %d 件あります。出力先を省略して内容を確認してください", len(report.Issues))
 	}
-	manifest, err := json.MarshalIndent(report, "", "  ")
+	if err := validateReport(report); err != nil {
+		return nil, err
+	}
+	if report.Issues == nil {
+		report.Issues = []Issue{}
+	}
+	manifest, err := json.MarshalIndent(routeManifest{routerFormat, report}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"routes.json": append(manifest, '\n')}
+	manifest = append(manifest, '\n')
+	files := map[string][]byte{"routes.json": manifest}
+	digest := sha256.Sum256(manifest)
 	switch direction {
 	case "to-go":
 		code, err := emitGoRoutes(report.Routes)
 		if err != nil {
 			return nil, err
 		}
-		files["router.go"] = code
+		files["router.go"] = fmt.Appendf(code, "// routes.json SHA-256: %x\n", digest)
 	case "to-rails":
-		files["config/routes.rb"] = railsSource(report.Routes)
+		files["config/routes.rb"] = fmt.Appendf(railsSource(report.Routes), "# routes.json SHA-256: %x\n", digest)
 	default:
 		return nil, fmt.Errorf("unknown direction")
 	}

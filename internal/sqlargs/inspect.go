@@ -18,6 +18,7 @@ type Report struct {
 }
 
 type Plan struct {
+	Read      *Read         `json:"read,omitempty"`
 	Binding   flows.Binding `json:"binding"`
 	Hook      string        `json:"hook"`
 	Call      string        `json:"call"`
@@ -37,9 +38,9 @@ type Slot struct {
 
 // Inspect follows only direct calls. A shared hook alone does not establish
 // that a particular path value is an argument of a particular operation.
-func Inspect(pkg *source.GoPackage, paths []pathinputs.Input, links []sqllinks.Link) Report {
+func Inspect(pkg *source.GoPackage, paths []pathinputs.Input, links sqllinks.Report) Report {
 	r := Report{Plans: []Plan{}}
-	if len(paths) == 0 || len(links) == 0 {
+	if len(paths) == 0 || len(links.Links) == 0 {
 		return r
 	}
 	lookup := index(pkg)
@@ -50,7 +51,8 @@ func Inspect(pkg *source.GoPackage, paths []pathinputs.Input, links []sqllinks.L
 		}
 		inputs[input.Binding][input.Key] = input
 	}
-	for _, l := range links {
+	reads := indexReads(links)
+	for _, l := range links.Links {
 		if len(l.Calls) != 1 || len(l.Inputs) == 0 {
 			continue
 		}
@@ -87,6 +89,7 @@ func Inspect(pkg *source.GoPackage, paths []pathinputs.Input, links []sqllinks.L
 			p.Slots = append(p.Slots, slot)
 		}
 		if seen {
+			p.Read = reads.match(p, inputs[l.Binding])
 			r.Plans = append(r.Plans, p)
 		}
 	}

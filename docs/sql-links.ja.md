@@ -63,8 +63,7 @@ db = ActiveRecord::Base.connection
 db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, area INTEGER, title TEXT)")
 binding = ["GET", "/sample/:slot", "preview(s.show)"]
 key = "web.go:18:5"
-args = ShiftedArguments.prepare(binding, "web.go:18:19", "db.go:9:12")
-abort "check SQL positions" unless args
+supply = {2 => ->(env, state) { state.fetch(:area) }}
 hooks = {
   "web.go:23:40" => lambda do |env, state, inner|
     next [403, {}, []] unless env["HTTP_X_PREVIEW"] == "yes"
@@ -72,8 +71,8 @@ hooks = {
     inner.call
   end,
   "web.go:16:5" => ShiftedPaths.hook(binding, "web.go:16:16"),
-  key => ShiftedReads.hook(binding, key) do |env, state, lookup|
-    lookup.call(*args.call(env, state, 2 => state.fetch(:area)))
+  key => ShiftedArguments.read(binding, "web.go:18:19", "db.go:9:12", provide: supply) do |env, state, lookup|
+    lookup.call
   end,
   "web.go:20:5" => lambda do |env, state|
     [200, {"content-type" => "text/plain; charset=utf-8"}, [state.fetch(key).fetch("title")]]
@@ -159,6 +158,26 @@ SQL に値を渡す順に `slots` が並びます。位置は 1 から数えま�
 
 パスの値がないときや不正なとき、位置に過不足があるとき、数値変換に失敗したときは、引数を返す前に例外が発生します。
 Go が意図的に変換エラーを無視する場合は、その処理を手で移してください。
+
+## 引数と読み取りをまとめて接続する
+
+計画に `read` があれば、上の例のように `ShiftedArguments.read` を使えます。
+検索が 1 つのフックに対応し、パスの型が引数と一致する場合に限ります。
+書き込みは対象外です。検索結果とエラーの受け取り方は、対応する読み取りフックと同じです。
+
+1. 確認した `binding`、`call`、`statement` を渡し、返された関数をその計画の `hook` に接続します。
+   入力を先に保存する箇所では、元の位置に [パスの読み取りフック](path-inputs.ja.md)も接続します。
+2. `path` のない位置だけ、`provide:` に SQL の位置をキーとする関数を指定します。
+   関数は `env` と `state` を受け取ります。認可を通過した後に確定した値を使ってください。
+   呼び出し内でフォームなどを参照する場合は、追加の値を読み取る Proc を `resolve:` に指定します。
+   必要な値は Go の引数の順に取得します。これらの関数ではデータを変更しないでください。
+3. 独自の列変換が必要なら、下の構造体の例と同じ `scanners:` を指定します。
+   DB の処理をブロックに実装し、引数なしで `lookup.call` を 1 回呼びます。
+   引数は SQL の順に並びます。
+
+必要な関数やブロックがないとフックを作れず、実行前に 501 を返します。
+パスの取得や整数変換の失敗、引数の型の不一致は DB のブロックに入る前に 501 で止めます。
+元のコードに変換エラーを判定する分岐がある場合は、先にその分岐を通ります。
 
 ## 返された行をたどる
 

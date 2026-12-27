@@ -5,6 +5,7 @@ FIRST = { "id"=>1, "label"=>"north", "lit"=>false, "watts"=>0 }.freeze
 SECOND = { "id"=>2, "label"=>"south", "lit"=>nil, "watts"=>nil }.freeze
 BRIGHT = FIRST.merge("watts"=>25).freeze
 ON = SECOND.merge("lit"=>true).freeze
+BLANK = { "label"=>["can't be blank"] }.freeze
 
 # Error pages for exceptions are framework-specific. Check the status and
 # stored rows even when the body is outside the contract.
@@ -15,6 +16,13 @@ STEPS = [
   ["GET", "/bulbs/1", nil, 200, FIRST, [FIRST, SECOND]],
   ["PATCH", "/bulbs/1", { bulb: { watts: 25 } }, 200, BRIGHT, [BRIGHT, SECOND]],
   ["PUT", "/bulbs/2", { bulb: { lit: true } }, 200, ON, [BRIGHT, ON]],
+  ["POST", "/bulbs", { bulb: { watts: 5 } }, 422, BLANK, [BRIGHT, ON]],
+  ["POST", "/bulbs", { bulb: { label: nil } }, 422, BLANK, [BRIGHT, ON]],
+  ["POST", "/bulbs", { bulb: { label: "" } }, 422, BLANK, [BRIGHT, ON]],
+  ["PATCH", "/bulbs/1", { bulb: { label: " \t", watts: 35 } }, 422, BLANK, [BRIGHT, ON]],
+  ["PUT", "/bulbs/2", { bulb: { label: "\u3000", lit: false } }, 422, BLANK, [BRIGHT, ON]],
+  ["PATCH", "/bulbs/999", { bulb: { ignored: 1 } }, 404, :exception, [BRIGHT, ON]],
+  ["PATCH", "/bulbs/999", { bulb: { label: nil } }, 404, :exception, [BRIGHT, ON]],
   ["POST", "/bulbs", { bulb: { label: "north" } }, 500, :exception, [BRIGHT, ON]],
   ["PATCH", "/bulbs/2", { bulb: { label: "north", watts: 33 } }, 500, :exception, [BRIGHT, ON]],
   ["PATCH", "/bulbs/2", { bulb: { ignored: 1 } }, 400, :exception, [BRIGHT, ON]],

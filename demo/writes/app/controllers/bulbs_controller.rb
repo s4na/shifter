@@ -11,13 +11,20 @@ class BulbsController < ActionController::API
   end
 
   def create
-    bulb = Bulb.create!(bulb_params)
-    render json: bulb, status: :created
+    bulb = Bulb.new(bulb_params)
+    if bulb.save
+      render json: bulb, status: :created
+    else
+      render json: bulb.errors, status: :unprocessable_content
+    end
   end
 
   def update
-    @bulb.update!(params.expect(bulb: [:label, :watts, :lit]))
-    render json: @bulb
+    if @bulb.update(params.expect(bulb: [:label, :watts, :lit]))
+      render json: @bulb
+    else
+      render json: @bulb.errors, status: :unprocessable_content
+    end
   end
 
   def destroy

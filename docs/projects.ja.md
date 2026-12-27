@@ -25,6 +25,30 @@ go build -o "$out/shifter" ./cmd/shifter
 最後のコマンドで `ShiftedRecords`、`ShiftedQueries` と表示されます。
 使い捨ての DB を用意して起動する方法は[サーバーのガイド](applications.ja.md)を参照してください。
 
+## 編集前にファイルを再生成して確かめる
+
+`reproduce-shifter-project` が使える版の [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/shifter.ja.md)
+を用意し、`equiv` にパスを通してください。[デモの環境を準備](../demo/README.ja.md)し、信頼できる Ruby を使って
+リポジトリのルートから次のコマンドを実行します。
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project --partial to-go demo/action_flow "$out/server"
+equiv reproduce-shifter-project --shifter "$out/shifter" \
+  --ruby "$(ruby -rrbconfig -e 'puts RbConfig.ruby')" \
+  --root "$out/server" --source demo/action_flow --json "$out/files.json"
+```
+
+処理全体を移せたのは **2 経路中 0 件** と表示され、続いて `reproduced 19` と表示されます。
+これは Equivalence が同じ 19 ファイルを再生成できたという意味です。
+ファイルを編集、追加、削除すると `unknown 0` となり、終了コードは 2 です。
+どちらのコマンドも元のアプリは起動しません。出力は入力元の外に置き、非公開で保管してください。
+
+どちらの経路にも認可、データの取得、セッションの処理が必要です。
+[2 つの経路をつなぐ例](rails-flows.ja.md#2-つの経路をつないで応答を比べる)で
+不足する処理を補い、応答を比べられます。
+
 ## 先にレポートを読む
 
 出力先を省くと JSON を表示します。`application.routes`、`application.endpoints`、`application.issues` を一緒に確認します。

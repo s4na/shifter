@@ -26,6 +26,10 @@ module Syntax
     call.arguments&.arguments.to_a
   end
 
+  def local_call?(node)
+    node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+  end
+
   def name(node)
     raise Unsupported, "expected a literal name" unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
     node.unescaped
@@ -40,7 +44,7 @@ module Syntax
         raise Unsupported, "controller aliases or removes methods"
       elsif node.is_a?(Prism::DefNode) && !node.receiver
         visible[register_method(definitions, node)] = default
-      elsif node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+      elsif local_call?(node)
         case node.name
         when :private, :protected, :public
           args = arguments(node)

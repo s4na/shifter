@@ -54,7 +54,8 @@ editing the input.
   the app. It looks for direct calls in public controller methods without
   parameters. Explicit `public def` and changes like `public :show` count.
   The last visibility setting for a method wins. Shifter can follow calls
-  inside branches and simple `respond_to` blocks. Reopened classes, direct
+  inside branches and simple `respond_to` or `self.respond_to` blocks.
+  Calls on another receiver are skipped. Reopened classes, direct
   `alias` or `undef` declarations, and known response overrides require
   manual review. The scan checks local parents and included modules only
   when their definitions are among the controller inputs.

@@ -32,8 +32,7 @@ class RailsReplies
     when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::LambdaNode
       return
     when Prism::CallNode
-      if %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name) &&
-          (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+      if local_call?(node) && %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name)
         record(node)
         return
       end
@@ -41,7 +40,7 @@ class RailsReplies
       # branches through the parameter of that specific block.
       if node.block
         return unless node.block.is_a?(Prism::BlockNode) && node.block.body
-        if !node.receiver && node.name == :respond_to
+        if local_call?(node) && node.name == :respond_to
           params = node.block.parameters
           return unless params.is_a?(Prism::BlockParametersNode)
           arg = params.parameters&.requireds&.first

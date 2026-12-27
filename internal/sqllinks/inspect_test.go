@@ -224,3 +224,15 @@ func TestRepeatedStatementsAtOneLocationDoNotBorrowKeys(t *testing.T) {
 		t.Fatal(p.links)
 	}
 }
+
+func TestMethodExpressionHelperKeepsArgumentOrder(t *testing.T) {
+	w := strings.Replace(handlers, "s.title(r,v)", "server.title(s,r,v)", 1)
+	p := inspect(t, w, storage)
+	if len(p.links.Links) != 3 {
+		t.Fatal(p.links)
+	}
+	x := p.links.Links[1].Inputs
+	if x[0].From != "v.ID" || x[1].From != "v.Area" {
+		t.Fatal(x)
+	}
+}

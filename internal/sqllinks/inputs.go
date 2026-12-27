@@ -43,8 +43,15 @@ func reference(x ast.Expr) (string, *ast.Ident) {
 func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op operation) []Input {
 	params := parameters(s.db.GoPackage, fn.Type)
 	var local map[types.Object]int
+	args := p.top.Args
 	if p.helper != nil {
 		local = parameters(s.GoPackage, p.helper.Type)
+		// T.Method(t, arg) supplies the receiver as a positional
+		// argument. t.Method(arg) supplies it through the selector.
+		sel, ok := ast.Unparen(p.top.Fun).(*ast.SelectorExpr)
+		if ok && p.helper.Recv != nil && s.Info.Types[sel.X].IsType() && len(args) > 0 {
+			args = args[1:]
+		}
 	}
 	out := make([]Input, len(op.args))
 	for i, arg := range op.args {
@@ -63,8 +70,8 @@ func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op opera
 			out[i].Scope = "helper"
 			if base != nil {
 				j := local[s.Object(base)]
-				if j > 0 && j <= len(p.top.Args) && !p.top.Ellipsis.IsValid() && !changed(s.GoPackage, p.helper, s.Object(base)) {
-					from, _ := reference(p.top.Args[j-1])
+				if j > 0 && j <= len(args) && !p.top.Ellipsis.IsValid() && !changed(s.GoPackage, p.helper, s.Object(base)) {
+					from, _ := reference(args[j-1])
 					if from != "" {
 						out[i].Scope = "handler"
 						out[i].From = from + strings.TrimPrefix(source, base.Name)

@@ -100,7 +100,12 @@ class Template
 
   def partial(op, view, local, source)
     require_shape(local != "json")
-    { op: op, view: partial_name(view), local: local, path: lookup(source) }
+    node = { op: op, view: partial_name(view), local: local }
+    if source.is_a?(Prism::CallNode) && source.arguments
+      node.merge(source: helper(source))
+    else
+      node.merge(path: lookup(source))
+    end
   end
 
   def inline(args, op)

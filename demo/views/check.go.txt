@@ -22,6 +22,25 @@ func main() {
 	for _, tc := range cases {
 		result, err := views.RenderWith(tc.View, tc.Inputs, func(call views.Call) (any, error) {
 			switch call.Name {
+			case "first":
+				rows := call.Receiver.([]any)
+				if call.Arguments[0] != json.Number("1") {
+					return nil, fmt.Errorf("unexpected limit")
+				}
+				return rows[:min(1, len(rows))], nil
+			case ">":
+				n, err := call.Receiver.(json.Number).Int64()
+				if call.Arguments[0] != json.Number("1") {
+					return nil, fmt.Errorf("unexpected threshold")
+				}
+				return n > 1, err
+			case "tile_caption":
+				parts := call.Arguments[0].([]any)
+				if call.Keywords["style"] != views.Symbol("brief") {
+					return nil, fmt.Errorf("unexpected style")
+				}
+				text := fmt.Sprintf("brief:%v/%v/%v %v", parts[0], parts[1], parts[2], call.Keywords["link"])
+				return map[string]any{"name": text}, nil
 			case "tile_path":
 				return fmt.Sprintf("/tiles/%v", call.Arguments[0]), nil
 			case "visible_to?":

@@ -190,6 +190,8 @@ func (s httpSession) post(ctx context.Context, args []any) httpReply {
 	if err != nil || req.URL.Host != s.authority || req.URL.User != nil {
 		supported(false)
 	}
+	// Net::HTTP supplies the form media type unless a caller overrides it.
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if len(args) == 3 {
 		headers := args[2].(*dict)
 		for _, k := range headers.Keys {

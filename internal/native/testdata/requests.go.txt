@@ -65,7 +65,7 @@ func TestServices(t *testing.T) {
 	var calls atomic.Int32
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(r.Body)
-		if err != nil || string(data) != "north" || r.Method != "POST" || r.URL.Path != "/sample" {
+		if err != nil || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || string(data) != "north" || r.Method != "POST" || r.URL.Path != "/sample" {
 			t.Error("unexpected request")
 		}
 		calls.Add(1)
@@ -224,5 +224,26 @@ func TestRecordEquality(t *testing.T) {
 	}
 	if valueEqual(a, find("Tint", "b"), 0) || valueEqual(a, find("Shade", "a"), 0) {
 		t.Fatal("different record")
+	}
+}
+
+func TestPostMediaType(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.Header.Get("Content-Type"))
+	}))
+	defer site.Close()
+	s := httpSession{site.Listener.Addr().String(), site.Client()}
+	ctx := t.Context()
+	for _, c := range []struct {
+		headers *dict
+		want    string
+	}{
+		{hash("Accept", "text/plain"), "application/x-www-form-urlencoded"},
+		{hash("content-type", "application/json"), "application/json"},
+	} {
+		reply := s.post(ctx, []any{"/", "a=b", c.headers})
+		if !reply.ok || reply.body != c.want {
+			t.Fatalf("got %q", reply.body)
+		}
 	}
 }

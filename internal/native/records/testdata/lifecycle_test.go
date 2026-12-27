@@ -106,3 +106,51 @@ func TestCreateRequiresIntegerPrimaryKey(t *testing.T) {
 		t.Fatal(query)
 	}
 }
+
+func TestDestroyTargetsOriginalKey(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	a := c.call(m, "create!", hash("code", "red")).(*object)
+	b := c.call(m, "create!", hash("code", "blue"))
+	a.attrs.Put("id", c.call(b, "id"))
+	expect(t, dbError, func() { c.call(a, "destroy!") })
+	expect(t, dbError, func() { c.call(a, "update!", hash("size", int64(8))) })
+	equal(t, c.call(m, "count"), int64(2))
+	equal(t, c.call(c.call(b, "reload"), "size"), int64(6))
+	a.attrs.Put("id", a.originalID)
+	if c.call(a, "destroy!") != a {
+		t.Fatal("lost destroyed instance")
+	}
+	equal(t, c.call(a, "code"), "red")
+	equal(t, c.call(m, "pluck", "code"), array("blue"))
+	equal(t, a.persisted, false)
+	equal(t, a.attrs.frozen, true)
+	c.call(m, "create!", hash("id", a.originalID, "code", "replacement"))
+	expect(t, dbError, func() { c.call(a, "destroy!") })
+	expect(t, dbError, func() { c.call(a, "update!", hash("size", int64(42))) })
+	equal(t, c.call(c.call(m, "find", a.originalID), "size"), int64(6))
+}
+
+func TestDestroyRollbackAndRefusals(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	x := c.call(m, "create!", hash("code", "leaf")).(*object)
+	c.record(m, "transaction", nil, func(...any) any {
+		c.call(x, "destroy!")
+		equal(t, c.call(m, "count"), int64(0))
+		raise("ActiveRecord::Rollback")
+		return nil
+	})
+	equal(t, x.persisted, true)
+	equal(t, x.attrs.frozen, false)
+	c.call(x, "update!", hash("size", int64(3)))
+	equal(t, c.call(c.call(x, "reload"), "size"), int64(3))
+	// A foreign key failure does not mark the parent as destroyed.
+	room := c.call(klass("Room"), "find", int64(4)).(*object)
+	expect(t, dbError, func() { c.call(room, "destroy!") })
+	equal(t, room.persisted, true)
+	equal(t, c.call(room, "id"), int64(4))
+	tag := c.call(klass("Tag"), "find_by", hash("code", "x"))
+	expect(t, dbError, func() { c.call(tag, "destroy!") })
+	equal(t, c.call(klass("Tag"), "count"), int64(1))
+	c.call(c.call(m, "where", hash("code", "leaf")), "delete_all")
+	expect(t, dbError, func() { c.call(x, "destroy!") })
+}

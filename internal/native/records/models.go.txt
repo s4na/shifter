@@ -80,7 +80,8 @@ func (c *frame) record(recv any, name string, args []any, b block) (any, bool) {
 		}
 		return c.relate(x, name, args, b)
 	case *object:
-		if m := c.v.models[x.name]; m != nil && x.persisted {
+		// A destroyed instance still exposes its frozen attributes.
+		if m := c.v.models[x.name]; m != nil && (x.persisted || x.primary != "") {
 			return c.modelMethod(m, x, name, args, b)
 		}
 	}
@@ -105,15 +106,20 @@ func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b 
 	case "[]":
 		ormCheck(len(args) == 1)
 		return ormAttr(x, ormName(args[0])), true
+	case "destroy!":
+		ormCheck(x.persisted && len(args) == 0 && b == nil)
+		r := &relation{v: c.v, model: m}
+		r.destroyRecord(x)
+		return x, true
 	case "update!":
-		ormCheck(len(args) == 1 && b == nil)
+		ormCheck(x.persisted && len(args) == 1 && b == nil)
 		r := &relation{v: c.v, model: m}
 		r.updateRecord(x, ormHash(args[0]))
 		return true, true
 	case "reload":
-		ormCheck(len(args) == 0)
+		ormCheck(x.persisted && len(args) == 0 && b == nil && x.originalID == ormAttr(x, m.pk))
 		r := &relation{v: c.v, model: m}
-		x.attrs = r.find(ormAttr(x, m.pk)).attrs
+		x.attrs = r.find(x.originalID).attrs
 		delete(m.loaded, x)
 		return x, true
 	}
@@ -126,6 +132,7 @@ func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b 
 			return val, true
 		}
 		if _, ok := m.links[name]; ok {
+			ormCheck(x.persisted)
 			if val, found := m.loaded[x][name]; found {
 				return val, true
 			}

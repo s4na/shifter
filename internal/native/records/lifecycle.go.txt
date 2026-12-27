@@ -60,3 +60,17 @@ func (v *vm) finishRecords(committed bool) {
 		m.pending = nil
 	}
 }
+
+// Never derive the target of a destructive operation from mutable values.
+// Keep the object usable on failure and readable after a committed delete.
+func (r *relation) destroyRecord(x *object) {
+	r.v.saveRecord(func(...any) any {
+		pk := r.integerKey()
+		id, ok := x.originalID.(int64)
+		ormCheck(ok && x.primary == pk && ormAttr(x, pk) == id)
+		query := "DELETE FROM " + ormQuote(r.model.table) + " WHERE " + ormQuote(pk) + " = ?"
+		ormCheck(r.v.ormWrite(query, []any{id}) == 1)
+		return nil
+	})
+	r.markSaved(x, false)
+}

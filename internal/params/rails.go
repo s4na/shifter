@@ -23,6 +23,7 @@ type Filter struct {
 	Name   string  `json:"name"`
 	File   string  `json:"file"`
 	Line   int     `json:"line"`
+	Column int     `json:"column,omitempty"`
 	Method string  `json:"method"`
 	Mode   string  `json:"mode"`
 	Root   string  `json:"root,omitempty"`

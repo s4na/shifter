@@ -1,22 +1,58 @@
 package railsflows
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"go/format"
-	"strconv"
+	"slices"
 	"strings"
+	"text/template"
 )
 
 //go:embed flows.go.txt
 var runtime string
 
-// The response package is optional. A branch may have only manual leaves.
-const replyImport = `"example.invalid/translated/parts/responses"`
-const sendReply = `handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: choice, Origin: choice, Segment: segment})
-			if err != nil { return unavailable }
-			return handler`
+var flowTemplate = template.Must(template.New("actions").Parse(runtime))
+
+// Only import libraries that a plan can actually call.
+type libraries struct {
+	Replies, Filters, Paths bool
+	Data                    string
+}
+
+func (l libraries) Inputs() bool { return l.Filters || l.Paths }
+
+func (l *libraries) inputs(uses []Use, bindings []Binding) error {
+	sites := map[string]bool{}
+	for _, u := range uses {
+		switch u.Kind {
+		case "filter":
+			if u.Filter == "" || u.Path != "" {
+				return fmt.Errorf("invalid filter")
+			}
+			l.Filters = true
+		case "path":
+			if u.Path == "" || u.Filter != "" {
+				return fmt.Errorf("invalid path input")
+			}
+			for _, b := range bindings {
+				if !slices.Contains(strings.Split(b[1], "/"), ":"+u.Path) {
+					return fmt.Errorf("missing path segment in binding")
+				}
+			}
+			l.Paths = true
+		default:
+			continue
+		}
+		if u.Source == "" || sites[u.Source] {
+			return fmt.Errorf("missing or ambiguous input site")
+		}
+		sites[u.Source] = true
+	}
+	return nil
+}
 
 // Generate serializes the control structure as data. No source expression
 // or request value can become a Go identifier or executable code.
@@ -25,7 +61,7 @@ func Generate(report Report) (map[string][]byte, error) {
 		return nil, fmt.Errorf("expected at least one action plan")
 	}
 	bindings := map[Binding]bool{}
-	imports, send := "", "return unavailable"
+	var output libraries
 	for _, f := range report.Flows {
 		if len(f.Bindings) == 0 || f.Source == "" || len(f.Hooks) == 0 || f.Hooks[0].Key != f.Source || f.Hooks[0].Kind != "around" {
 			return nil, fmt.Errorf("expected a binding and a required action wrapper")
@@ -42,21 +78,26 @@ func Generate(report Report) (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
+			if err := output.inputs(h.Inputs, f.Bindings); err != nil {
+				return nil, err
+			}
 		}
 		v := verifier{hooks: known}
 		if len(f.Steps) == 0 || !v.check(f.Steps, 0) || len(known) != 0 {
 			return nil, fmt.Errorf("invalid action steps or hooks")
 		}
-		if v.replies {
-			imports, send = replyImport, sendReply
-		}
+		output.Replies = output.Replies || v.replies
 	}
 	data, err := json.Marshal(report.Flows)
 	if err != nil {
 		return nil, err
 	}
-	src := strings.NewReplacer("// response import", imports, "// send reply", send, "// plan data", strconv.Quote(string(data))).Replace(runtime)
-	code, err := format.Source([]byte(src))
+	output.Data = string(data)
+	var src bytes.Buffer
+	if err := flowTemplate.Execute(&src, output); err != nil {
+		return nil, err
+	}
+	code, err := format.Source(src.Bytes())
 	if err != nil {
 		return nil, err
 	}

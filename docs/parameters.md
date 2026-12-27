@@ -27,8 +27,9 @@ go run ./cmd/shifter params to-go "$out/shop" "$out/params"
 
 The first command reports one entry in `filters` and no `issues`. The second
 writes `params.go` and `params.json` to a new directory. Filter names come from
-the enclosing methods. Repeated names get suffixes like `_2`. Check the file,
-line and fields when selecting a filter after each conversion.
+the enclosing methods. Repeated names get suffixes like `_2`. Check the
+file, line, one-based byte column and fields after each conversion.
+A project can [connect filters to their call sites](rails-inputs.md).
 
 Keep the report and generated code private. Check each issue before using
 `params --partial to-go` to generate the supported subset. By default any issue

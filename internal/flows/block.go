@@ -38,6 +38,9 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			}
 			flush("finish")
 			falls = false
+		case *ast.DeferStmt:
+			flush("run")
+			steps = append(steps, Step{Op: "defer", Key: b.hook("defer", n.Pos(), n.End(), "")})
 		case *ast.RangeStmt:
 			flush("run")
 			loop, err := b.loop(n, depth)
@@ -52,22 +55,9 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 				}
 				pending = append(pending, n.Init)
 			}
-			var previous ast.Stmt
-			if len(pending) > 0 {
-				previous = pending[len(pending)-1]
-			}
-			test, ok := b.comparison(n.Cond, previous)
-			if !ok || test.Op == "method" {
-				flush("run")
-			}
-			if ok {
-				b.automatic++
-				if test.Op != "method" {
-					test.Key = b.hook(test.Op, pending[0].Pos(), previous.End(), test.Result)
-					pending = nil
-				}
-			} else {
-				test = Step{Op: "predicate", Key: b.hook("predicate", n.Cond.Pos(), n.Cond.End(), "")}
+			test, consumed := b.test(n.Cond, pending, flush)
+			if consumed {
+				pending = nil
 			}
 			b.branches++
 			branch, fallthroughPossible, err := b.branchesOf(test, n, depth)
@@ -92,10 +82,8 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			b.flow.Replies = append(b.flow.Replies, key)
 			steps = append(steps, Step{Op: "reply", Key: key})
 			falls = false
-			if i+1 < len(list) {
-				if ret, ok := list[i+1].(*ast.ReturnStmt); ok && len(ret.Results) == 0 {
-					i++
-				}
+			if returned(list[i+1:]) {
+				i++
 			}
 		}
 	}
@@ -168,4 +156,37 @@ func (b *builder) loop(n *ast.RangeStmt, depth int) (Step, error) {
 	body, _, err := b.block(n.Body.List, depth+1)
 	step.Then = body
 	return step, err
+}
+
+func returned(rest []ast.Stmt) bool {
+	if len(rest) == 0 {
+		return false
+	}
+	ret, ok := rest[0].(*ast.ReturnStmt)
+	return ok && len(ret.Results) == 0
+}
+
+// Only a comparison against a preceding assignment consumes pending work.
+// Materialize other work before creating a hook for the condition itself.
+func (b *builder) test(cond ast.Expr, pending []ast.Stmt, flush func(string)) (Step, bool) {
+	var previous ast.Stmt
+	if len(pending) > 0 {
+		previous = pending[len(pending)-1]
+	}
+	test, ok := b.comparison(cond, previous)
+	if ok {
+		b.automatic++
+	}
+	if test.Result != "" {
+		test.Key = b.hook(test.Op, pending[0].Pos(), previous.End(), test.Result)
+		return test, true
+	}
+	flush("run")
+	if !ok {
+		test.Op = "predicate"
+	}
+	if test.Op != "method" {
+		test.Key = b.hook(test.Op, cond.Pos(), cond.End(), "")
+	}
+	return test, false
 }

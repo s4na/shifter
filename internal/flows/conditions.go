@@ -6,11 +6,10 @@ import (
 	"go/types"
 	"unicode/utf8"
 
-	"github.com/s4na/shifter/internal/routes/gohandler"
 	"github.com/s4na/shifter/internal/routes/registration"
 )
 
-// Only compare a named result of the immediately preceding assignment.
+// Compare a call directly or use a named result from the previous assignment.
 // A value in a caller's shared state could be stale or shadowed.
 func (b *builder) comparison(x ast.Expr, previous ast.Stmt) (Step, bool) {
 	x = ast.Unparen(x)
@@ -44,6 +43,16 @@ func (b *builder) comparison(x ast.Expr, previous ast.Stmt) (Step, bool) {
 			test.Op = "nil"
 		} else if text, ok := b.String(y); ok && utf8.ValidString(text) {
 			test.Op, test.Value = "text", text
+			if call, ok := x.(*ast.CallExpr); ok {
+				if key, found := b.QueryKey(b.h, call); found {
+					test.Op, test.Query = "query", key
+					return test, true
+				}
+				if b.Function(call.Fun) != nil && types.Identical(b.Info.TypeOf(call), types.Typ[types.String]) {
+					test.Op = "string"
+					return test, true
+				}
+			}
 		} else {
 			return Step{}, false
 		}
@@ -78,38 +87,4 @@ func (b *builder) literal(x ast.Expr) bool {
 func (b *builder) requestMethod(x ast.Expr) bool {
 	selector, ok := ast.Unparen(x).(*ast.SelectorExpr)
 	return ok && selector.Sel.Name == "Method" && b.Same(selector.X, b.h.Request)
-}
-
-// A local method assignment may differ from the incoming Rack method.
-// Ask for a predicate hook instead of evaluating the wrong expression.
-func stableMethod(pkg *gohandler.Package, h gohandler.Handler) bool {
-	if pkg.Replaced(h.Body, h.Request) {
-		return false
-	}
-	changes := func(x ast.Expr) bool {
-		switch e := ast.Unparen(x).(type) {
-		case *ast.SelectorExpr:
-			return e.Sel.Name == "Method" && pkg.Same(e.X, h.Request)
-		case *ast.StarExpr:
-			return pkg.Same(e.X, h.Request)
-		}
-		return false
-	}
-	stable := true
-	ast.Inspect(h.Body, func(n ast.Node) bool {
-		switch e := n.(type) {
-		case *ast.AssignStmt:
-			for _, lhs := range e.Lhs {
-				if changes(lhs) {
-					stable = false
-				}
-			}
-		case *ast.UnaryExpr:
-			if e.Op == token.AND && changes(e.X) {
-				stable = false
-			}
-		}
-		return stable
-	})
-	return stable
 }

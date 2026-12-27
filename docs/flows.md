@@ -339,6 +339,62 @@ Use the variable names from `rows.source`, `rows.members` and, when present,
 Review the source of each collection and preserve authorization in the
 surrounding hooks. A row filter cannot establish who may see the data.
 
+## Run cleanup when the handler exits
+
+Run the [cleanup test](../internal/flows/cleanup_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestCleanupRunsAtHandlerExit$' ./internal/flows
+```
+
+Expect the test to pass. It compares the status and order of calls on
+POST and DELETE, including a return inside a loop. It also checks that
+cleanup still runs on a Ruby exception.
+
+For `defer resource.Close()` or `defer release(resource)`, the resource must
+be a variable declared inside the handler. The second form requires a
+local function. Implement the `defer` hook by capturing the current value
+and returning a callable that takes no arguments. For example, use
+`->(_env, state) { file = state.fetch(:file); -> { file.close } }`.
+Check the actual call yourself. Only use this for cleanup that does not
+write a response or recover a panic.
+
+The generated handler invokes the hook when it reaches the statement.
+It runs the returned callables in reverse order at handler exit, before
+returning to the wrapper. It ignores their return values. A non-callable
+result stops the handler with 501 and runs earlier cleanup. Exceptions
+propagate after cleanup. If cleanup raises, the last exception wins.
+
+## Compare a call result or query value
+
+Run the [query test](../internal/flows/string_test.go) from the repository root.
+
+```sh
+go test ./internal/flows -run '^TestDirectStringAndQueryGuards$' -count=1
+```
+
+Expect the test to pass. It compares Go and Rack status codes for 22 GET
+requests and checks that early rejection skips the query read.
+
+For a direct comparison with a constant string, use the hook specified
+by the plan. The generated code performs the comparison, including `!=`.
+
+- `string` calls a local function or method returning a string. Implement
+  the call, including any effects, and return its string result.
+- `query` reads `r.URL.Query().Get("mode")` with a fixed nonempty key.
+  Return the **raw** query string at this point in the handler. Use
+  `->(env, _) { env.fetch("QUERY_STRING") }` only if no earlier code
+  changed it. The generated code decodes percent escapes and plus signs,
+  skips pairs with invalid escapes or literal semicolons, and compares
+  the first matching value. Missing keys give an empty string. With the
+  default settings of Go 1.26 and 1.27, a query with more than 10,000
+  parts also gives an empty string. The limit counts empty parts. Custom
+  `GODEBUG=urlmaxqueryparams` settings are unsupported.
+
+These two hooks take the place of the previous `predicate` for supported
+calls. Returning a boolean or any other non-string value gives 501.
+Recheck existing bindings when regenerating a project.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one
@@ -349,7 +405,7 @@ of the preceding assignment against nil, a boolean or a string. More complex
 conditions need a predicate hook. A plan requires a supported range loop or a branch
 with a supported comparison, early return check, display call or fixed reply.
 
-Other loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
+Other loops and deferred calls, `switch`, `select`, goroutines, nested functions and branches
 nested more than 24 levels are excluded. Review skipped entries under
 `parts.flows.report.issues`. For those routes, supply a complete handler.
 There is no standalone flows command or reverse conversion.

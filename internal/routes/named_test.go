@@ -1,0 +1,41 @@
+package routes
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestNamedPathsFromSimpleRailsRoutes(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  root "home#index"
+  get "/notes", to: "notes#index", as: :journal
+  namespace :admin do
+    resources :cards, only: :show, param: :code
+  end
+  get "/other", to: "home#other", as: :other
+  direct(:other) { raise "never call dynamic helpers" }
+  get "/:a/books/:b", to: "books#show", as: :book
+  get "/cards/*rest", to: "cards#trail", as: :trail
+  get "/info", to: "home#info", as: :info, defaults: {format: :json}
+end`)
+	r, err := InspectRegistry("to-go", root)
+	want := map[string]string{"root": "/", "journal": "/notes", "admin_card": "/admin/cards/:code"}
+	if err != nil || len(r.Routes) != 7 || len(r.Issues) != 0 || !reflect.DeepEqual(r.NamedPaths, want) {
+		t.Fatal(err, r)
+	}
+	ordinary, err := Inspect("to-go", root)
+	if err != nil || !reflect.DeepEqual(ordinary, r.Report) {
+		t.Fatal(err, ordinary)
+	}
+}
+
+func TestUnknownDirectHelperBlocksNamedPathsOnly(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  get "/notes", to: "notes#index", as: :journal
+  direct(dynamic_name) { raise "never evaluate the source" }
+end`)
+	r, err := InspectRegistry("to-go", root)
+	if err != nil || len(r.Routes) != 1 || len(r.NamedPaths) != 0 {
+		t.Fatal(err, r)
+	}
+}

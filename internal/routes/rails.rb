@@ -23,6 +23,8 @@ class RouteReader
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @lines = []
     @routes = []
+    @named_paths = {}
+    @custom_helpers = []
     @issues = []
     @declarations = 0
   end
@@ -37,7 +39,8 @@ class RouteReader
       end
     end
     @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
-    { routes: @routes, issues: @issues }
+    paths = @custom_helpers.include?(nil) ? {} : @named_paths.except(*@custom_helpers)
+    { routes: @routes, issues: @issues, named_paths: paths }
   end
 
   private
@@ -130,8 +133,13 @@ class RouteReader
 
   def expand(call, line)
     name = call.name
-    # Direct and polymorphic URL helpers do not register inbound routes.
-    return if %i[direct resolve].include?(name)
+    # Direct helpers can replace an outbound URL without registering a route.
+    if name == :direct
+      arg = call.arguments&.arguments&.first
+      @custom_helpers << (arg.unescaped if arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode))
+      return
+    end
+    return if name == :resolve
     unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
       raise Unsupported, "unsupported route macro"
     end
@@ -178,6 +186,7 @@ class RouteReader
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
+    remember_path(route.name, path) if defaults.empty?
     verbs.each do |method|
       row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
@@ -186,8 +195,18 @@ class RouteReader
   rescue Unsupported => error
     issue(line, error.message)
   end
+
+  # Support one whole parameter at most. A value for it must be supplied
+  # by the caller. Never call a URL helper from the source application.
+  def remember_path(name, path)
+    return unless name&.match?(/\A[a-z]\w*\z/) && path.count(":") <= 1
+    return unless path == "/" || path.split("/", -1).drop(1).all? { |part|
+      part.match?(/\A(?:[a-zA-Z0-9_-]+|:[a-zA-Z_]\w*)\z/) && part != ":format"
+    }
+    @named_paths[name.to_s] = path
+  end
 end
 
-result = Prism.parse(STDIN.read)
+result = Prism.parse(JSON.parse(STDIN.read))
 abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
 puts JSON.generate(RouteReader.new.read(result.value))

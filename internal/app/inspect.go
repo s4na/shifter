@@ -17,8 +17,9 @@ import (
 // Omitting one could silently direct its requests to a more general handler.
 type Plan struct {
 	endpoint.Report
-	Origin string         `json:"origin"`
-	Routes []routes.Route `json:"routes"`
+	Origin     string            `json:"origin"`
+	Routes     []routes.Route    `json:"routes"`
+	NamedPaths map[string]string `json:"-"`
 }
 
 func Inspect(direction, root string) (Plan, error) {
@@ -36,17 +37,17 @@ func Inspect(direction, root string) (Plan, error) {
 	if result, ok, err := generated(dir, direction); ok || err != nil {
 		return result, err
 	}
-	r, err := routes.Inspect(direction, root)
+	r, err := routes.InspectRegistry(direction, root)
 	if err != nil {
 		return Plan{}, err
 	}
-	p := Plan{Routes: r.Routes}
+	p := Plan{Routes: r.Routes, NamedPaths: r.NamedPaths}
 	if direction == "to-rails" {
 		p.Origin = "go"
-		p.Report, err = goinput.Inspect(root, r)
+		p.Report, err = goinput.Inspect(root, r.Report)
 	} else {
 		p.Origin = "rails"
-		p.Report, err = railsinput.Inspect(root, r)
+		p.Report, err = railsinput.Inspect(root, r.Report)
 	}
 	if err != nil {
 		return Plan{}, err

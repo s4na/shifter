@@ -108,6 +108,12 @@ func validateReport(report Report) error {
 		if !portable(r) || !validText(r.Target) || !validLocation(r.File, r.Line) {
 			return fmt.Errorf("ルートまたは宣言位置が不正です")
 		}
+		for key, d := range r.Defaults {
+			if key == "controller" || key == "action" || !defaultName.MatchString(key) ||
+				!validText(d.Value) || d.Symbol && !defaultName.MatchString(d.Value) {
+				return fmt.Errorf("ルートの既定値が不正です")
+			}
+		}
 	}
 	for _, issue := range report.Issues {
 		if !validText(issue.Reason) || !validLocation(issue.File, issue.Line) {

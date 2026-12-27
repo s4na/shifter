@@ -13,7 +13,7 @@ class RouteReader
   FILE = "config/routes.rb"
   VERBS = %i[get post put patch delete options head].freeze
   ENDPOINTS = ((VERBS - [:head]) + %i[match root]).freeze
-  SCOPES = %i[namespace scope controller collection member new nested shallow].freeze
+  SCOPES = %i[namespace scope defaults controller collection member new nested shallow].freeze
   RESOURCES = %i[resources resource].freeze
   OPTIONS = %i[to as controller action via on path module param only except
                path_names shallow shallow_path shallow_prefix format defaults].freeze
@@ -70,12 +70,27 @@ class RouteReader
     end
   end
 
+  def check_defaults(values)
+    unless values.is_a?(Hash) && values.all? { |key, val|
+      key.is_a?(Symbol) && key.match?(/\A[a-zA-Z_]\w*\z/) && !%i[controller action].include?(key) &&
+        ((val.is_a?(Symbol) && val.match?(/\A[a-zA-Z_]\w*\z/)) ||
+         (val.is_a?(String) && val.valid_encoding? && !val.match?(/\p{Cc}|\A[[:space:]]*\z/)))
+    }
+      raise Unsupported, "unsupported route defaults"
+    end
+  end
+
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
     options = nodes.last.is_a?(Prism::KeywordHashNode) ? literal(nodes.pop) : {}
     args = nodes.map { |node| literal(node) }
     unless args.all? { |v| v.is_a?(String) || v.is_a?(Symbol) }
       raise Unsupported, "unsupported positional argument"
+    end
+    if call.name == :defaults
+      raise Unsupported, "expected keyword defaults" unless args.empty?
+      check_defaults(options)
+      return [args, options]
     end
     paths = options.keys.grep(String)
     unless paths.empty? || (ENDPOINTS.include?(call.name) && paths.one? && args.empty?)
@@ -93,9 +108,7 @@ class RouteReader
     if options.key?(:format) && options[:format] != false
       raise Unsupported, "explicit format constraint"
     end
-    if options.key?(:defaults)
-      issue(call.location.start_line, "route defaults are not transferred")
-    end
+    check_defaults(options[:defaults]) if options.key?(:defaults)
     [args, options]
   end
 
@@ -156,9 +169,17 @@ class RouteReader
     if verbs.empty? || path.match?(/[()]/) || path.match?(%r{\*[^/]+/}) || mixed_segment?(path)
       return issue(line, "unsupported route pattern")
     end
+    # Action Dispatch merges nested defaults at registration time.
+    defaults = route.defaults.except(:controller, :action)
+    check_defaults(defaults)
+    values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
     verbs.each do |method|
-      @routes << { method:, path:, target: "#{controller}##{action}", file: FILE, line: }
+      row = { method:, path:, target: "#{controller}##{action}", file: FILE, line: }
+      row[:defaults] = values unless values.empty?
+      @routes << row
     end
+  rescue Unsupported => error
+    issue(line, error.message)
   end
 end
 

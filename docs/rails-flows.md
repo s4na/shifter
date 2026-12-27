@@ -129,8 +129,9 @@ and parameter checks in their original order.
 
 Shifter looks for one direct, public action without arguments. It handles
 simple `if`, `unless`, early returns and a final `respond_to` with named
-formats. Only terminal fixed responses can run automatically. Check for
-overrides, dynamic definitions and custom rendering before binding.
+formats. Only terminal fixed responses can run automatically. Before
+binding, check the [response report](responses.md) for `review_declarations`
+and look for overrides, dynamic definitions and custom rendering.
 Ambiguous matches, loops, rescue blocks, a reply followed by more work
 and actions with no reusable branch or reply can appear in `issues`.
 

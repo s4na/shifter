@@ -48,7 +48,7 @@ class ActionSteps
       return branch(node, terminal, depth)
     when Prism::CallNode
       return reply(node) if terminal && fixed?(node)
-      return formats(node, depth) if terminal && !node.receiver && node.name == :respond_to && node.block
+      return formats(node, depth) if terminal && local_call?(node) && node.name == :respond_to && node.block
     end
     manual(terminal ? "finish" : "run", node, node)
   end
@@ -127,14 +127,14 @@ class ActionSteps
     inputs = []
     walk(expr) do |node|
       next unless node.is_a?(Prism::CallNode)
-      if (!node.receiver || node.receiver.is_a?(Prism::SelfNode)) &&
+      if local_call?(node) &&
           %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name) &&
           !(terminal && node == expr)
         raise Unsupported, "nonterminal or nested response"
       end
-      if !node.receiver && !node.arguments && (filter = @helpers[node.name.to_s])
+      if local_call?(node) && !node.arguments && (filter = @helpers[node.name.to_s])
         inputs << { source: at(node), kind: "filter", filter: }
-      elsif !node.receiver && node.name == :params
+      elsif local_call?(node) && node.name == :params
         inputs << { source: at(node), kind: "params" }
       elsif node.receiver && %i[where find find_by find_by! includes first take last order pluck].include?(node.name)
         inputs << { source: at(node), kind: "possible_read" }

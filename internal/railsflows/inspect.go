@@ -34,12 +34,13 @@ type Hook struct {
 	Inputs []Use  `json:"inputs,omitempty"`
 }
 
-// Use marks a call inside a hook. Only filter refers to a known library
-// operation. A read-like method name cannot establish the receiver or SQL.
+// Use marks a call inside a hook. A filter or path has an input source.
+// A read-like method name cannot establish the receiver or SQL.
 type Use struct {
 	Source string `json:"source"`
 	Kind   string `json:"kind"`
 	Filter string `json:"filter,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 type Step struct {
@@ -61,7 +62,10 @@ var steps string
 //go:embed filters.rb
 var filterSites string
 
+//go:embed paths.rb
+var pathSites string
+
 func Inspect(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report) (Report, error) {
-	program := railsparse.WithControllers(filterSites, steps, controllers)
+	program := railsparse.WithControllers(filterSites, pathSites, steps, controllers)
 	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
 }

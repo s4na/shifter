@@ -21,22 +21,37 @@ type Outcome struct {
 }
 
 type Hook func(*http.Request, State) Outcome
-{{if .Filters}}
-// Inputs exposes only call sites belonging to this hook.
-type Inputs struct { filters map[string]string }
-type InputHook func(*http.Request, State, Inputs) Outcome
+{{if .Inputs}}
+type input struct { Kind, Source, Filter, Path string }
 
+// Inputs exposes only call sites belonging to this hook.
+type Inputs struct {
+	sites map[string]input
+	{{if .Paths}}request *http.Request{{end}}
+}
+type InputHook func(*http.Request, State, Inputs) Outcome
+{{end}}
+{{if .Filters}}
 // Filter accepts a bounded JSON object. It never reads the request body.
 func (in Inputs) Filter(site string, body []byte) (any, error) {
-	name, ok := in.filters[site]
-	if !ok { return nil, params.ErrUnknown }
-	return params.Filter(name, body)
+	use := in.sites[site]
+	if use.Kind != "filter" { return nil, params.ErrUnknown }
+	return params.Filter(use.Filter, body)
+}
+{{end}}
+{{if .Paths}}
+// PathValue returns the original route segment without consulting query or body.
+func (in Inputs) PathValue(site string) (string, bool) {
+	use := in.sites[site]
+	if use.Kind != "path" || in.request == nil { return "", false }
+	value := in.request.PathValue(use.Path)
+	return value, value != ""
 }
 {{end}}
 type Hooks struct {
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
-	{{if .Filters}}WithInputs map[string]InputHook{{end}}
+	{{if .Inputs}}WithInputs map[string]InputHook{{end}}
 }
 
 type step struct {
@@ -47,7 +62,7 @@ type step struct {
 
 type operation struct {
 	Key, Kind string
-	{{if .Filters}}Inputs []struct{ Kind, Source, Filter string }{{end}}
+	{{if .Inputs}}Inputs []input{{end}}
 }
 
 type action struct {
@@ -77,16 +92,17 @@ func unavailable(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-{{if .Filters}}
+{{if .Inputs}}
 func (op operation) bindInputs(fn InputHook) Hook {
 	if fn == nil { return nil }
-	rules := make(map[string]string)
+	sites := make(map[string]input)
 	for _, use := range op.Inputs {
-		if use.Kind == "filter" { rules[use.Source] = use.Filter }
+		if use.Kind == "filter" || use.Kind == "path" { sites[use.Source] = use }
 	}
-	if len(rules) == 0 { return nil }
-	in := Inputs{filters: rules}
-	return func(r *http.Request, state State) Outcome { return fn(r,state,in) }
+	if len(sites) == 0 { return nil }
+	return func(r *http.Request, state State) Outcome {
+		return fn(r,state,Inputs{sites:sites, {{if .Paths}}request:r,{{end}}})
+	}
 }
 {{end}}
 
@@ -97,11 +113,11 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
-	{{if .Filters}}bound := 0{{end}}
+	{{if .Inputs}}bound := 0{{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
 		fn := h.Steps[required.Key]
-		{{if .Filters}}
+		{{if .Inputs}}
 		if withInputs, ok := h.WithInputs[required.Key]; ok {
 			if _, manual := h.Steps[required.Key]; manual { return unavailable }
 			fn = required.bindInputs(withInputs)
@@ -111,7 +127,7 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		if fn == nil { return unavailable }
 		hooks[required.Key] = fn
 	}
-	{{if .Filters}}if bound != len(h.WithInputs) { return unavailable }{{end}}
+	{{if .Inputs}}if bound != len(h.WithInputs) { return unavailable }{{end}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
 			unavailable(w,r)

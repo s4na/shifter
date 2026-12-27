@@ -90,6 +90,10 @@ serializers and inherited methods before use. A [project](projects.md) can
 include the library under `parts/responses` without calling it automatically.
 Projects can also match [named redirects](rails-flows.md#redirect-to-a-named-route)
 against route declarations. Standalone `responses to-go` leaves those in `issues`.
+For a reply with a [flash message](rails-flows.md#save-a-message-for-the-next-request),
+`Handler` returns an error. Use `PrepareFlash(key, options, save)` once
+per authorized request. It validates the target and calls `save` with
+the message before returning the handler.
 
 ## Reuse a Go reply in Rack
 

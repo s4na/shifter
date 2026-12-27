@@ -25,6 +25,10 @@ type Outcome struct {
 }
 
 type Hook func(*http.Request, State) Outcome
+{{if .Flashes}}
+// FlashHook saves a message before the redirect. Return an error to stop.
+type FlashHook func(*http.Request, State, responses.Flash) error
+{{end}}
 {{if or .Bodies .Inputs}}
 type input struct { Kind, Source, Filter, Path string }
 
@@ -59,11 +63,13 @@ type Hooks struct {
 	Steps map[string]Hook
 	{{if .Views}}WithViews map[string]ViewHook{{end}}
 	{{if .Bodies}}WithBodies map[string]BodyHook{{end}}
+	{{if .Flashes}}WithFlash map[string]FlashHook{{end}}
 	{{if .Inputs}}WithInputs map[string]InputHook{{end}}
 }
 
 type step struct {
 	Op, Key, Reply, Segment string
+	{{if .Flashes}}Flash string{{end}}
 	Then, Else []step
 	Formats map[string][]step
 }
@@ -181,15 +187,25 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
+	{{if .Flashes}}stores := make(map[string]FlashHook){{end}}
 	expected := 0 {{if .Inputs}}+len(h.WithInputs){{end}}{{if .Views}}+len(h.WithViews){{end}}{{if .Bodies}}+len(h.WithBodies){{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
+		{{if .Flashes}}
+		if required.Kind == "flash" {
+			save := h.WithFlash[required.Key]
+			if _, duplicate := h.Steps[required.Key]; duplicate || save == nil { return unavailable }
+			stores[required.Key] = save
+			continue
+		}
+		{{end}}
 		fn, used := h.bind(required)
 		if fn == nil { return unavailable }
 		expected -= used
 		hooks[required.Key] = fn
 	}
 	if expected != 0 { return unavailable }
+	{{if .Flashes}}if len(stores) != len(h.WithFlash) { return unavailable }{{end}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
 			unavailable(w,r)
@@ -197,7 +213,7 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		}
 		state := State{}
 		next := sync.OnceValue(func() http.HandlerFunc {
-			run := execution{r:r,state:state,hooks:hooks, {{if .Rescues}}rescues:plan.Rescues,{{end}}}
+			run := execution{r:r,state:state,hooks:hooks, {{if .Rescues}}rescues:plan.Rescues,{{end}} {{if .Flashes}}stores:stores,{{end}}}
 			if result := run.walk(plan.Steps); result != nil { return result }
 			return unavailable
 		})
@@ -212,6 +228,7 @@ type execution struct {
 	state State
 	hooks map[string]Hook
 	{{if .Rescues}}rescues []clause{{end}}
+	{{if .Flashes}}stores map[string]FlashHook{{end}}
 }
 
 func (run execution) choose(key string) (string, http.HandlerFunc) {
@@ -236,9 +253,21 @@ func (run execution) choose(key string) (string, http.HandlerFunc) {
 	return out.Choice, nil
 }
 
-func replyFor(s step, choice, segment string) http.HandlerFunc {
+func (run execution) replyFor(s step, choice, segment string) http.HandlerFunc {
 	{{if .Replies}}
-	handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: choice, Origin: choice, Segment: segment})
+	options := responses.Options{HeadFormat: choice, Origin: choice, Segment: segment}
+	{{if .Flashes}}
+	if s.Flash != "" {
+		save := run.stores[s.Flash]
+		if save == nil { return unavailable }
+		handler, err := responses.PrepareFlash(s.Reply, options, func(value responses.Flash) error {
+			return save(run.r,run.state,value)
+		})
+		if err != nil { return unavailable }
+		return handler
+	}
+	{{end}}
+	handler, err := responses.Handler(s.Reply, options)
 	if err != nil { return unavailable }
 	return handler
 	{{else}}return unavailable{{end}}
@@ -271,7 +300,7 @@ func (run execution) walk(steps []step) http.HandlerFunc {
 			if result := run.walk(branch); result != nil { return result }
 			return unavailable
 		case "reply":
-			return replyFor(s, choice, segment)
+			return run.replyFor(s, choice, segment)
 		default:
 			// finish requires Stop. Unknown steps are never successful.
 			return unavailable

@@ -34,14 +34,31 @@ class ControllerIndex
     end
   end
 
-  def lookup(key)
+  # Yield each visible class and module for checks that also need
+  # declarations outside method bodies, including mixin callbacks.
+  def lookup(key, &check)
     file, node = declaration(key)
     unless node.is_a?(Prism::ClassNode) && node.superclass
       raise Unsupported, "expected a controller superclass"
     end
     review, names = [], {}
-    methods, visible = inspect_ancestors(key, {}, review, names)
+    methods, visible = inspect_ancestors(key, {}, review, names, &check)
     [file, methods, visible, review.first, names]
+  end
+
+  # Only a known chain to Base supplies the default template and flash
+  # behavior. API-only and unresolved controllers require manual review.
+  def base_controller?(controller)
+    seen = {}
+    key, _, klass = source(controller)
+    while klass
+      return false if seen[key] || !klass.is_a?(Prism::ClassNode) || !klass.superclass
+      seen[key] = true
+      key, _, klass = source(klass.superclass.slice, key)
+    end
+    key.delete_prefix("::") == "ActionController::Base"
+  rescue Unsupported
+    false
   end
 
   # Resolve a single static declaration. Reject multiple plausible
@@ -150,10 +167,11 @@ class ControllerIndex
 
   # Check all plausible local constant matches. External libraries and
   # application initialization still require review before using a reply.
-  def inspect_ancestors(key, seen, review, names)
+  def inspect_ancestors(key, seen, review, names, &check)
     return if seen[key]
     seen[key] = true
     file, node = declaration(key)
+    check&.call(node)
     body = statements(node.body)
     methods, visible = controller_methods(body)
     names.merge!(@defined[key]) { |_, inherited, more| inherited + more }
@@ -167,7 +185,9 @@ class ControllerIndex
       scope = path.start_with?("::") ? [] : key.split("::")
       loop do
         candidate = (scope + [path.delete_prefix("::")]).join("::")
-        inspect_ancestors(candidate, seen, review, names) if @declarations.key?(candidate) || @changed[candidate]
+        if @declarations.key?(candidate) || @changed[candidate]
+          inspect_ancestors(candidate, seen, review, names, &check)
+        end
         break if scope.empty?
         scope.pop
       end

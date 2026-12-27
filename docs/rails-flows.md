@@ -169,6 +169,7 @@ you can [select a rescue clause](#select-a-rescue-clause).
 | `head_format` | Supply `"html"`, `"json"` or `"text"` for this reply. |
 | `origin` | Supply the trusted origin for a redirect. |
 | `segment` | Supply one authorized route value using ASCII letters, digits, underscores or hyphens. |
+| `flash` | Register [message storage](#save-a-message-for-the-next-request) in `WithFlash`. |
 
 The report marks `params`, [filter calls](parameters.md) and possible
 reads inside hooks. Check the original code. A method name alone
@@ -259,10 +260,41 @@ accepted. If `default_url_options` only supplies a hash with `host`, `port`
 or `protocol`, implement those choices in `origin`. Verify the origin for
 both relative and absolute helpers. Check for overrides and changes
 outside the inspected files. Route defaults, format constraints, query
-strings, fragments, flash options, wildcards and multiple parameters are
+strings, fragments, wildcards and multiple parameters are
 out of scope. Segments named after URL options, such as `:host` or
 `:anchor`, cannot supply a redirect value.
 Review any omitted or dynamic route declarations before binding.
+
+### Save a message for the next request
+
+A named redirect in a controller derived from `ActionController::Base`
+can carry one literal string in `notice:` or `alert:`. Check the `flash`
+entry in the response report. Interpolation, computed messages, `flash:`
+hashes and API-only controllers are outside this support.
+Shifter skips this message when a controller, its parent or a local
+mixin references `_flash_types`. Check external modules and any global
+changes to the set of accepted messages yourself.
+
+Register `WithFlash[site]` under the `flash` hook key, alongside the usual
+origin and any segment hooks. Your function receives the request, shared
+state and a `responses.Flash` with `Kind` and `Message`. Check your session
+middleware and any custom flash behavior before connecting it. Save the
+message for the next request by the same user and handle its expiry.
+Shifter supplies no session store.
+
+The flow checks the destination before calling the store. A missing
+store prevents all hooks from running. A storage error returns 501
+without redirecting. Earlier writes are not rolled back.
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsFlashRedirects$'
+```
+
+Expect `ok`. The [Rails fixture](../cmd/shifter/rails_flash_test.go)
+makes eight requests combining GET, HEAD, access levels and outcomes.
+The [Go test](../cmd/shifter/testdata/rails_flash_test.go) checks the
+response and compares the saved message with what Rails delivers on the
+next request. It does not test a production session store.
 
 ## Render a JSON response
 

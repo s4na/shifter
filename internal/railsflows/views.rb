@@ -5,17 +5,8 @@ class ViewSites
 
   # API-only controllers can answer 204 even when a template exists.
   def self.for_controller(names, path, action, index, controller)
-    return new({}, path, action) if names.empty?
-    seen = {}
-    key, _, klass = index.source(controller)
-    while klass
-      return new({}, path, action) if seen[key] || !klass.is_a?(Prism::ClassNode) || !klass.superclass
-      seen[key] = true
-      key, _, klass = index.source(klass.superclass.slice, key)
-    end
-    new(key.delete_prefix("::") == "ActionController::Base" ? names : {}, path, action)
-  rescue Unsupported
-    new({}, path, action)
+    names = {} unless names.empty? || index.base_controller?(controller)
+    new(names, path, action)
   end
 
   def initialize(names, path, action)

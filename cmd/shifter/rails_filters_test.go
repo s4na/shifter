@@ -90,13 +90,14 @@ require "action_controller/railtie"
 class Example < Rails::Application
   config.root = Dir.pwd
   config.load_defaults 8.1
+  config.action_dispatch.show_exceptions = :none
   config.eager_load = false
   config.logger = Logger.new(File::NULL)
   config.secret_key_base = SecureRandom.hex(64)
 end
 EVENTS = []
-require_relative "controller"
 Rails.application.initialize!
+require_relative "controller"
 client = Rack::MockRequest.new(Rails.application)
 `+requests+`
 File.write(ARGV.fetch(0), JSON.generate(rows))

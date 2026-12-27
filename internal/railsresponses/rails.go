@@ -30,7 +30,14 @@ type Reply struct {
 	Helper             string `json:"helper,omitempty"`
 	Status             int    `json:"status"`
 	Value              string `json:"value,omitempty"`
+	Flash              *Flash `json:"flash,omitempty"`
 	ReviewDeclarations bool   `json:"review_declarations,omitempty"`
+}
+
+// Flash is a literal message for the next request. It requires a store.
+type Flash struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
 }
 
 type Issue struct {
@@ -94,6 +101,12 @@ func (r Reply) valid() bool {
 		r.Controller == "" || r.Action == "" || r.Status < 200 || r.Status > 599 {
 		return false
 	}
+	if f := r.Flash; f != nil {
+		if (r.Kind != "redirect" && r.Kind != "route_redirect") || r.Helper == "" ||
+			(f.Kind != "notice" && f.Kind != "alert") || !utf8.ValidString(f.Message) {
+			return false
+		}
+	}
 	switch r.Kind {
 	case "head":
 		return r.Helper == "" && r.Value == ""
@@ -130,7 +143,11 @@ func Generate(r Report, partial bool) (map[string][]byte, error) {
 			return nil, fmt.Errorf("応答の内容または宣言位置が不正です")
 		}
 		seen[reply.Key] = true
-		fmt.Fprintf(&code, "%q: {%q,%d,%q},\n", reply.Key, reply.Kind, reply.Status, reply.Value)
+		var flash Flash
+		if reply.Flash != nil {
+			flash = *reply.Flash
+		}
+		fmt.Fprintf(&code, "%q: {%q,%d,%q,Flash{%q,%q}},\n", reply.Key, reply.Kind, reply.Status, reply.Value, flash.Kind, flash.Message)
 	}
 	code.WriteString("}\n")
 	out, err := format.Source(code.Bytes())

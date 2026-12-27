@@ -9,7 +9,11 @@ class RailsReplies
     index = ControllerIndex.new(files)
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
-      _, methods, visible, @review, @defined = index.lookup(controller)
+      defaults = !@paths.empty?
+      _, methods, visible, @review, @defined = index.lookup(controller) do |ancestor|
+        defaults &&= !custom_flash_types?(ancestor.body)
+      end
+      @flash = defaults && standard_flash?(index, controller)
       start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
@@ -27,6 +31,20 @@ class RailsReplies
   end
 
   private
+
+  # A class can remove even the default notice and alert keys. Do not
+  # store a message when the controller changes the accepted types.
+  def standard_flash?(index, controller)
+    return false if %w[flash _flash_types _flash_types=].any? { |key| @defined.key?(key) }
+    index.base_controller?(controller)
+  end
+
+  def custom_flash_types?(node)
+    return false unless node
+    return true if node.respond_to?(:name) && %i[_flash_types _flash_types=].include?(node.name)
+    return true if node.respond_to?(:write_name) && node.write_name == :_flash_types=
+    node.compact_child_nodes.any? { |child| custom_flash_types?(child) }
+  end
 
   def scan(node, responder: nil, format: nil)
     case node
@@ -107,10 +125,18 @@ class RailsReplies
     raise Unsupported, "expected a redirect path" unless (1..2).cover?(args.size)
     opts = args.size == 2 ? pairs(args.last, options: true) : {}
     code = opts.key?("status") ? status(opts.delete("status")) : 302
-    raise Unsupported, "unsupported redirect options" unless opts.empty?
     target = args.first
-    return { kind: "redirect", status: code, value: utf8(target) } if target.is_a?(Prism::StringNode)
-    route_helper(target).merge(status: code)
+    if target.is_a?(Prism::StringNode)
+      raise Unsupported, "unsupported redirect options" unless opts.empty?
+      return { kind: "redirect", status: code, value: utf8(target) }
+    end
+    redirect = route_helper(target).merge(status: code)
+    return redirect if opts.empty?
+    kind, value = opts.first
+    unless @flash && opts.one? && %w[notice alert].include?(kind) && value.is_a?(Prism::StringNode)
+      raise Unsupported, "unsupported redirect options"
+    end
+    redirect.merge(flash: { kind:, message: utf8(value) })
   end
 
   # Use paths derived from declarations only. A dynamic argument needs

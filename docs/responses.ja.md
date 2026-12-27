@@ -77,6 +77,9 @@ GO
 [プロジェクト](projects.ja.md)ではライブラリが `parts/responses` に入ることがあります。自動で呼び出す処理は生成しません。
 プロジェクトでは[名前付きルートへのリダイレクト](rails-flows.ja.md#名前付きルートにリダイレクトする)も照合します。
 `responses to-go` 単体では要確認に残ります。
+[フラッシュメッセージ](rails-flows.ja.md#次のリクエストにメッセージを渡す)がある応答では `Handler` はエラーを返します。
+認可済みのリクエストごとに `PrepareFlash(key, options, save)` を 1 回呼びます。
+遷移先を検査し、`save` にメッセージを渡してからハンドラーを返します。
 
 ## Go の応答を Rack で使う
 

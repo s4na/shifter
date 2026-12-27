@@ -16,10 +16,16 @@ type Options struct {
 	Segment string // one reviewed to_param value for a named route
 }
 
+// Flash is a message for the next request in the same session.
+type Flash struct {
+	Kind, Message string
+}
+
 type reply struct {
 	kind string
 	status int
 	value string
+	flash Flash
 }
 
 var pathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -27,9 +33,23 @@ var pathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // Handler builds one reply. Choose the key in trusted code. Invoke the
 // handler only after preserving authorization, side effects and branching.
 func Handler(key string, opts Options) (http.HandlerFunc, error) {
+	return prepare(key, opts, nil)
+}
+
+// PrepareFlash validates the destination, then calls save exactly once.
+// Call per authorized request. The caller owns persistence and expiry.
+func PrepareFlash(key string, opts Options, save func(Flash) error) (http.HandlerFunc, error) {
+	if save == nil { return nil, errors.New("missing flash store") }
+	return prepare(key, opts, save)
+}
+
+func prepare(key string, opts Options, save func(Flash) error) (http.HandlerFunc, error) {
 	item, ok := replies[key]
 	if !ok {
 		return nil, errors.New("unknown response key")
+	}
+	if (item.flash.Kind != "") != (save != nil) {
+		return nil, errors.New("flash store does not match redirect")
 	}
 	var contentType, body, location string
 	switch item.kind {
@@ -69,6 +89,9 @@ func Handler(key string, opts Options) (http.HandlerFunc, error) {
 		contentType, body = "application/json; charset=utf-8", item.value
 	default:
 		return nil, errors.New("unsupported response")
+	}
+	if save != nil {
+		if err := save(item.flash); err != nil { return nil, err }
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if location != "" {

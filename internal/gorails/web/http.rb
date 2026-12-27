@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 class ShiftedProgram
-  Limits = Struct.new(:stream, :limit, :strict)
+  Limits = Struct.new(:stream, :limit, :strict, :error)
+  BODY_LIMIT = 8_388_608
   BODYLESS_STATUSES = [204, 304].freeze
 
   def web_get(obj, key)
@@ -87,17 +88,39 @@ class ShiftedProgram
   end
 
   def read_body(stream)
-    if stream.is_a?(Limits)
-      n = stream.limit
-      raise Unsupported unless (0..8_388_608).cover?(n)
-
-      data = stream.stream.read(stream.strict ? n + 1 : n) || "".b
-      return ["".b, StandardError.new] if data.bytesize > n
-    else
-      data = stream.read(8_388_609) || "".b
-      raise Unsupported if data.bytesize > 8_388_608
+    body = "".b
+    loop do
+      part, error = read_body_part(stream, BODY_LIMIT + 1 - body.bytesize)
+      body << part
+      raise Unsupported if body.bytesize > BODY_LIMIT
+      return [body, error.equal?(IO_EOF) ? nil : error] if error
     end
-    [data.b, nil]
+  end
+
+  # LimitReader stops at its remaining byte count. MaxBytesReader can
+  # probe one more byte, but only if the outer reader asked for it.
+  def read_body_part(stream, size, depth = 0)
+    raise Unsupported if depth > 128
+    unless stream.is_a?(Limits)
+      data = stream.read(size)
+      return ["".b, IO_EOF] if data.nil? || data.empty?
+      return [data.b, nil]
+    end
+    return ["".b, stream.error] if stream.error
+    raise Unsupported unless stream.limit.is_a?(Integer) && stream.limit <= BODY_LIMIT
+
+    remaining = [stream.limit, 0].max
+    request = [size, stream.strict ? remaining + 1 : remaining].min
+    return ["".b, IO_EOF] if request.zero?
+
+    data, error = read_body_part(stream.stream, request, depth + 1)
+    if data.bytesize > remaining
+      data = data.byteslice(0, remaining)
+      error = StandardError.new("http: request body too large")
+    end
+    stream.limit = remaining - data.bytesize
+    stream.error = error if stream.strict
+    [data, error]
   end
 
   def http_function(name, args)

@@ -71,6 +71,12 @@ def complete_inventory?(checks)
     ./internal/gorails/TestSignedIntegerConversions
     ./internal/gorails/compiler/TestConstantArrayLength
     ./internal/gorails/TestSum256ArrayValue
+    ./internal/gorails/module/TestModuleBoundary
+    ./internal/gorails/helper/TestRejectDependencies/shadowed_builtin
+    ./internal/gorails/helper/TestInitialization/discard
+    ./internal/gorails/TestEscapedText
+    ./cmd/shifter/TestLocalHelperInitialization
+    ./internal/native/inspection/TestAuditLinkedHelper
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   actual.sort == expected.sort
@@ -197,6 +203,42 @@ def mutation_checks
       before: 'return []string{"[32]byte"}', after: "return nil",
       package: "./internal/gorails", test: "TestSum256ArrayValue",
       assertion: /sum256_test\.go:\d+: Sum256 array differs from Go: got "45 0 256 256/
+    ),
+    Mutation.new(
+      file: "internal/gorails/module/module.go",
+      before: 'dir.Lstat("go.mod")', after: 'dir.Lstat("ignored.mod")',
+      package: "./internal/gorails/module", test: "TestModuleBoundary",
+      assertion: /module_test\.go:\d+: accepted entry across nested module$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/helper/select.go",
+      before: " || globals[n.Name]", after: "",
+      package: "./internal/gorails/helper", test: "TestRejectDependencies/shadowed_builtin",
+      assertion: /select_test\.go:\d+: accepted an unverified helper$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/helper/init.go",
+      before: "len(spec.(*ast.ValueSpec).Values) != 0", after: "len(spec.(*ast.ValueSpec).Values) < 0",
+      package: "./internal/gorails/helper", test: "TestInitialization/discard",
+      assertion: /select_test\.go:\d+: accepted unverified package initialization$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/stdlib/text.rb",
+      before: 'source.tr!("+", " ") if query', after: 'source.tr!("+", " ")',
+      package: "./internal/gorails", test: "TestEscapedText",
+      assertion: /escaping_test\.go:\d+: text case 0 differs from Go: got /
+    ),
+    Mutation.new(
+      file: "internal/gorails/compiler/model/model.go",
+      before: "if plan.Unsafe > 0 {", after: "if plan.Unsafe < 0 {",
+      package: "./cmd/shifter", test: "TestLocalHelperInitialization",
+      assertion: /package_test\.go:\d+: ignored imported init$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/gocheck/check.go",
+      before: "if seen[linked] != nil {", after: "if false {",
+      package: "./internal/native/inspection", test: "TestAuditLinkedHelper",
+      assertion: /go_helpers_test\.go:\d+: lost linked failure: /
     )
   ]
 end

@@ -3,17 +3,11 @@ package railsinput
 import (
 	_ "embed"
 	"os"
-	"strings"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
-
-// Only these trusted sources form the program. Files from the application
-// travel as JSON on stdin, never through the Ruby load path.
-//
-//go:embed syntax.rb
-var syntax string
 
 //go:embed declarations.rb
 var declarations string
@@ -30,7 +24,7 @@ var health string
 //go:embed actions.rb
 var actions string
 
-var railsActions = strings.Join([]string{syntax, declarations, relation, recordWrite, health, actions}, "\n")
+var railsActions = railsparse.WithSyntax(declarations, relation, recordWrite, health, actions)
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.

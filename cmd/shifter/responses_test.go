@@ -17,7 +17,7 @@ func checked(w http.ResponseWriter, r *http.Request) {
 func routes(){http.HandleFunc("GET /private",checked)}`)
 	library := filepath.Join(t.TempDir(), "rack")
 	if err := run([]string{"responses", "to-go", root, library}); err == nil {
-		t.Fatal("wrong direction accepted")
+		t.Fatal("accepted a Go package as Rails controller input")
 	}
 	if err := run([]string{"responses", "to-rails", root, library}); err == nil {
 		t.Fatal("accepted a dynamic terminal response without review")

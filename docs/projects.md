@@ -39,6 +39,10 @@ affect several layers. Do not add these counts together.
   models and controllers. It can produce [records](records.md),
   [queries](queries.md), [association reads](associations.md) and
   [input filters](parameters.md).
+  If the server report has issues, Shifter also looks for [individual
+  responses](responses.md#reuse-a-rails-reply-in-go) in the controllers.
+  Import `example.invalid/translated/parts/responses` and choose a response
+  in your handler only after preserving the original conditions and effects.
 - With `app/views`, Shifter also checks [Jbuilder JSON views](views.md).
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
   to select a different package for standalone queries and
@@ -52,6 +56,8 @@ affect several layers. Do not add these counts together.
   after porting the surrounding checks and effects. No response is
   attached to a route automatically. For branching handlers, inspect
   [the control flow and required hooks](flows.md) before binding them.
+  You can reuse [path values and integer conversions](path-inputs.md)
+  in later hooks, including a reviewed database call.
 - For a named Go [route table](routes.md), use `--table NAME`. This replaces
   registration discovery. Every entry needs an explicit implementation.
 - Shifter skips absent optional inputs. An available layer with no usable

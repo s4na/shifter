@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/startup"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gopattern"
 	"github.com/s4na/shifter/internal/routes/registration"
@@ -22,18 +23,24 @@ type Entry struct {
 	Owner, Name string
 	Files       map[string]string
 	Report      routes.Report
+	Setup       startup.Config
 }
 
 func Inspect(root string) (Entry, error) {
 	pos := token.NewFileSet()
-	files, err := source.GoFiles(root, pos)
+	files, err := source.GoFilesWithComments(root, pos)
 	if err != nil {
 		return Entry{}, err
 	}
 	e := Entry{Files: map[string]string{}}
-	var startup, factory *ast.FuncDecl
+	var mainFn, factory *ast.FuncDecl
 	var mainSource string
 	idx := indexPackage(pos, files)
+	e.Setup, err = startup.Prepare(root, files, pos, &idx.info)
+	if err != nil {
+		return Entry{}, err
+	}
+	idx.prefix = e.Setup.Prefix
 	var expected []*ast.CallExpr
 	for _, file := range files {
 		name := pos.PositionFor(file.Pos(), false).Filename
@@ -48,7 +55,7 @@ func Inspect(root string) (Entry, error) {
 				continue
 			}
 			if fn.Name.Name == "main" && fn.Recv == nil {
-				startup = fn
+				mainFn = fn
 				mainSource = e.Files[name]
 			}
 			if fn.Name.Name == "init" && fn.Recv == nil {
@@ -88,7 +95,7 @@ func Inspect(root string) (Entry, error) {
 	if factory == nil {
 		return Entry{}, fmt.Errorf("expected one factory with unconditional ServeMux registrations and a direct handoff")
 	}
-	e.Report, err = idx.report(pos, files, startup, factory, expected)
+	e.Report, err = idx.report(pos, files, mainFn, factory, expected)
 	if err != nil {
 		return Entry{}, err
 	}

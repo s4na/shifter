@@ -2,6 +2,7 @@ package gohandler
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -12,7 +13,7 @@ func (s *Package) ExtraArgument(h Handler, arg, target ast.Expr) bool {
 		return false
 	}
 	obj := s.Info.Defs[h.Extra.Names[0]]
-	if !s.Same(arg, obj) || s.Replaced(h.Body, obj) {
+	if !s.Same(arg, obj) || !s.firstUse(h.Body, obj, arg.Pos()) || s.Replaced(h.Body, obj) {
 		return false
 	}
 	switch src := ast.Unparen(h.Extra.Type).(type) {
@@ -24,4 +25,20 @@ func (s *Package) ExtraArgument(h Handler, arg, target ast.Expr) bool {
 		return ok && pkg.Imported() != nil && s.Symbol(target, pkg.Imported().Path(), src.Sel.Name)
 	}
 	return false
+}
+
+// Requiring the first use also excludes earlier writes through fields,
+// pointer receivers or aliases without attempting alias analysis.
+func (s *Package) firstUse(body *ast.BlockStmt, obj types.Object, pos token.Pos) bool {
+	prior := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if n == nil || n.Pos() >= pos || prior {
+			return false
+		}
+		if id, ok := n.(*ast.Ident); ok && s.Info.Uses[id] == obj {
+			prior = true
+		}
+		return !prior
+	})
+	return !prior
 }

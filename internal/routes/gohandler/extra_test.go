@@ -14,7 +14,7 @@ import (
 func TestExtraArgumentRequiresTheOriginalParameterAndType(t *testing.T) {
 	const src = `package web
 import("net/http"; ext "example.invalid/first"; other "example.invalid/second")
-type actor struct{}
+type actor struct{ active bool }
 func wrap(next func(http.ResponseWriter,*http.Request,ACTOR))http.HandlerFunc {
  return func(w http.ResponseWriter,r *http.Request) { next(w,r,ACTOR{}) }
 }
@@ -36,6 +36,8 @@ func mount(m *http.ServeMux){m.HandleFunc("GET /draft",wrap(show))}
 		{"ext.Actor", "actor", "", false},
 		{"actor", "actor", "user=actor{}", false},
 		{"actor", "actor", "_=&user", false},
+		{"actor", "actor", "user.active=true", false},
+		{"actor", "actor", "change(user)", false},
 	} {
 		root := t.TempDir()
 		s := strings.NewReplacer("ACTOR", tc.typ, "TYPE", tc.decl, "EDIT", tc.edit).Replace(src)

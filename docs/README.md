@@ -16,7 +16,7 @@ if you already have Go and Ruby.
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Generate a server and reusable libraries together | [Editable projects](projects.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
-| Reuse a fixed Go reply in Rack | [HTTP responses](responses.md) |
+| Reuse a fixed reply in Go or Rack | [HTTP responses](responses.md) |
 | Preserve branches while replacing hooks | [Go handler control flow](flows.md) |
 | Render a JSON document in Go | [Jbuilder views](views.md) |
 | Trace a handler to its database calls | [Go handlers and SQL](sql-links.md) |

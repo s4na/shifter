@@ -16,7 +16,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | Go や Rails のサーバーを生成する | [アプリの変換](applications.ja.md) |
 | サーバーとライブラリをまとめて生成する | [アプリの部分移植](projects.ja.md) |
 | 自分で書いた HTTP ハンドラーをつなぐ | [ルート](routes.ja.md) |
-| Go の応答を Rack で再利用する | [HTTP の応答](responses.ja.md) |
+| 固定の応答を Go や Rack で再利用する | [HTTP の応答](responses.ja.md) |
 | Go の分岐を残して未移植の処理を補う | [ハンドラーの分岐](flows.ja.md) |
 | JSON の出力を組み立てる | [Jbuilder のビュー](views.ja.md) |
 | ハンドラーからデータベースの呼び出しをたどる | [Go のハンドラーと SQL](sql-links.ja.md) |

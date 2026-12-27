@@ -15,6 +15,10 @@ class RouteReader
   ENDPOINTS = ((VERBS - [:head]) + %i[match root]).freeze
   SCOPES = %i[namespace scope defaults controller collection member new nested shallow].freeze
   RESOURCES = %i[resources resource].freeze
+  # Named URL generation consumes these keys before substituting route
+  # segments. A path that accepts a request need not work in reverse.
+  URL_OPTIONS = (ActionDispatch::Routing::RouteSet::RESERVED_OPTIONS +
+                 %i[format path_params _recall]).map { |key| ":#{key}" }.freeze
   OPTIONS = %i[to as controller action via on path module param only except
                path_names shallow shallow_path shallow_prefix format defaults constraints].freeze
 
@@ -225,7 +229,7 @@ class RouteReader
   def remember_path(name, path)
     return unless name&.match?(/\A[a-z]\w*\z/) && path.count(":") <= 1
     return unless path == "/" || path.split("/", -1).drop(1).all? { |part|
-      part.match?(/\A(?:[a-zA-Z0-9_-]+|:[a-zA-Z_]\w*)\z/) && part != ":format"
+      part.match?(/\A(?:[a-zA-Z0-9_-]+|:[a-zA-Z_]\w*)\z/) && !URL_OPTIONS.include?(part)
     }
     @named_paths[name.to_s] = path
   end

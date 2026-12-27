@@ -16,6 +16,13 @@ func TestPathStyles(t *testing.T) {
   get "/raw/:id", to: "bins#show", format: false
   get "/files/*id", to: "bins#show"
   get "/archive/*id", to: "bins#show", format: false
+  scope constraints: { format: :html }, defaults: { format: "html" } do
+    get "/notes/:id", to: "bins#show"
+    get "/tree/*id", to: "bins#show"
+  end
+  get "/notes/:id", to: "bins#show", constraints: { format: "json" }
+  get "/free/:id", to: "bins#show"
+  match "/preflight/:id", to: "bins#show", via: :options
 end`)
 	gopkg := saveRouter(t, map[string][]byte{"server.go": []byte(`package server
 import "net/http"
@@ -76,7 +83,7 @@ Rails.application.config.x.shifted_resolver = lambda do |route|
 end
 load "config/routes.rb"
 ARGV.each do |path|
-  env = Rack::MockRequest.env_for(path)
+  env = Rack::MockRequest.env_for(path, method: path.start_with?("/preflight/") ? "OPTIONS" : "GET")
   status, _, body = Rails.application.routes.call(env)
   values = env.fetch("action_dispatch.request.path_parameters", {})
   puts [status, values[:id], values[:format]].join("|")
@@ -86,7 +93,7 @@ end
 	}
 	goDispatch := func(dir string, paths []string, want string) {
 		err := os.WriteFile(filepath.Join(dir, "probe_test.go"), []byte(`package shifted
-import("fmt";"net/http";"net/http/httptest";"os";"testing")
+import("fmt";"net/http";"net/http/httptest";"os";"testing";"strings")
 func TestPaths(t *testing.T){
  h,err:=Bind(func(Route)(http.Handler,error){
    return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -97,7 +104,8 @@ func TestPaths(t *testing.T){
  for _,path:=range os.Args[1:]{
   if path[0]!='/'{continue}
   w:=httptest.NewRecorder()
-  h.ServeHTTP(w,httptest.NewRequest("GET",path,nil))
+  verb:="GET";if strings.HasPrefix(path,"/preflight/"){verb="OPTIONS"}
+  h.ServeHTTP(w,httptest.NewRequest(verb,path,nil))
   fmt.Printf("%d|%s|%s\n", w.Code,w.Header().Get("ID"),w.Header().Get("Format"))
  }
 }
@@ -122,6 +130,18 @@ func TestPaths(t *testing.T){
 		{"/raw/a%2Eb", "200|a.b|"},
 		{"/files/one/a.tar.gz", "200|one/a.tar|gz"},
 		{"/archive/one/a.tar.gz", "200|one/a.tar.gz|"},
+		{"/notes/week", "200|week|html"},
+		{"/notes/a.html", "200|a|html"},
+		{"/notes/a.json", "200|a|json"},
+		{"/notes/a.txt", "404||"},
+		{"/notes/a.HTML", "404||"},
+		{"/notes/a.%68tml", "404||"},
+		{"/notes/a%2Etxt.html", "200|a.txt|html"},
+		{"/notes/a?format=txt", "200|a|html"},
+		{"/tree/a/b.html", "200|a/b|html"},
+		{"/tree/a/b.json", "200|a/b.json|html"},
+		{"/free/a.txt", "200|a|txt"},
+		{"/preflight/7.json", "200|7|json"},
 	} {
 		paths = append(paths, tc.path)
 		expected.WriteString(tc.result + "\n")

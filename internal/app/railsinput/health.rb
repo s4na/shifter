@@ -38,7 +38,7 @@ class Health
     when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::ConstantWriteNode
       return true if node.name == :HealthController
     when Prism::StringNode, Prism::SymbolNode
-      return true if node.unescaped.match?(/\bHealthController\b/)
+      return true if node.unescaped.b.match?(/\bHealthController\b/n)
     when Prism::CallNode
       receiver = node.receiver&.slice.to_s.delete_prefix("::")
       return true if %i[time_zone= ignore_accept_header= strict_accept_header=].include?(node.name)

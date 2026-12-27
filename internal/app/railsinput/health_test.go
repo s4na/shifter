@@ -16,12 +16,18 @@ const healthLock = `GEM
 `
 
 func TestHealthRequiresMatchingFrameworkVersions(t *testing.T) {
+	gitLock := strings.NewReplacer("GEM\n  remote: https://rubygems.org/", `GIT
+  remote: https://github.com/rails/rails.git
+  revision: 439aad5ac9b0af1c24ef0aa0ff05b0d07c9da9a7`, "8.1.4.1", "8.2.0.alpha").Replace(healthLock)
 	for _, tc := range []struct {
 		lock string
 		ok   bool
 	}{
 		{healthLock, true},
-		{strings.ReplaceAll(healthLock, "8.1.4.1", "8.2.0.alpha"), true},
+		{gitLock, true},
+		{strings.Replace(gitLock, "439aad5", "1234567", 1), false},
+		{strings.ReplaceAll(healthLock, "8.1.4.1", "8.2.0.alpha"), false},
+		{strings.ReplaceAll(healthLock, "8.1.4.1", "8.1.4"), false},
 		{"", false},
 		{strings.Replace(healthLock, "8.1.4.1", "8.1.4", 1), false},
 		{strings.ReplaceAll(healthLock, "8.1.4.1", "7.2.0"), false},
@@ -43,6 +49,7 @@ func TestHealthReadsConfigurationWithoutRunningInitializers(t *testing.T) {
 	}{
 		{"plain", "config/application.rb", "# config.time_zone = 'Alaska'\nraise 'do not run'", true},
 		{"lookup", "app/models/entry.rb", "class Entry; def type; Mime::Type.lookup('text/html'); end; end", true},
+		{"bytes", "lib/bytes.rb", `BINARY = "\xFF".b`, true},
 		{"replacement", "app/controllers/rails/health_controller.rb", "class Rails::HealthController; end", false},
 		{"initializer", "config/initializers/change.rb", "Rails::HealthController.class_eval { def show; end }", false},
 		{"nested", "lib/check.rb", "module Rails; class HealthController; end; end", false},

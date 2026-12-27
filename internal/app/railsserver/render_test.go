@@ -38,6 +38,9 @@ func TestRailsHealthUsesTheFrameworkAction(t *testing.T) {
 	if !bytes.Contains(files["config/environment.rb"], []byte("Rails::HealthController.action(:show)")) {
 		t.Fatal("expected a framework binding")
 	}
+	if !bytes.Contains(files["Gemfile"], []byte(`">= 8.1.4.1"`)) {
+		t.Fatal("expected the framework's Vary header behavior")
+	}
 	if _, err := railsserver.Render(specs, true); err == nil {
 		t.Fatal("unexpected Rails health endpoint in a Go source")
 	}

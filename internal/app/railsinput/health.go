@@ -62,20 +62,31 @@ func healthInputs(dir *os.Root, registered []routes.Route, files map[string]stri
 }
 
 var lockedHealthGem = regexp.MustCompile(`^    (actionpack|railties) \(([^)]+)\)$`)
-var healthVersion = regexp.MustCompile(`^8\.(1\.[0-9]+(\.[0-9]+)?|2\.0\.alpha)$`)
+
+// Earlier 8.1 releases vary on different headers. A development version
+// alone cannot identify the implementation of the framework action.
+func supportedFramework(section, remote, revision, version string) bool {
+	if section == "GEM" {
+		return remote == "https://rubygems.org/" && revision == "" && version == "8.1.4.1"
+	}
+	return section == "GIT" && remote == "https://github.com/rails/rails.git" && version == "8.2.0.alpha" &&
+		(revision == "439aad5ac9b0af1c24ef0aa0ff05b0d07c9da9a7" || revision == "d5f2c95af82607facca78bcec158bf82241673d4")
+}
 
 // Inspect locked specs, not the Ruby dependency declarations or Bundler hooks.
 func supportsHealth(lock []byte) bool {
-	var section, remote string
+	var section, remote, revision string
 	var specs bool
 	versions := map[string]string{}
 	for line := range strings.Lines(string(lock)) {
 		line = strings.TrimRight(line, "\r\n")
 		switch {
 		case !strings.HasPrefix(line, " "):
-			section, remote, specs = line, "", false
+			section, remote, revision, specs = line, "", "", false
 		case strings.HasPrefix(line, "  remote: "):
-			remote = strings.TrimPrefix(line, "  remote: ")
+			remote += strings.TrimPrefix(line, "  remote: ")
+		case strings.HasPrefix(line, "  revision: "):
+			revision += strings.TrimPrefix(line, "  revision: ")
 		case line == "  specs:":
 			specs = true
 		default:
@@ -83,12 +94,10 @@ func supportsHealth(lock []byte) bool {
 			if match == nil {
 				continue
 			}
-			if !specs || !(section == "GEM" && remote == "https://rubygems.org/" ||
-				section == "GIT" && remote == "https://github.com/rails/rails.git") ||
-				versions[match[1]] != "" || !healthVersion.MatchString(match[2]) {
+			if !specs || versions[match[1]] != "" || !supportedFramework(section, remote, revision, match[2]) {
 				return false
 			}
-			versions[match[1]] = match[2]
+			versions[match[1]] = match[2] + revision
 		}
 	}
 	return len(versions) == 2 && versions["railties"] == versions["actionpack"]

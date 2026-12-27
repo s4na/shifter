@@ -74,3 +74,16 @@ func TestRejectUnsupportedArrayEnumeration(t *testing.T) {
 		})
 	}
 }
+
+func TestArrayOperationCanNameAColumn(t *testing.T) {
+	for _, expr := range []string{"Tile.first.reject", "[].reject"} {
+		source := "class Tile < ActiveRecord::Base; end\nclass MarksController < ActionController::API\ndef show; render json: [" + expr + "]; end\nend"
+		code, err := compiler.CompileRoutes(map[string]string{"marks.rb": source}, map[string]string{"marks#show": "MarksController"})
+		if expr == "Tile.first.reject" && (err != nil || code == "") {
+			t.Fatalf("expected the record column to be readable: %v", err)
+		}
+		if expr == "[].reject" && (err == nil || code != "") {
+			t.Fatal("accepted a blockless iterator on an array")
+		}
+	}
+}

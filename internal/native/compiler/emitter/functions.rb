@@ -106,7 +106,7 @@ class Function
     reject(node, "unsupported block") unless node.is_a?(Prism::BlockNode)
     parameters = block_parameters(node.parameters)
     capture("func(args ...any) any", node.locals) do
-      line "args = unpack(args)" if parameters.size > 1
+      line "args = c.unpack(args)" if parameters.size > 1
       parameters.each_with_index { |name, i| line "#{slot(node, name: name)} = arg(args, #{i})" }
       sequence(node.body, "return ")
     end

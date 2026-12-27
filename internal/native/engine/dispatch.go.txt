@@ -252,13 +252,6 @@ func arg(args []any, i int) any {
 	}
 	return args[i]
 }
-func unpack(args []any) []any {
-	if xs, ok := arg(args, 0).(*list); len(args) == 1 && ok {
-		return *xs
-	}
-	return args
-}
-
 func (c *frame) invoke(name string, args []any, b block) any {
 	return c.dispatch(c.self, name, args, b, true)
 }

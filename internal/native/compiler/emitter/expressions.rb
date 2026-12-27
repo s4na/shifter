@@ -92,7 +92,7 @@ module Expressions
     end
     original = value(node.value)
     values = fresh
-    line "#{values} := unpack([]any{#{original}})"
+    line "#{values} := c.unpack([]any{#{original}})"
     node.lefts.each_with_index { |left, i| line "#{local(left)} = arg(#{values}, #{i})" }
     line "#{target}#{original}"
   end

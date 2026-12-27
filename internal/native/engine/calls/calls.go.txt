@@ -82,3 +82,34 @@ func (c *frame) caseMatch(pattern, subject any) bool {
 		return c.valueEqual(pattern, subject, 0)
 	}
 }
+
+// Ruby asks for an implicit array conversion when one value is
+// destructured. An explicit nil means the value stays a single item.
+func (c *frame) asList(x any) (*list, bool) {
+	if items, ok := x.(*list); ok {
+		return items, true
+	}
+	if relation, ok := x.(*relation); ok {
+		return array((*relation.records())...), true
+	}
+	if f, _ := c.lookup(x, "to_ary"); f != nil {
+		value := c.dispatch(x, "to_ary", nil, nil, true)
+		if value != nil {
+			items, ok := value.(*list)
+			if !ok {
+				raise("TypeError")
+			}
+			return items, true
+		}
+	}
+	return nil, false
+}
+
+func (c *frame) unpack(args []any) []any {
+	if len(args) == 1 {
+		if items, ok := c.asList(args[0]); ok {
+			return *items
+		}
+	}
+	return args
+}

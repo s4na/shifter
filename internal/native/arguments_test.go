@@ -146,3 +146,28 @@ end
 	}
 	checkArgumentResponse(t, source, `[[[2,3],[4]],[5,5]]`)
 }
+
+func TestBlockImplicitConversion(t *testing.T) {
+	const source = `class Pair
+  def initialize(value)
+    @value = value
+  end
+  private
+  def to_ary
+    @value
+  end
+end
+class MarksController < ActionController::API
+  def show
+    pair = Pair.new([2,3])
+    a,b = pair
+    render json: [[pair, Pair.new(nil)].map { _2 }, a, b, invalid]
+  end
+  def invalid
+    [Pair.new(false)].map { _2 }
+  rescue TypeError
+    "invalid"
+  end
+end`
+	checkArgumentResponse(t, source, `[[3,null],2,3,"invalid"]`)
+}

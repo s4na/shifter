@@ -96,7 +96,7 @@ end`})
 	ordered(t, got,
 		"if len(args) > 1 {", "= int64(2)", "return c.protect(",
 		`"nil?"`, "if !truth(", `"<="`, "if truth(", "return any(nil)",
-		`"map"`, "func(args ...any) any", "args = unpack(args)", `"*"`, `[]string{"KeyError", "PrismBox::Mismatch"}`,
+		`"map"`, "func(args ...any) any", "args = c.unpack(args)", `"*"`, `[]string{"KeyError", "PrismBox::Mismatch"}`,
 		"unpack([]any{", "if truth(", "== nil {", "return any(nil)", "} else {",
 		`"stamp"`, `c.set("@last",`, `"fetch"`,
 	)

@@ -3,7 +3,7 @@ package railsparts
 
 import (
 	"github.com/s4na/shifter/internal/app"
-	"github.com/s4na/shifter/internal/layers"
+	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/railsflows"
 	"github.com/s4na/shifter/internal/railsparse"
@@ -12,7 +12,7 @@ import (
 )
 
 // Handlers never promotes a partial action to a complete endpoint.
-func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) {
+func Handlers(root string, application app.Plan) (map[string]plan.Inspection, error) {
 	files, err := railsparse.Controllers(root)
 	if err != nil {
 		return nil, err
@@ -21,27 +21,21 @@ func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) 
 	if err != nil {
 		return nil, err
 	}
-	parts := map[string]layers.Inspection{}
-	parts["params"] = layers.Inspection{
-		Report: filters, Count: len(filters.Filters), Issues: len(filters.Issues),
-		Generate: func(partial bool) (map[string][]byte, error) {
-			return params.Generate(filters, partial)
-		},
-	}
-	if len(plan.Issues) == 0 {
+	parts := map[string]plan.Inspection{}
+	parts["params"] = plan.New(filters, len(filters.Filters), len(filters.Issues), "", func(partial bool) (map[string][]byte, error) {
+		return params.Generate(filters, partial)
+	})
+	if len(application.Issues) == 0 {
 		return parts, nil
 	}
-	replies, err := responses.InspectRails(files, plan.NamedPaths)
+	replies, err := responses.InspectRails(files, application.NamedPaths)
 	if err != nil {
 		return nil, err
 	}
-	parts["responses"] = layers.Inspection{
-		Report: replies, Count: len(replies.Responses), Issues: len(replies.Issues),
-		Generate: func(partial bool) (map[string][]byte, error) {
-			return responses.GenerateGo(replies, partial)
-		},
-	}
-	pending := incomplete(plan)
+	parts["responses"] = plan.New(replies, len(replies.Responses), len(replies.Issues), "", func(partial bool) (map[string][]byte, error) {
+		return responses.GenerateGo(replies, partial)
+	})
+	pending := incomplete(application)
 	if len(pending) == 0 {
 		return parts, nil
 	}
@@ -49,12 +43,9 @@ func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) 
 	if err != nil {
 		return nil, err
 	}
-	parts["flows"] = layers.Inspection{
-		Report: report, Count: len(report.Flows), Issues: len(report.Issues),
-		Generate: func(bool) (map[string][]byte, error) {
-			return railsflows.Generate(report)
-		},
-	}
+	parts["flows"] = plan.New(report, len(report.Flows), len(report.Issues), "", func(bool) (map[string][]byte, error) {
+		return railsflows.Generate(report)
+	})
 	return parts, nil
 }
 

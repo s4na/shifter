@@ -4,6 +4,17 @@ class ControllerIndex
   include Syntax
 
   RESPONSES = %w[head render redirect_to].freeze
+  DECLARATIONS = %i[
+    public protected private before_action after_action around_action skip_before_action
+    skip_after_action skip_around_action prepend_before_action prepend_after_action
+    prepend_around_action append_before_action append_after_action append_around_action
+    rescue_from layout protect_from_forgery skip_forgery_protection allow_browser
+    rate_limit stale_when_importmap_changes helper_method wrap_parameters etag
+  ].freeze
+  MUTATIONS = %i[
+    class_eval module_eval class_exec module_exec define_method alias_method
+    remove_method undef_method send public_send __send__
+  ].freeze
 
   def initialize(files)
     @declarations, @changed = {}, {}
@@ -27,9 +38,9 @@ class ControllerIndex
     unless node.is_a?(Prism::ClassNode) && node.superclass
       raise Unsupported, "expected a controller superclass"
     end
-    names = {}
-    methods, visible = inspect_ancestors(key, {}, names)
-    [file, methods, visible, names]
+    review, names = [], {}
+    methods, visible = inspect_ancestors(key, {}, review, names)
+    [file, methods, visible, review.first, names]
   end
 
   private
@@ -58,14 +69,18 @@ class ControllerIndex
     path = case node
     when Prism::ClassNode, Prism::ModuleNode then node.constant_path
     when Prism::CallNode
-      if !node.receiver && %i[attr attr_reader attr_accessor delegate].include?(node.name)
+      if local_call?(node) && %i[attr attr_reader attr_accessor delegate class_attribute].include?(node.name)
         args = node.arguments&.arguments.to_a
         literals = args.select { |arg| arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode) }
         if literals.any? { |arg| RESPONSES.include?(arg.unescaped) }
           @changed[prefix.delete_suffix("::")] = true
         end
       end
-      node.receiver if %i[class_eval module_eval class_exec module_exec define_method alias_method].include?(node.name)
+      if MUTATIONS.include?(node.name) && local_call?(node)
+        @changed[prefix.delete_suffix("::")] = true
+      elsif MUTATIONS.include?(node.name) || %i[include prepend].include?(node.name)
+        node.receiver unless local_call?(node)
+      end
     end
     if path
       name = path.slice.delete_prefix("::")
@@ -83,33 +98,55 @@ class ControllerIndex
     entries.first
   end
 
+  def local_call?(node)
+    node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
+  end
+
+  # Unknown macros can affect dispatch. Keep the first such location so
+  # even a literal reply needs opt-in generation and a manual check.
+  def inspect_body(file, body, dependencies, review, names)
+    body.each do |item|
+      next if item.is_a?(Prism::DefNode)
+      if local_call?(item)
+        next if DECLARATIONS.include?(item.name)
+        if %i[attr attr_reader attr_accessor delegate class_attribute].include?(item.name)
+          item.arguments&.arguments.to_a.each do |arg|
+            names[arg.unescaped] = true if arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode)
+          end
+        end
+        if %i[include prepend].include?(item.name)
+          dependencies.concat(arguments(item))
+          next
+        end
+        if %i[included prepended].include?(item.name) && item.block.is_a?(Prism::BlockNode)
+          inspect_body(file, statements(item.block.body), dependencies, review, names)
+          next
+        end
+      end
+      review << [file, item] if review.empty?
+    end
+  end
+
   # Check all plausible local constant matches. External libraries and
   # application initialization still require review before using a reply.
-  def inspect_ancestors(key, seen, names)
+  def inspect_ancestors(key, seen, review, names)
     return if seen[key]
     seen[key] = true
-    _, node = declaration(key)
+    file, node = declaration(key)
     body = statements(node.body)
     methods, visible = controller_methods(body)
     methods.each_key { |method| names[method] = true }
     dependencies = node.is_a?(Prism::ClassNode) && node.superclass ? [node.superclass] : []
-    body.each do |item|
-      next unless item.is_a?(Prism::CallNode) && !item.receiver
-      if %i[include prepend].include?(item.name)
-        dependencies.concat(arguments(item))
-      elsif %i[attr attr_reader attr_accessor delegate].include?(item.name)
-        item.arguments&.arguments.to_a.each do |arg|
-          names[arg.unescaped] = true if arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode)
-        end
-      end
-    end
+    inspect_body(file, body, dependencies, review, names)
     dependencies.each do |dependency|
       path = dependency.slice
-      next unless path.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
+      unless path.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
+        raise Unsupported, "expected a named parent or included module"
+      end
       scope = path.start_with?("::") ? [] : key.split("::")
       loop do
         candidate = (scope + [path.delete_prefix("::")]).join("::")
-        inspect_ancestors(candidate, seen, names) if @declarations.key?(candidate) || @changed[candidate]
+        inspect_ancestors(candidate, seen, review, names) if @declarations.key?(candidate) || @changed[candidate]
         break if scope.empty?
         scope.pop
       end

@@ -25,6 +25,7 @@ func Read(root string) (*Package, error) {
 type Handler struct {
 	Body            *ast.BlockStmt
 	Writer, Request types.Object
+	Receiver        types.Object
 }
 
 // Resolve accepts a local function, method or literal, optionally passed to
@@ -44,6 +45,9 @@ func (s *Package) Resolve(x ast.Expr) (Handler, bool) {
 		sig, h.Body = lit.Type, lit.Body
 	} else if fn := s.Function(x); fn != nil {
 		sig, h.Body = fn.Type, fn.Body
+		if fn.Recv != nil && len(fn.Recv.List) == 1 && len(fn.Recv.List[0].Names) == 1 {
+			h.Receiver = s.Info.Defs[fn.Recv.List[0].Names[0]]
+		}
 	}
 	if sig == nil || sig.Results != nil || sig.TypeParams != nil {
 		return Handler{}, false

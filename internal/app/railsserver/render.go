@@ -47,6 +47,10 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 			bindExec(&bindings, i, e)
 			continue
 		}
+		if goOrigin && e.Kind == "empty" && e.Status != 204 && e.Status != 304 {
+			bindEmpty(&bindings, i, e)
+			continue
+		}
 		if e.Kind == endpoint.RailsHealth {
 			if goOrigin {
 				return nil, fmt.Errorf("expected a Rails health source")
@@ -68,14 +72,7 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 			database = true
 			writeRailsRead(&code, e, goOrigin)
 		default:
-			body := ""
-			if e.Kind == "text" {
-				body = e.Body.(string)
-			}
-			if e.Kind == "json" {
-				body = endpoint.BodyJSON(e.Body, goOrigin)
-			}
-			fmt.Fprintf(&code, "    reply(%d, %s, %s)\n", e.Status, rubyQuote(e.MediaType()), rubyQuote(body))
+			staticReply(&code, e, goOrigin)
 		}
 		code.WriteString("  end\n\n")
 	}
@@ -164,4 +161,25 @@ func writeRailsRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
   rescue SQLite3::Exception, ArgumentError, RangeError, JSON::GeneratorError
     reply(%d, %s, %s)
 `, e.Status, media, value, e.FailureStatus, media, rubyQuote(endpoint.ErrorJSON(e.FailureStatus, e.Failure, goOrigin)))
+}
+
+// Action Controller would fill in a default HTML type on an empty 200.
+// Use Rack directly to preserve the exact media type or its absence.
+func bindEmpty(bindings *strings.Builder, i int, e endpoint.Spec) {
+	header := "{}"
+	if e.ContentType != "" {
+		header = `{"content-type" => ` + rubyQuote(e.ContentType) + "}"
+	}
+	fmt.Fprintf(bindings, "  \"endpoint%d\" => ->(_env) { [%d, %s, []] },\n", i, e.Status, header)
+}
+
+func staticReply(code *strings.Builder, e endpoint.Spec, goOrigin bool) {
+	body := ""
+	if e.Kind == "text" {
+		body = e.Body.(string)
+	}
+	if e.Kind == "json" {
+		body = endpoint.BodyJSON(e.Body, goOrigin)
+	}
+	fmt.Fprintf(code, "    reply(%d, %s, %s)\n", e.Status, rubyQuote(e.MediaType()), rubyQuote(body))
 }

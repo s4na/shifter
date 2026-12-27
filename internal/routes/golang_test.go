@@ -290,7 +290,7 @@ func TestRouterInitializer(t *testing.T) {
 		{"var mux = (setup)(); var alias = setup", 1, 1},
 		{"var deferred = func() { if enabled { setup() } }", 0, 1},
 		{"var deferred = func() { var inner = setup(); _ = inner }", 0, 1},
-		{"var first, second = setup(), setup()", 1, 1},
+		{"var mux = setup(); var callback = again; func again() { setup() }", 1, 1},
 	} {
 		root := t.TempDir()
 		goSource(t, root, "routes.go", `package web
@@ -305,5 +305,22 @@ func setup() *Mux {
 		if err != nil || len(report.Routes) != tt.routes || len(report.Issues) != tt.issues {
 			t.Fatalf("%s: %v %+v", tt.decl, err, report)
 		}
+	}
+}
+
+func TestPackageInitializerArguments(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "routes.go", `package web
+type Mux struct{}
+var first,second = setup("/one"),setup("/two")
+func setup(path string) *Mux {
+ m:=new(Mux)
+ m.HandleFunc("GET "+path,page)
+ return m
+}
+`)
+	report, err := Go(root)
+	if err != nil || len(report.Routes) != 2 || report.Routes[0].Path != "/one" || report.Routes[1].Path != "/two" || len(report.Issues) == 0 {
+		t.Fatal(err, report)
 	}
 }

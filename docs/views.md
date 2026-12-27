@@ -53,18 +53,28 @@ the question mark. Use already formatted dates and URLs. An absent key
 is an error. An explicit `nil` is a value.
 
 For calls with arguments, use `views.RenderWith(name, inputs, resolve)`.
-The [demo resolver](../demo/views/check.go.txt) handles two reviewed calls.
+The [demo resolver](../demo/views/check.go.txt) handles five reviewed calls.
 Check the call name, receiver and arguments in your code. Allow only
 expected operations. Never dispatch to a function by untrusted name.
 A missing resolver or a returned error stops the render without returning
 a partial document. Use pure helpers because object fields can be visited
 in a different order.
 
+A helper argument can be a lookup, a literal, a symbol, a nested call or
+a list such as `[row.id, *tags]`. Expand only `[]any` lists. Integer literals
+arrive as `json.Number` and symbols as `views.Symbol`. Pass a constant
+like `Current` as input data. Shifter never loads the constant. Indexing
+with `[]` and comparisons such as `>` also require a resolver. It can return
+a map for a field read or a list for a partial, as in the
+[detail template](../demo/views/app/views/tiles/detail.json.jbuilder).
+
 ## Limits
 
 Supported forms include simple field reads, literals, `json.extract!`,
 `json.(record, :field)`, nested objects, array blocks and view-root partials
-with one local.
+with one local. Inline partials take a model (represented by a map), a
+list of models or nil. A raw Ruby Hash is outside this contract. For
+example, Jbuilder can treat an empty Hash as an empty collection.
 
 You can mix fields and partials in an object. Shifter rejects potentially
 overlapping keys and attempts to mix array and object roots. It supports
@@ -78,6 +88,6 @@ body. Shifter does not read or update cached values. Some field expressions
 can use `&&`, `||`, a ternary or a final safe navigation step.
 
 Use the default Jbuilder key and null settings. Check custom formats,
-layouts, variants, dynamic keys, ignored nulls and calls with computed
-arguments separately. This conversion is one way. It does not prove that
+layouts, variants, dynamic keys, ignored nulls and calls with side
+effects separately. This conversion is one way. It does not prove that
 the source model, controller or access checks were translated.

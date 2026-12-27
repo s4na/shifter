@@ -9,15 +9,17 @@ import (
 
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/layers/plan"
+	"github.com/s4na/shifter/internal/pathinputs"
 	"github.com/s4na/shifter/internal/source"
 	"github.com/s4na/shifter/internal/sqllinks/catalog"
 	"github.com/s4na/shifter/internal/sqllinks/row"
 )
 
 type Report struct {
-	Links  []Link  `json:"links"`
-	Reads  []Read  `json:"reads"`
-	Issues []Issue `json:"issues"`
+	Records []Read  `json:"records,omitempty"`
+	Links   []Link  `json:"links"`
+	Reads   []Read  `json:"reads"`
+	Issues  []Issue `json:"issues"`
 }
 
 type Issue struct {
@@ -50,19 +52,20 @@ type Input struct {
 }
 
 type Read struct {
-	CustomReceiver bool          `json:"custom_receiver"`
-	Binding        flows.Binding `json:"binding"`
-	Hook           string        `json:"hook"`
-	Query          string        `json:"query"`
-	Result         string        `json:"result"`
-	Error          string        `json:"error"`
-	Type           string        `json:"type"`
-	Types          []string      `json:"types"`
+	Columns        []row.Destination `json:"columns,omitempty"`
+	CustomReceiver bool              `json:"custom_receiver"`
+	Binding        flows.Binding     `json:"binding"`
+	Hook           string            `json:"hook"`
+	Query          string            `json:"query"`
+	Result         string            `json:"result"`
+	Error          string            `json:"error"`
+	Type           string            `json:"type"`
+	Types          []string          `json:"types"`
 }
 
 // Inspect reads only two explicit packages and their module declarations.
 // It does not run the Go toolchain, import dependencies or execute SQL.
-func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, parts map[string]plan.Inspection) (Report, error) {
+func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, parts map[string]plan.Inspection, paths ...pathinputs.Input) (Report, error) {
 	r := Report{Links: []Link{}, Reads: []Read{}, Issues: []Issue{}}
 	c, ok := catalog.New(parts)
 	if !ok {
@@ -77,7 +80,7 @@ func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, pa
 	if err != nil {
 		return Report{}, err
 	}
-	s := scanner{reported: map[Issue]bool{}, GoPackage: pkg, db: storage(input, path, c), fields: fields(pkg), parents: map[ast.Node]ast.Node{}, report: r}
+	s := scanner{paths: paths, reported: map[Issue]bool{}, GoPackage: pkg, db: storage(input, path, c), fields: fields(pkg), parents: map[ast.Node]ast.Node{}, report: r}
 	bodies := s.index()
 	for _, f := range plans {
 		body := bodies[f.Source]
@@ -91,6 +94,7 @@ func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, pa
 }
 
 type scanner struct {
+	paths    []pathinputs.Input
 	reported map[Issue]bool
 	*source.GoPackage
 	db      *database
@@ -201,8 +205,12 @@ func (s *scanner) link(p callPath, c *ast.CallExpr) bool {
 			}
 		}
 		s.report.Links = append(s.report.Links, entry)
-		if read, ok := s.read(p, c, fn, op); ok {
-			s.report.Reads = append(s.report.Reads, read)
+		if read, ok := s.read(p, c, fn, op, entry.Row); ok {
+			if len(read.Columns) != 0 {
+				s.report.Records = append(s.report.Records, read)
+			} else {
+				s.report.Reads = append(s.report.Reads, read)
+			}
 		}
 	}
 	return true

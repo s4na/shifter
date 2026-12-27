@@ -64,15 +64,21 @@ func (s scope) eval(n Node) (any, error) {
 		}
 		return n.Literal, nil
 	}
-	value, err := s.lookup(n.Path)
+	var value any
+	var err error
+	if n.Source != nil {
+		value, err = s.eval(*n.Source)
+	} else {
+		value, err = s.lookup(n.Path)
+	}
 	if err != nil {
 		return nil, err
 	}
 	switch n.Op {
 	case "or", "and", "choice":
 		return s.condition(n, value)
-	case "safe":
-		if value == nil {
+	case "member", "safe":
+		if n.Op == "safe" && value == nil {
 			return nil, nil
 		}
 		obj, ok := value.(map[string]any)

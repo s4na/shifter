@@ -4,37 +4,9 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+
+	"github.com/s4na/shifter/internal/routes/gohandler"
 )
-
-func (s *scanner) same(x ast.Expr, obj types.Object) bool {
-	id, ok := ast.Unparen(x).(*ast.Ident)
-	return ok && obj != nil && s.info.Uses[id] == obj
-}
-
-func (s *scanner) symbol(x ast.Expr, path, name string) bool {
-	sel, ok := ast.Unparen(x).(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != name {
-		return false
-	}
-	id, ok := ast.Unparen(sel.X).(*ast.Ident)
-	if !ok {
-		return false
-	}
-	pkg, ok := s.info.Uses[id].(*types.PkgName)
-	return ok && pkg.Imported().Path() == path
-}
-
-func (s *scanner) str(x ast.Expr) (string, bool) {
-	v := s.info.Types[x]
-	if v.Value == nil || v.Value.Kind() != constant.String {
-		return "", false
-	}
-	// In particular, a named string type can override fmt.Fprint.
-	if _, ok := types.Unalias(v.Type).(*types.Basic); !ok {
-		return "", false
-	}
-	return constant.StringVal(v.Value), true
-}
 
 // Standard library imports deliberately stay unresolved during scanning.
 var statuses = map[string]int{
@@ -52,12 +24,12 @@ var statuses = map[string]int{
 }
 
 func (s *scanner) status(x ast.Expr) int {
-	if v := s.info.Types[x].Value; v != nil && v.Kind() == constant.Int {
+	if v := s.Info.Types[x].Value; v != nil && v.Kind() == constant.Int {
 		if code, ok := constant.Int64Val(v); ok && code >= 200 && code <= 599 {
 			return int(code)
 		}
 	}
-	if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok && s.symbol(sel, "net/http", sel.Sel.Name) {
+	if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok && s.Symbol(sel, "net/http", sel.Sel.Name) {
 		return statuses[sel.Sel.Name]
 	}
 	return 0
@@ -75,13 +47,13 @@ func callOf(stmt ast.Stmt) *ast.CallExpr {
 // The second result indicates a recognized response call. An invalid zero
 // response records an issue for a dynamic argument, even when another
 // branch in this handler has a supported response.
-func (s *scanner) response(stmt ast.Stmt, h handler) (Response, bool) {
+func (s *scanner) response(stmt ast.Stmt, h gohandler.Handler) (Response, bool) {
 	c := callOf(stmt)
 	if c == nil {
 		return Response{}, false
 	}
 	args := c.Args
-	if sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && s.same(sel.X, h.writer) && len(args) == 1 {
+	if sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && s.Same(sel.X, h.Writer) && len(args) == 1 {
 		switch sel.Sel.Name {
 		case "WriteHeader":
 			return Response{Kind: "status", Status: s.status(args[0])}, true
@@ -91,25 +63,25 @@ func (s *scanner) response(stmt ast.Stmt, h handler) (Response, bool) {
 				return Response{}, true
 			}
 			arr, ok := ast.Unparen(data.Fun).(*ast.ArrayType)
-			if !ok || arr.Len != nil || !s.same(arr.Elt, types.Universe.Lookup("byte")) {
+			if !ok || arr.Len != nil || !s.Same(arr.Elt, types.Universe.Lookup("byte")) {
 				return Response{}, true
 			}
 			return s.withValue("text", 200, data.Args[0])
 		}
 	}
-	if len(args) < 2 || !s.same(args[0], h.writer) {
+	if len(args) < 2 || !s.Same(args[0], h.Writer) {
 		return Response{}, false
 	}
 	switch {
-	case s.symbol(c.Fun, "net/http", "NotFound") && len(args) == 2 && s.same(args[1], h.request):
+	case s.Symbol(c.Fun, "net/http", "NotFound") && len(args) == 2 && s.Same(args[1], h.Request):
 		return Response{Kind: "not_found", Status: 404}, true
-	case s.symbol(c.Fun, "net/http", "Error") && len(args) == 3:
+	case s.Symbol(c.Fun, "net/http", "Error") && len(args) == 3:
 		return s.withValue("error", s.status(args[2]), args[1])
-	case s.symbol(c.Fun, "net/http", "Redirect") && len(args) == 4 && s.same(args[1], h.request):
+	case s.Symbol(c.Fun, "net/http", "Redirect") && len(args) == 4 && s.Same(args[1], h.Request):
 		return s.withValue("redirect", s.status(args[3]), args[2])
-	case len(args) == 2 && (s.symbol(c.Fun, "io", "WriteString") || s.symbol(c.Fun, "fmt", "Fprint") || s.symbol(c.Fun, "fmt", "Fprintln")):
+	case len(args) == 2 && (s.Symbol(c.Fun, "io", "WriteString") || s.Symbol(c.Fun, "fmt", "Fprint") || s.Symbol(c.Fun, "fmt", "Fprintln")):
 		r, _ := s.withValue("text", 200, args[1])
-		if s.symbol(c.Fun, "fmt", "Fprintln") {
+		if s.Symbol(c.Fun, "fmt", "Fprintln") {
 			r.Value += "\n"
 		}
 		return r, true
@@ -118,7 +90,7 @@ func (s *scanner) response(stmt ast.Stmt, h handler) (Response, bool) {
 }
 
 func (s *scanner) withValue(kind string, status int, x ast.Expr) (Response, bool) {
-	v, ok := s.str(x)
+	v, ok := s.String(x)
 	if !ok {
 		return Response{}, true
 	}

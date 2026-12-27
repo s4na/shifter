@@ -1,0 +1,96 @@
+# frozen_string_literal: true
+
+# Review each source span before binding. A missing hook blocks the whole
+# handler, including branches that would not call the missing hook.
+require "json"
+# load responses
+
+module ShiftedFlows
+  PLANS = JSON.parse(<<'SHIFTER_FLOWS', freeze: true).to_h { |plan| [plan.fetch("binding"), plan] }.freeze
+FLOW_DATA
+SHIFTER_FLOWS
+  private_constant :PLANS
+
+  def self.bind(binding, hooks = {})
+    unavailable = ->(_env) { [501, {}, []] }
+    plan = PLANS[binding]
+    return unavailable unless plan
+
+    calls = {}
+    plan.fetch("hooks").each do |hook|
+      key = hook.fetch("key")
+      fn = hooks.fetch(key, nil)
+      return unavailable unless fn.respond_to?(:call)
+      calls[key] = fn
+    end
+    replies = plan.fetch("replies", []).to_h { |key| [key, ShiftedResponses.fetch(key)] }
+    calls.freeze
+    replies.freeze
+
+    ->(env) { Request.new(env, calls, replies).call(plan) }
+  rescue KeyError
+    unavailable
+  end
+
+  class Request
+    def initialize(env, calls, replies)
+      @env, @calls, @replies = env, calls, replies
+      @state = {}
+    end
+
+    def call(plan)
+      inner = -> { run(plan.fetch("steps")) || [501, {}, []] }
+      return inner.call unless plan.key?("wrapper")
+
+      response(@calls.fetch(plan.fetch("wrapper")).call(@env, @state, inner))
+    end
+
+    private
+
+    def response(value)
+      return value if value.is_a?(Array) && value.length == 3
+      [501, {}, []]
+    end
+
+    def run(steps)
+      steps.each do |step|
+        case step.fetch("op")
+        when "run"
+          invoke(step)
+        when "finish"
+          return response(invoke(step))
+        when "reply"
+          return @replies.fetch(step.fetch("key")).call(@env)
+        else
+          decision = test(step)
+          return [501, {}, []] unless true.equal?(decision) || false.equal?(decision)
+          branch = decision == step.fetch("not", false) ? "else" : "then"
+          result = run(step.fetch(branch, []))
+          return result if result
+        end
+      end
+      nil
+    end
+
+    def invoke(step)
+      @calls.fetch(step.fetch("key")).call(@env, @state)
+    end
+
+    def test(step)
+      op = step.fetch("op")
+      return invoke(step) if op == "predicate"
+      return @env.fetch("REQUEST_METHOD") == step.fetch("value", "") if op == "method"
+
+      values = invoke(step)
+      key = step.fetch("result")
+      return unless values.is_a?(Hash) && values.key?(key)
+      value = values.fetch(key)
+      case op
+      when "nil" then nil.equal?(value)
+      when "bool" then value
+      when "text" then value == step.fetch("value", "") if value.is_a?(String)
+      end
+    end
+  end
+  private_constant :Request
+end

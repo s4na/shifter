@@ -50,7 +50,8 @@ affect several layers. Do not add these counts together.
   responses](responses.md) in the HTTP package, unless you use `--table`.
   Some responses may belong to routes that already work. Use them only
   after porting the surrounding checks and effects. No response is
-  attached to a handler automatically.
+  attached to a route automatically. For branching handlers, inspect
+  [the control flow and required hooks](flows.md) before binding them.
 - For a named Go [route table](routes.md), use `--table NAME`. This replaces
   registration discovery. Every entry needs an explicit implementation.
 - Shifter skips absent optional inputs. An available layer with no usable

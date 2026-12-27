@@ -54,17 +54,7 @@ func (w *writer) statement(s ast.Stmt) {
 	case *ast.RangeStmt:
 		w.rangeLoop(n)
 	case *ast.ForStmt:
-		if n.Post != nil {
-			w.Reject(n, "loop post statement")
-		}
-		w.statement(n.Init)
-		cond := "true"
-		if n.Cond != nil {
-			cond = w.expr(n.Cond)
-		}
-		w.open("while " + cond)
-		w.block(n.Body)
-		w.end()
+		w.forLoop(n)
 	case *ast.DeferStmt:
 		w.line(w.deferred + " << " + w.call(n.Call, true))
 	case *ast.BranchStmt:
@@ -82,6 +72,45 @@ func (w *writer) statement(s ast.Stmt) {
 	default:
 		w.Reject(n, "unsupported statement")
 	}
+}
+
+// A Ruby block gives body declarations fresh bindings. Go 1.22 also
+// creates a copy of each init variable before running the next post.
+func (w *writer) forLoop(n *ast.ForStmt) {
+	w.statement(n.Init)
+	turn := w.fresh()
+	w.open("0.step do |" + turn + "|")
+	var carry, current []string
+	if init, ok := n.Init.(*ast.AssignStmt); ok && init.Tok == token.DEFINE {
+		for _, target := range init.Lhs {
+			id, ok := target.(*ast.Ident)
+			if !ok || id.Name == "_" {
+				continue
+			}
+			prev, next := w.local(id), w.fresh()
+			w.variables[id.Obj] = next
+			carry, current = append(carry, prev), append(current, next)
+			w.line(next + " = " + ruby("copy_value", prev, quote(w.Result(id, 0))))
+		}
+	}
+	if n.Post != nil {
+		w.open("unless " + turn + ".zero?")
+		w.statement(n.Post)
+		w.end()
+	}
+	if n.Cond != nil {
+		w.line("break unless " + w.expr(n.Cond))
+	}
+	if len(carry) > 0 {
+		w.open("begin")
+	}
+	w.block(n.Body)
+	if len(carry) > 0 {
+		w.next("ensure")
+		w.line(join(carry) + " = " + join(current))
+		w.end()
+	}
+	w.end()
 }
 
 func (w *writer) rangeLoop(n *ast.RangeStmt) {

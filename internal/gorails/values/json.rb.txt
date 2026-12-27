@@ -129,8 +129,9 @@ class ShiftedProgram
       if child.nil?
         return unless create
         entry = row_schema(row.type).find { |name,| name == key }
-        raise ArgumentError if entry[1].start_with?("*") && !key.match?(/\A\p{Lu}/)
-        child = row.fields[key] = zero(entry[1].delete_prefix("*"))
+        raise ArgumentError unless key.match?(/\A\p{Lu}/)
+        row.fields[key] = new_reference(element(entry[1]))
+        child = deref(row.fields[key])
       end
       row = child
     end
@@ -143,8 +144,9 @@ class ShiftedProgram
 
   def json_wire(value, depth)
     raise Unsupported if depth > 128
-    value = deref(value)
     case value
+    when Ref
+      json_wire(value.read.call, depth + 1)
     when Row
       fields = json_layout(value.type).filter_map do |field|
         row = json_parent(value, field)
@@ -203,10 +205,7 @@ class ShiftedProgram
   def decode_json(text, ref, stream: false)
     return ArgumentError.new unless text.is_a?(String) && ref.is_a?(Ref)
     raw = WireReader.new(text).read(stream: stream)
-    current = ref.read.call
-    type = ref.type
-    type = json_destination(current) if type.to_s.empty?
-    ref.write.call(json_value(raw, type, current))
+    json_assign(raw, ref, ref.type, 0)
     nil
   rescue ArgumentError, TypeError, JSON::ParserError, RangeError
     ArgumentError.new
@@ -215,6 +214,7 @@ class ShiftedProgram
   def json_destination(value)
     case value
     when Row, TypedMap, TypedList then value.type
+    when Ref then "*" + (value.type || "any")
     when Integer then "int"
     when Float then "float64"
     when RawMessage then "json.RawMessage"
@@ -224,15 +224,35 @@ class ShiftedProgram
     end
   end
 
-  def json_value(node, type, current = nil)
+  # Reuse the address and avoid copying an already updated struct over its
+  # own fields. A null pointer clears its slot without changing the pointee.
+  def json_assign(node, ref, type, depth)
+    raise ArgumentError if depth > 128
+    current = ref.read.call
+    type = json_destination(current) if type.to_s.empty?
+    value = json_value(node, type, current, depth)
+    ref.write.call(value) unless value.equal?(current)
+    ref
+  end
+
+  def json_value(node, type, current = nil, depth = 0)
     data = node.value
     kind = value_type(type)
     return RawMessage.new(node.raw) if kind == "json.RawMessage"
+    if %w[any interface{}].include?(kind) && current.is_a?(Ref)
+      if !data.nil? || value_type(current.type).to_s.start_with?("*")
+        return json_assign(node, current, current.type, depth + 1)
+      end
+    end
     if data.nil?
       return nil if kind.start_with?("*", "map[", "[]") || %w[any interface{}].include?(kind)
       return current.nil? ? zero(type) : current
     end
-    return json_value(node, kind[1..], deref(current)) if kind.start_with?("*")
+    if kind.start_with?("*")
+      target = kind[1..]
+      ref = current.is_a?(Ref) ? current : new_reference(target)
+      return json_assign(node, ref, target, depth + 1)
+    end
     if %w[any interface{}].include?(kind)
       case data
       when WireObject then return json_value(node, "map[string]any")
@@ -260,7 +280,10 @@ class ShiftedProgram
     end
     if kind.start_with?("[") && data.instance_of?(Array)
       out = kind.start_with?("[]") ? make_value(type, data.length) : zero(type)
-      data.take(out.length).each_with_index { |item, i| store(out, i, json_value(item, element(kind))) }
+      data.take(out.length).each_with_index do |item, i|
+        previous = current[i] if current.is_a?(Array)
+        store(out, i, json_value(item, element(kind), previous))
+      end
       return out
     end
     raise ArgumentError unless data.is_a?(WireObject)

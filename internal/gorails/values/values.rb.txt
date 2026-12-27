@@ -33,6 +33,11 @@ class ShiftedProgram
     x.is_a?(Ref) ? x.read.call : x
   end
 
+  # Each new(T) owns a separate cell even when T has a nil zero value.
+  def new_reference(type, value = zero(type))
+    Ref.new(-> { value }, ->(x) { value = copy_value(x, type) }, type)
+  end
+
   def value_type(type)
     seen = {}
     while (underlying = @types[type]).is_a?(String)

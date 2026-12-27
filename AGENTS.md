@@ -69,3 +69,21 @@ pull requests, reviews, attachments and CI output as public.
 - Check the latest revision's review and CI results before merging. Avoid
   duplicate runs on unchanged code. Retry failed jobs when the failure was
   transient.
+
+## Keep modules small and focused
+
+- Start with the behavior to preserve and the smallest useful contract.
+  Judge alternatives by correctness, verification cost and the amount of
+  code a contributor must understand. Time already spent on an approach is
+  no reason to keep it.
+- Give each module one responsibility. Keep data and behavior that change
+  together close, pass explicit inputs across boundaries and keep dependencies
+  pointing in one direction. A reader should be able to change and test a
+  feature without loading the entire project into context.
+- Test a module's contract on its own, then check its integration. When an
+  interface changes, verify its callers. Keep domain logic out of the CLI.
+- Run `make lint-modules BASE=origin/main` before publishing. Use
+  `make report-modules` to identify large or tightly coupled areas. Compare
+  measurements before and after a refactor and explain remaining tradeoffs.
+  The metrics are signals for review. Avoid cosmetic file splits, forwarding
+  layers and blanket exceptions just to lower a score.

@@ -62,24 +62,36 @@ class ShiftedProgram
                when Float then "float64"
                when true, false then "bool"
                when Row then current.type
+               when Ref then "*" + (current.type || "any")
                else "any"
                end
-      ref.write.call(sql_convert(type, values[i]))
+      scan_value(ref, type, values[i])
     end
     nil
   rescue ArgumentError, RangeError, TypeError
     SQL_FAILURE
   end
 
-  def sql_convert(type, raw)
+  # database/sql allocates a fresh pointer on each non-NULL scan, even
+  # when conversion of the pointed-to value subsequently fails.
+  def scan_value(ref, type, raw, depth = 0)
+    raise ArgumentError if depth > 128
     type = value_type(type)
+    return ref.write.call(sql_convert(type, raw)) unless type.start_with?("*")
+    return ref.write.call(nil) if raw.nil?
+
+    pointer = new_reference(type[1..])
+    ref.write.call(pointer)
+    scan_value(pointer, pointer.type, raw, depth + 1)
+  end
+
+  def sql_convert(type, raw)
     if (parts = SQL_NULL[type])
       key, base = parts
       value = raw.nil? ? zero(base) : sql_convert(base, raw)
       return Row.new(type, {key => value, "Valid" => !raw.nil?})
     end
     return raw if type == "any" || type == "interface{}"
-    return raw.nil? ? nil : sql_convert(type[1..], raw) if type.start_with?("*")
     return nil if raw.nil? && type == "[]byte"
     raise ArgumentError if raw.nil?
     if (range = int_range(type))

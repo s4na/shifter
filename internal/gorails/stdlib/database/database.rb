@@ -182,8 +182,9 @@ class ShiftedProgram
     match ? "#{match[1]} ON CONFLICT DO UPDATE SET #{match[2]}" : query
   end
 
-  def sql_parameter(x)
-    x = deref(x)
+  def sql_parameter(x, depth = 0)
+    raise ArgumentError if depth > 128
+    return sql_parameter(x.read.call, depth + 1) if x.is_a?(Ref)
     if x.is_a?(Row) && SQL_NULL.key?(x.type)
       x = x.fields["Valid"] ? x.fields.fetch(SQL_NULL.fetch(x.type).first) : nil
     end

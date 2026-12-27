@@ -171,13 +171,17 @@ class Reader
       @unsafe[model] = "default scope" if node.name == :default_scope
       name = node.arguments&.arguments&.first
       @declarations[[model, name.unescaped]] += 1 if node.name == :scope && name.is_a?(Prism::SymbolNode)
-    elsif model && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::DefNode))
+    elsif model && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::DefNode) || node.respond_to?(:write_name))
       # Conditional assignments and methods in a singleton class can also
       # change the relation inherited by all subclasses.
-      case node.name
-      when :default_scope
+      case node.respond_to?(:write_name) ? node.write_name : node.name
+      when :ignored_columns, :ignored_columns=, :only_columns, :only_columns=,
+           :enumerate_columns_in_select_statements, :enumerate_columns_in_select_statements=,
+           :column_names, :columns, :columns_hash
+        @unsafe[model] = "custom column projection"
+      when :default_scope, :default_scopes, :default_scopes=
         @unsafe[model] = "default scope"
-      when :table_name=, :table_name_prefix=, :table_name_suffix=, :primary_key=
+      when :table_name=, :table_name_prefix=, :table_name_suffix=, :pluralize_table_names=, :primary_key=
         @unsafe[model] = "custom table mapping"
       when :table_name, :table_name_prefix, :table_name_suffix, :primary_key
         if node.is_a?(Prism::DefNode) || (model.body.is_a?(Prism::StatementsNode) && model.body.body.include?(node))

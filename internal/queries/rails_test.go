@@ -151,6 +151,14 @@ end
 class ::ApplicationRecord
   default_scope { where(visible: true) }
 end`, 2},
+		{"inherited ignored columns", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+  self.ignored_columns += ["retired"]
+end`, 1},
+		{"overridden projection", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+  def self.only_columns = ["id"]
+end`, 1},
 		{"missing declaration", "", 1},
 		{"abstract parent", `class ApplicationRecord < ActiveRecord::Base
   self.abstract_class = true
@@ -219,6 +227,25 @@ class Item < ActiveRecord::Base
 end`)
 	r, err := Rails(root)
 	if err != nil || len(r.Issues) != 4 || len(r.Queries) != 1 || r.Queries[0].Name != "shelf_ordinary" {
+		t.Fatal(err, r)
+	}
+}
+
+func TestModelColumnProjection(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "shelf.rb", `class Shelf < ActiveRecord::Base
+  self.ignored_columns = ["retired"]
+  scope :open, -> { order(:id) }
+end
+class Box < ActiveRecord::Base
+  self.only_columns = [:id] if enabled?
+  scope :open, -> { order(:id) }
+end
+class Tray < ActiveRecord::Base
+  scope :available, -> { order(:id) }
+end`)
+	r, err := Rails(root)
+	if err != nil || len(r.Queries) != 1 || r.Queries[0].Name != "tray_available" || len(r.Issues) != 2 {
 		t.Fatal(err, r)
 	}
 }

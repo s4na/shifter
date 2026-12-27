@@ -39,7 +39,7 @@ SHIFTER_PATHS
     end
   end
 
-  # Only a single assignment followed by a comparison can use this hook.
+  # Only an isolated declaration can use this hook.
   def self.hook(binding, key, &resolve)
     plan = PLANS[[binding, key]]
     return unless plan && plan.fetch("ready")
@@ -48,6 +48,9 @@ SHIFTER_PATHS
 
     lambda do |env, state|
       input = read.call(env, state)
+      # Do not pass a failed conversion through to a later operation if
+      # Go discarded the error. A custom hook can implement that policy.
+      next if input["error"] && plan.fetch("error", "_") == "_"
       values = {}
       %w[value error].each do |field|
         name = plan[field]

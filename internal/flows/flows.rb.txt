@@ -64,6 +64,9 @@ SHIFTER_FLOWS
         case step.fetch("op")
         when "run"
           invoke(step)
+        when "input"
+          values = invoke(step)
+          return [501, {}, []] unless values.is_a?(Hash) && !values.fetch(step.fetch("result"), nil).nil?
         when "finish"
           key = step.fetch("key")
           return response(invoke(step)) unless @shared.key?(key)

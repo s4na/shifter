@@ -38,6 +38,9 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			}
 			flush("finish")
 			falls = false
+		case *ast.DeferStmt:
+			flush("run")
+			steps = append(steps, Step{Op: "defer", Key: b.hook("defer", n.Pos(), n.End(), "")})
 		case *ast.RangeStmt:
 			flush("run")
 			loop, err := b.loop(n, depth)

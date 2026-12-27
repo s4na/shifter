@@ -339,6 +339,32 @@ Use the variable names from `rows.source`, `rows.members` and, when present,
 Review the source of each collection and preserve authorization in the
 surrounding hooks. A row filter cannot establish who may see the data.
 
+## Run cleanup when the handler exits
+
+Run the [cleanup test](../internal/flows/cleanup_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestCleanupRunsAtHandlerExit$' ./internal/flows
+```
+
+Expect the test to pass. It compares the status and order of calls on
+POST and DELETE, including a return inside a loop. It also checks that
+cleanup still runs on a Ruby exception.
+
+For `defer resource.Close()` or `defer release(resource)`, the resource must
+be a variable declared inside the handler. The second form requires a
+local function. Implement the `defer` hook by capturing the current value
+and returning a callable that takes no arguments. For example, use
+`->(_env, state) { file = state.fetch(:file); -> { file.close } }`.
+Check the actual call yourself. Only use this for cleanup that does not
+write a response or recover a panic.
+
+The generated handler invokes the hook when it reaches the statement.
+It runs the returned callables in reverse order at handler exit, before
+returning to the wrapper. It ignores their return values. A non-callable
+result stops the handler with 501 and runs earlier cleanup. Exceptions
+propagate after cleanup. If cleanup raises, the last exception wins.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one
@@ -349,7 +375,7 @@ of the preceding assignment against nil, a boolean or a string. More complex
 conditions need a predicate hook. A plan requires a supported range loop or a branch
 with a supported comparison, early return check, display call or fixed reply.
 
-Other loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
+Other loops and deferred calls, `switch`, `select`, goroutines, nested functions and branches
 nested more than 24 levels are excluded. Review skipped entries under
 `parts.flows.report.issues`. For those routes, supply a complete handler.
 There is no standalone flows command or reverse conversion.

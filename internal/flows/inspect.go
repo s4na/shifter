@@ -129,8 +129,8 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	if h.Body == nil || pkg.Replaced(h.Body, h.Writer) {
 		return Flow{}, "expected a local handler using its original writer"
 	}
-	if !supported(h.Body) {
-		return Flow{}, "expected straight-line steps, if, range and return without jumps or nested functions"
+	if !supported(pkg, h.Body) {
+		return Flow{}, "unsupported jumps, control flow, deferred call or nested function"
 	}
 	b := builder{Package: pkg, h: h, known: known, method: stableMethod(pkg, h)}
 	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
@@ -156,11 +156,13 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	return b.flow, ""
 }
 
-func supported(body *ast.BlockStmt) bool {
+func supported(pkg *gohandler.Package, body *ast.BlockStmt) bool {
 	ok := true
 	ast.Inspect(body, func(n ast.Node) bool {
-		switch n.(type) {
-		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.ForStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
+		switch x := n.(type) {
+		case *ast.DeferStmt:
+			ok = ok && pkg.LocalCleanup(body, x.Call)
+		case *ast.FuncLit, *ast.GoStmt, *ast.ForStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
 			ok = false
 		}
 		return ok

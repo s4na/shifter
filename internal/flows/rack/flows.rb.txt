@@ -164,13 +164,32 @@ SHIFTER_FLOWS
     end
 
     def call(plan)
-      inner = -> { run(plan.fetch("steps")) || [501, {}, []] }
+      inner = -> { handle(plan.fetch("steps")) }
       return inner.call unless plan.key?("wrapper")
 
       response(@calls.fetch(plan.fetch("wrapper")).call(@env, @state, inner))
     end
 
     private
+
+    # Cleanup runs at handler exit, before control returns to a wrapper.
+    # A loop or an early exit from a nested branch must not drain it early.
+    def handle(steps)
+      previous, @cleanups = @cleanups, []
+      run(steps) || [501, {}, []]
+    ensure
+      pending, @cleanups = @cleanups, previous
+      failure = nil
+      pending.reverse_each do |task|
+        begin
+          task.call
+        rescue Exception => error
+          # Finish unwinding, then propagate the last exception.
+          failure = error
+        end
+      end
+      raise failure if failure
+    end
 
     def response(value)
       return value if value.is_a?(Array) && value.length == 3
@@ -180,6 +199,10 @@ SHIFTER_FLOWS
     def run(steps, checked = nil)
       steps.each do |step|
         case step.fetch("op")
+        when "defer"
+          cleanup = invoke(step)
+          return [501, {}, []] unless cleanup.respond_to?(:call)
+          @cleanups << cleanup
         when "rows"
           return [501, {}, []] unless collect_rows(step.fetch("rows"), invoke(step))
         when "range"

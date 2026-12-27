@@ -165,6 +165,22 @@ func (v *vm) render(args []any) any {
 	} else if s, ok := data.(string); ok {
 		body = s
 	} else {
+		if record, ok := data.(*object); ok {
+			supported(v.models[record.name] != nil && record.primary != "")
+			// Rails' default renderer exposes database attributes. Never include
+			// instance variables or replace an application-defined getter.
+			fields := hash()
+			for _, field := range record.attrs.Keys {
+				name := field.(string)
+				if strings.HasPrefix(name, "@") {
+					continue
+				}
+				_, custom := v.methods[key{record.name, name, false}]
+				supported(!custom)
+				fields.Put(name, record.attrs.Data[field])
+			}
+			data = fields
+		}
 		body = strings.NewReplacer("<", "\\u003c", ">", "\\u003e", "&", "\\u0026", "\u2028", "\\u2028", "\u2029", "\\u2029").Replace(jsonText(data))
 	}
 	v.status = status

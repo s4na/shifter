@@ -11,7 +11,7 @@ class StampsController < ActionController::API
 
   def create
     stamp = Stamp.create!(stamp_params)
-    render json: stamp.slice(:id, :shade), status: :created
+    render json: stamp, status: :created
   end
 
   def show

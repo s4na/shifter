@@ -8,6 +8,7 @@ import (
 func TestOnlyARefusalMayUseTheWriterBeforeSuccess(t *testing.T) {
 	const src = `package web
 import "net/http"
+func headerValue(w http.ResponseWriter) string {w.WriteHeader(409);return "yes"}
 func allow(w http.ResponseWriter,r *http.Request) bool {CHECK}
 func install(m *http.ServeMux){
  m.HandleFunc("GET /draft",func(w http.ResponseWriter,r *http.Request){
@@ -26,6 +27,8 @@ func install(m *http.ServeMux){
 		{"loop success", `for _,x:=range r.Header.Values("Accept"){if x=="text/plain"{return true}};w.WriteHeader(406);return false`, "", true},
 		{"previous write", guarded, `w.WriteHeader(202)`, false},
 		{"previous helper", guarded, `configure(w)`, false},
+		{"header value", guarded, `w.Header().Set("X-Test",headerValue(w))`, false},
+		{"cookie value", guarded, `http.SetCookie(w,&http.Cookie{Name:"test",Value:headerValue(w)})`, false},
 		{"both paths", `w.WriteHeader(201);if r.Method=="GET"{return true}; w.WriteHeader(401);return false`, "", false},
 		{"success write", `w.WriteHeader(401);return true`, "", false},
 		{"shadowed false", `false:=true;w.WriteHeader(401);return false`, "", false},

@@ -49,6 +49,30 @@ equiv reproduce-shifter-project --shifter "$out/shifter" \
 [2 つの経路をつなぐ例](rails-flows.ja.md#2-つの経路をつないで応答を比べる)で
 不足する処理を補い、応答を比べられます。
 
+## 各経路に処理が割り当てられたか確かめる
+
+`--require-endpoints` が使える版の Equivalence を用意します。
+先ほどの `equiv` コマンドにこのオプションを加えると、`unknown 19 endpoints 0/2` と表示され、終了コードは 2 です。
+19 ファイルは一致しましたが、2 経路とも作業が残っています。次はレコードを保存する API で試します。
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project to-go demo/writes "$out/server"
+equiv reproduce-shifter-project --shifter "$out/shifter" \
+  --ruby "$(ruby -rrbconfig -e 'puts RbConfig.ruby')" \
+  --root "$out/server" --source demo/writes \
+  --require-endpoints --json "$out/coverage.json"
+```
+
+`reproduced 12 endpoints 6/6` と表示され、終了コードは 0 です。
+12 ファイルが一致し、登録された 6 経路すべてに生成した処理が割り当てられています。
+手書きの処理が必要な経路やアプリの要確認事項が残っていると、結果は `unknown` です。
+経路のパターンを区別できない場合は、処理の割り当て件数が表示されません。
+
+元の経路をすべて見つけたか、処理の結果が同じかは、この検査では分かりません。
+[書き込みのデモ](applications.ja.md#レコードを作成更新削除する)で 3 段階の HTTP 応答と保存後の行を比較できます。
+
 ## 先にレポートを読む
 
 出力先を省くと JSON を表示します。`application.routes`、`application.endpoints`、`application.issues` を一緒に確認します。

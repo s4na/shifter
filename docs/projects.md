@@ -52,6 +52,31 @@ Both routes still need authorization, data and session handling. Follow
 [the connected example](rails-flows.md#compare-two-connected-routes)
 to supply the missing code and compare the responses.
 
+## Check whether each route has a handler
+
+Use a version of Equivalence with `--require-endpoints`. Adding it to the
+previous command gives `unknown 19 endpoints 0/2` and exit code 2. All 19
+files matched, but both routes need work. Try an API that saves records.
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project to-go demo/writes "$out/server"
+equiv reproduce-shifter-project --shifter "$out/shifter" \
+  --ruby "$(ruby -rrbconfig -e 'puts RbConfig.ruby')" \
+  --root "$out/server" --source demo/writes \
+  --require-endpoints --json "$out/coverage.json"
+```
+
+Expect `reproduced 12 endpoints 6/6` and exit code 0. Equivalence matched
+all 12 files and checked the handler assignments for all six registered
+routes. Manual slots or unresolved application issues give `unknown`.
+If a route pattern is ambiguous, Equivalence omits the endpoint counts.
+
+This check cannot tell whether Shifter found every source route or whether
+the handlers behave the same. Follow the [write demo](applications.md#create-update-and-delete-records)
+to compare HTTP responses and committed rows at all three stages.
+
 ## Read the report first
 
 With no output directory, the command prints JSON. Inspect

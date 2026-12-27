@@ -50,8 +50,17 @@ var goReplies string
 
 // Rails reads explicit controller replies independently of route discovery.
 func Rails(root string) (RailsReport, error) {
+	files, err := railsparse.Controllers(root)
+	if err != nil {
+		return RailsReport{}, err
+	}
+	return InspectRails(files)
+}
+
+// InspectRails locates replies in the supplied controller snapshot.
+func InspectRails(files map[string]string) (RailsReport, error) {
 	program := railsparse.WithSyntax(replyReader)
-	r, err := railsparse.Controllers[RailsReport](root, "Rails response analysis", program)
+	r, err := railsparse.Analyze[RailsReport]("Rails response analysis", program, files)
 	if err != nil {
 		return RailsReport{}, err
 	}

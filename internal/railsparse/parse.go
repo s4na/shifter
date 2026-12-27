@@ -25,22 +25,21 @@ func WithSyntax(programs ...string) string {
 	return syntax + "\n" + strings.Join(programs, "\n")
 }
 
-// Controllers scans ordinary controller directories and single-file examples.
-func Controllers[T any](root, label, program string) (T, error) {
-	var zero T
+// Controllers reads a single source snapshot for all controller analyses.
+func Controllers(root string) (map[string]string, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return zero, err
+		return nil, err
 	}
 	defer dir.Close()
 	files, err := Files(dir, nil, "app/controllers", "controller.rb")
 	if err != nil {
-		return zero, err
+		return nil, err
 	}
 	if len(files) == 0 {
-		return zero, fmt.Errorf("expected Ruby sources in app/controllers or controller.rb")
+		return nil, fmt.Errorf("expected Ruby sources in app/controllers or controller.rb")
 	}
-	return Analyze[T](label, program, files)
+	return files, nil
 }
 
 // Analyze runs an embedded reader outside the input directory. No user

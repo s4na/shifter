@@ -157,7 +157,10 @@ take priority over the JSON body.
 key matching the model. Rendering a record directly exposes its columns.
 Use `slice` to select public fields. Custom record serialization is
 unsupported. Use SQLite 3.35 or newer for `RETURNING`. Callbacks,
-custom setters and model validations are outside this subset.
+custom setters and model validations are outside this subset. Set a fixed
+table or key with a literal assignment to `self.table_name` or
+`self.primary_key`. Overrides of these methods stop conversion because the
+generated SQL uses the registered table and key directly.
 
 ```sh
 out=$(mktemp -d)

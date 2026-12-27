@@ -135,7 +135,7 @@ module Declarations
       prior = lineage(owner).any? { |base| @filters[[base, key]] }
       reject(arg, "missing or duplicate callback registration") unless prior == skip
       @filters[[owner, key]] = true unless skip
-      register("before", owner, "#{quote(key)}, #{only}, #{except}, #{skip}, #{test}")
+      register("before", owner, "#{quote(key)}, #{only}, #{except}, #{skip}, #{test}, #{options.key?("unless")}")
     end
   end
 

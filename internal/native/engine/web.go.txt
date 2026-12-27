@@ -18,15 +18,56 @@ type bodyView struct{}
 type callback struct {
 	name         string
 	only, except []string
-	skip         bool
+	skip, unless bool
 	test         func(*frame) any
 }
 
-func (v *vm) before(owner, name string, only, except []string, skip bool, condition func(*frame) any) {
-	v.callbacks[owner] = append(v.callbacks[owner], callback{name, only, except, skip, condition})
+func (v *vm) before(owner, name string, only, except []string, skip bool, condition func(*frame) any, unless bool) {
+	v.callbacks[owner] = append(v.callbacks[owner], callback{name, only, except, skip, unless, condition})
 }
-func (cb callback) enabled(f *frame, action string) bool {
-	return (len(cb.only) == 0 || slices.Contains(cb.only, action)) && !slices.Contains(cb.except, action) && (cb.test == nil || truth(cb.test(f)))
+
+// An unconditional skip removes a callback at registration time. No
+// predicates on the removed callback, including earlier skips, can run.
+func (v *vm) filters(chain []string) []callback {
+	var filters []callback
+	for _, base := range slices.Backward(chain) {
+		for _, cb := range v.callbacks[base] {
+			if cb.skip && len(cb.only) == 0 && len(cb.except) == 0 && cb.test == nil {
+				filters = slices.DeleteFunc(filters, func(s callback) bool { return s.name == cb.name })
+				continue
+			}
+			filters = append(filters, cb)
+		}
+	}
+	return filters
+}
+
+// Active Support evaluates if predicates before unless predicates. A
+// conditional skip adds an inverted predicate to the opposite group.
+// The compiler already negates each explicit unless test.
+func (cb callback) enabled(f *frame, action string, rest []callback) bool {
+	if len(cb.only) != 0 && !slices.Contains(cb.only, action) {
+		return false
+	}
+	for _, negative := range []bool{false, true} {
+		if negative && slices.Contains(cb.except, action) {
+			return false
+		}
+		if cb.test != nil && cb.unless == negative && !truth(cb.test(f)) {
+			return false
+		}
+		for _, skip := range rest {
+			if !skip.skip || skip.name != cb.name {
+				continue
+			}
+			if !negative && len(skip.except) != 0 && !slices.Contains(skip.except, action) ||
+				negative && slices.Contains(skip.only, action) ||
+				skip.test != nil && skip.unless != negative && truth(skip.test(f)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (f *frame) process(action string) {
@@ -45,15 +86,9 @@ func (f *frame) process(action string) {
 			panic(err)
 		}
 	}()
-	var filters []callback
-	for _, base := range slices.Backward(chain) {
-		filters = append(filters, v.callbacks[base]...)
-	}
+	filters := v.filters(chain)
 	for i, cb := range filters {
-		if cb.skip || !cb.enabled(f, action) {
-			continue
-		}
-		if slices.ContainsFunc(filters[i+1:], func(s callback) bool { return s.skip && cb.name == s.name && s.enabled(f, action) }) {
+		if cb.skip || !cb.enabled(f, action, filters[i+1:]) {
 			continue
 		}
 		f.invoke(cb.name, nil, nil)

@@ -278,6 +278,35 @@ func (g *goScan) walk(fn *ast.FuncDecl, env goStrings) {
 	g.active[fn] = false
 }
 
+// The same declaration can create a new router on each call or iteration.
+// Key local bindings by the traversal step, keeping passed-in routers separate
+// from allocations. Treat aliases conservatively when their source is unclear.
+func (g *goScan) localBindings(stmt ast.Stmt) {
+	record := func(id *ast.Ident) {
+		if obj := g.info.Defs[id]; obj != nil {
+			g.receivers[obj] = fmt.Sprintf("%d@%d", obj.Pos(), g.steps)
+		}
+	}
+	switch s := stmt.(type) {
+	case *ast.AssignStmt:
+		if s.Tok == token.DEFINE {
+			for _, lhs := range s.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok {
+					record(id)
+				}
+			}
+		}
+	case *ast.DeclStmt:
+		if decl, ok := s.Decl.(*ast.GenDecl); ok && decl.Tok == token.VAR {
+			for _, spec := range decl.Specs {
+				for _, id := range spec.(*ast.ValueSpec).Names {
+					record(id)
+				}
+			}
+		}
+	}
+}
+
 func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 	for _, stmt := range block.List {
 		g.steps++
@@ -287,6 +316,7 @@ func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 			}
 			return
 		}
+		g.localBindings(stmt)
 		if call := directCall(stmt); call != nil {
 			if fn := g.helpers[g.called(call)]; registration(call) || fn != nil {
 				for _, x := range call.Args {

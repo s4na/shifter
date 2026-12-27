@@ -10,7 +10,7 @@
 out=$(mktemp -d)
 mkdir -p "$out/shop/app/models" "$out/storage"
 cat > "$out/shop/app/models/shelf.rb" <<'RUBY'
-class Shelf < ApplicationRecord
+class Shelf < ActiveRecord::Base
   scope :available, ->(area) { where(area: area, closed: false).order(:id) }
 end
 RUBY
@@ -46,6 +46,6 @@ go test -count=1 ./internal/queries
 
 ## 変換対象
 
-- Rails は標準の英語のテーブル名を使うトップレベルのモデルが対象です。スコープのラムダ内にある単純な `where`、`where.not`、`order` の連鎖を扱います。関連、結合、動的な条件、独自の型変換、配列の展開、暗黙の絞り込みには対応しません。独自のモジュールや設定で追加される条件は検出できない場合があります。
+- Rails は標準の英語のテーブル名を使うトップレベルのモデルが対象です。`ActiveRecord::Base` の直下か、同クラスを継承した抽象クラス `ApplicationRecord` の直下であることを確認します。親クラスを `app/models` で確認できない場合は除外します。スコープのラムダ内にある単純な `where`、`where.not`、`order` の連鎖を扱います。関連、結合、動的な条件、独自の型変換、配列の展開、暗黙の絞り込みには対応しません。独自のモジュールや設定で追加される条件は検出できない場合があります。
 - Go は `Query`、`QueryRow` とそれぞれの `Context` 版の呼び出しを名前で探します。パッケージ内の定数を解決し、匿名の `?` を使う単一の SELECT を扱います。動的な組み立て、可変長引数の展開、複文、コメント、未対応の関数は除きます。SQL の妥当性や呼び出し先の型、実行経路は保証しません。
 - [公開アプリの検索式で検証した範囲](EVALUATIONS.md) を確認してください。

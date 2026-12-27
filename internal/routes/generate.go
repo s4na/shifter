@@ -1,29 +1,37 @@
 package routes
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"maps"
+	"slices"
 	"strings"
 )
 
 //go:embed router.go.txt
 var goRouter []byte
 
+//go:embed defaults.go.txt
+var goDefaults string
+
 //go:embed router.rb.txt
 var railsRouter []byte
 
 func Inspect(direction, root string) (Report, error) {
-	var source Report
-	var err error
-	switch direction {
-	case "to-go":
-		source, err = Rails(root)
-	case "to-rails":
-		source, err = Go(root)
-	default:
+	if direction != "to-go" && direction != "to-rails" {
 		return Report{}, fmt.Errorf("to-go または to-rails を指定してください")
+	}
+	source, generated, err := generatedRoutes(direction, root)
+	if generated || err != nil {
+		return source, err
+	}
+	if direction == "to-go" {
+		source, err = Rails(root)
+	} else {
+		source, err = Go(root)
 	}
 	if err != nil {
 		return Report{}, err
@@ -46,20 +54,28 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 	if len(report.Issues) > 0 && !partial {
 		return nil, fmt.Errorf("未対応の宣言が %d 件あります。出力先を省略して内容を確認してください", len(report.Issues))
 	}
-	manifest, err := json.MarshalIndent(report, "", "  ")
+	if err := validateReport(report); err != nil {
+		return nil, err
+	}
+	if report.Issues == nil {
+		report.Issues = []Issue{}
+	}
+	manifest, err := json.MarshalIndent(routeManifest{routerFormat, report}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"routes.json": append(manifest, '\n')}
+	manifest = append(manifest, '\n')
+	files := map[string][]byte{"routes.json": manifest}
+	digest := sha256.Sum256(manifest)
 	switch direction {
 	case "to-go":
 		code, err := emitGoRoutes(report.Routes)
 		if err != nil {
 			return nil, err
 		}
-		files["router.go"] = code
+		files["router.go"] = fmt.Appendf(code, "// routes.json SHA-256: %x\n", digest)
 	case "to-rails":
-		files["config/routes.rb"] = railsSource(report.Routes)
+		files["config/routes.rb"] = fmt.Appendf(railsSource(report.Routes), "# routes.json SHA-256: %x\n", digest)
 	default:
 		return nil, fmt.Errorf("unknown direction")
 	}
@@ -70,6 +86,7 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 // language tooling. The JSON report is for review and is never loaded at boot.
 func emitGoRoutes(routes []Route) ([]byte, error) {
 	var out strings.Builder
+	var useDefaults bool
 	for _, r := range routes {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
@@ -83,10 +100,24 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 			parts[1] = "{$}"
 		}
 		pattern := r.Method + " " + strings.Join(parts, "/")
-		fmt.Fprintf(&out, "mux.Handle(%q, bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d}))\n",
-			pattern, r.Method, r.Path, r.Target, r.File, r.Line)
+		handler := fmt.Sprintf("bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d})",
+			r.Method, r.Path, r.Target, r.File, r.Line)
+		if len(r.Defaults) > 0 {
+			useDefaults = true
+			values := make(map[string]string)
+			for key, d := range r.Defaults {
+				values[key] = d.Value
+			}
+			handler = fmt.Sprintf("withDefaults(%s, %#v)", handler, values)
+		}
+		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
-	return format.Source([]byte(strings.Replace(string(goRouter), "// registrations", out.String(), 1)))
+	source := string(goRouter)
+	// Preserve byte-for-byte verification of routers without defaults.
+	if useDefaults {
+		source += goDefaults
+	}
+	return format.Source([]byte(strings.Replace(source, "// registrations", out.String(), 1)))
 }
 
 // Escape interpolation in double-quoted Ruby strings, including in source filenames.
@@ -107,6 +138,18 @@ func railsSource(routes []Route) []byte {
 		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d), format: false",
 			verb, rubyString(r.Path), via, rubyString(r.Method),
 			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line)
+		if len(r.Defaults) > 0 {
+			var pairs []string
+			for _, key := range slices.Sorted(maps.Keys(r.Defaults)) {
+				d := r.Defaults[key]
+				value := rubyString(d.Value)
+				if d.Symbol {
+					value = ":" + d.Value
+				}
+				pairs = append(pairs, key+": "+value)
+			}
+			fmt.Fprintf(&out, ", defaults: { %s }", strings.Join(pairs, ", "))
+		}
 		// A dot within a Go wildcard belongs to the value, not a format suffix.
 		var constraints []string
 		for _, part := range strings.Split(r.Path, "/") {

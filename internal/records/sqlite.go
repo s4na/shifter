@@ -19,6 +19,10 @@ func SQLite(source []byte) (Report, error) {
 	if err != nil {
 		return out, err
 	}
+	reserved, err := reservedAttributes()
+	if err != nil {
+		return out, err
+	}
 	tables := map[string]bool{}
 	for _, s := range stmts {
 		line := s[0].line
@@ -37,7 +41,7 @@ func SQLite(source []byte) (Report, error) {
 				return Report{}, fmt.Errorf("line %d: ambiguous duplicate table", line)
 			}
 			tables[key] = true
-			table, issue := sqliteTable(name, s, line)
+			table, issue := sqliteTable(name, s, line, reserved)
 			if issue.Reason != "" {
 				out.Issues = append(out.Issues, issue)
 				continue
@@ -159,7 +163,7 @@ func (s *sqliteTokens) before(delimiter string) sqliteTokens {
 	return body
 }
 
-func sqliteTable(name string, s sqliteTokens, line int) (Table, Issue) {
+func sqliteTable(name string, s sqliteTokens, line int, reserved map[string]bool) (Table, Issue) {
 	table := Table{Name: name}
 	fields := s.before(")")
 	keyRequired := false
@@ -196,6 +200,9 @@ func sqliteTable(name string, s sqliteTokens, line int) (Table, Issue) {
 			col, isKey, rowid := sqliteColumn(f)
 			if col.Name == "" || col.Kind == "" {
 				return Table{}, Issue{n, "unsupported column name, type or constraint"}
+			}
+			if reserved[col.Name] {
+				return Table{}, Issue{n, "column conflicts with an Active Record method"}
 			}
 			lower := strings.ToLower(col.Name)
 			if _, exists := names[lower]; exists {

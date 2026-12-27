@@ -6,14 +6,22 @@ import (
 	"strings"
 )
 
+// Default keeps the Ruby value type for a return trip. Go path parameters
+// expose the string representation of both strings and symbols.
+type Default struct {
+	Value  string `json:"value"`
+	Symbol bool   `json:"symbol,omitempty"`
+}
+
 // Route identifies a dispatch target, not a translation of its implementation.
 // Path uses :name for one segment, *name for a trailing catch-all.
 type Route struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Target string `json:"target"`
-	File   string `json:"file"`
-	Line   int    `json:"line"`
+	Method   string             `json:"method"`
+	Path     string             `json:"path"`
+	Target   string             `json:"target"`
+	File     string             `json:"file"`
+	Line     int                `json:"line"`
+	Defaults map[string]Default `json:"defaults,omitempty"`
 }
 
 type Issue struct {
@@ -28,9 +36,10 @@ type Report struct {
 }
 
 var (
-	verb     = regexp.MustCompile("^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$")
-	literal  = regexp.MustCompile("^[a-zA-Z0-9_.~-]+$")
-	variable = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
+	defaultName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
+	verb        = regexp.MustCompile("^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$")
+	literal     = regexp.MustCompile("^[a-zA-Z0-9_.~-]+$")
+	variable    = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
 )
 
 // Check the common grammar before handing paths to a second router. In

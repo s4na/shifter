@@ -74,3 +74,17 @@ func TestSQLiteRejectsBrokenOrStaleDump(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLiteSkipsReservedAttributes(t *testing.T) {
+	r, err := SQLite([]byte("CREATE TABLE good(id INTEGER PRIMARY KEY, type TEXT);\nCREATE TABLE bad(id INTEGER PRIMARY KEY, save TEXT);\nCREATE TABLE broken(attributes INTEGER PRIMARY KEY);"))
+	if err != nil || len(r.Tables) != 1 || r.Tables[0].Name != "good" || len(r.Issues) != 2 || r.Issues[0].Line != 2 || r.Issues[1].Line != 3 {
+		t.Fatal(err, r)
+	}
+	if _, err := Generate("to-rails", r, false); err == nil {
+		t.Fatal("failed to stop on reserved names")
+	}
+	files, err := Generate("to-rails", r, true)
+	if err != nil || strings.Count(string(files["shifted_records.rb"]), "class ") != 1 {
+		t.Fatal(err, r)
+	}
+}

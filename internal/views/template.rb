@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+class Template
+  include Values
+  attr_reader :line
+
+  def compile(source)
+    @line = 1
+    tree = Prism.parse(source)
+    require_shape(tree.success? && tree.data_loc.nil?, "invalid or incomplete view")
+    build(tree.value.statements)
+  end
+
+  def build(body)
+    require_shape(body.is_a?(Prism::StatementsNode) && !body.body.empty?, "expected builder statements")
+    fields = {}
+    body.body.each do |statement|
+      @line = statement.location.start_line
+      require_shape(statement.is_a?(Prism::CallNode) && statement.call_operator_loc&.slice == "." &&
+                    path(statement.receiver) == ["json"], "expected a direct builder call")
+      name = statement.name.to_s
+      args = statement.arguments&.arguments.to_a
+      block = statement.block
+      case name
+      when "call", "extract!"
+        require_shape(!block && args.size >= 2)
+        base = lookup(args.first)
+        args.drop(1).each do |attr|
+          field = symbol(attr)
+          add(fields, field, { op: "lookup", path: base + [field] })
+        end
+      when "partial!", "array!", "cache!"
+        require_shape(body.body.one?, "mixed root declarations")
+        return root(name, args, block)
+      else
+        require_shape(!%w[initialize method_missing send object_id instance_eval instance_exec __id__ __send__].include?(name))
+        add(fields, key(name), field_value(args, block))
+      end
+    end
+    { op: "object", fields: fields }
+  end
+
+  def add(fields, name, node)
+    require_shape(!fields.key?(name), "duplicate output key")
+    fields[name] = node
+  end
+
+  def root(name, args, block)
+    case name
+    when "cache!"
+      # JSON shape only, with caching disabled. Reject computed cache keys.
+      require_shape(args.one? && parameters(block).empty?)
+      cache_key(args.first)
+      build(block.body).merge(uncached: true)
+    when "array!"
+      block ? array(args, block) : inline(args, "collection")
+    when "partial!"
+      require_shape(!block)
+      if args.one?
+        opts = options(args.first)
+        require_shape(opts.keys.sort == %w[as collection partial])
+        return partial("collection", opts["partial"], symbol(opts["as"]), opts["collection"])
+      end
+      require_shape(args.size == 2)
+      opts = options(args.last)
+      require_shape(opts.size == 1)
+      local, source = opts.first
+      require_shape(!%w[as cached collection locals partial layout handlers formats].include?(local))
+      partial("partial", args.first, local, source)
+    end
+  end
+
+  def partial(op, view, local, source)
+    require_shape(local != "json")
+    { op: op, view: partial_name(view), local: local, path: lookup(source) }
+  end
+
+  def inline(args, op)
+    require_shape(args.size == 2)
+    opts = options(args.last)
+    require_shape(opts.keys.sort == %w[as partial])
+    partial(op, opts["partial"], symbol(opts["as"]), args.first)
+  end
+
+  def array(args, block)
+    params = parameters(block)
+    require_shape(args.one? && params.size == 1 && params.first != "json")
+    { op: "array", path: lookup(args.first), local: params.first, item: build(block.body) }
+  end
+
+  def field_value(args, block)
+    if block
+      return array(args, block) unless args.empty?
+      require_shape([[], ["json"]].include?(parameters(block)))
+      return build(block.body)
+    end
+    return value(args.first) if args.one?
+    inline(args, "inline")
+  end
+end
+
+files = JSON.parse(STDIN.read)
+views = {}
+issues = []
+files.each do |file, source|
+  name = file.delete_prefix("app/views/")
+  reader = Template.new
+  begin
+    raise Unsupported, "expected a JSON view" unless name.end_with?(".json.jbuilder")
+    views[name] = reader.compile(source)
+  rescue Unsupported => error
+    issues << { file: file, line: reader.line || 1, reason: error.message }
+  end
+end
+puts JSON.generate(views: views, issues: issues)

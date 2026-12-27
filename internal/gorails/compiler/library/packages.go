@@ -31,7 +31,9 @@ var packageFunctions = map[string][]string{
 	"sha256":  {"Sum256"},
 	"slices":  {"Contains"},
 	"strconv": {"Itoa", "Atoi", "FormatInt", "ParseInt"},
-	"strings": {"TrimSpace", "TrimSuffix", "TrimPrefix", "HasPrefix", "HasSuffix", "Contains", "CutPrefix", "ToUpper", "ToLower", "Join", "Split", "Repeat"},
+	"strings": {"TrimSpace", "TrimSuffix", "TrimPrefix", "HasPrefix", "HasSuffix", "Contains", "CutPrefix", "ToUpper", "ToLower", "Join", "Split", "Repeat",
+		"TrimLeft", "ReplaceAll", "Cut", "EqualFold"},
+	"url": {"QueryEscape", "QueryUnescape", "PathEscape", "PathUnescape"},
 }
 
 var packageValues = map[string][]string{

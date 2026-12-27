@@ -2,9 +2,6 @@
 
 class ShiftedProgram
   class IntegerParseError < StandardError
-    ESCAPES = { '"' => '\"', "\\" => "\\\\", "\a" => '\a', "\b" => '\b', "\f" => '\f',
-                "\n" => '\n', "\r" => '\r', "\t" => '\t', "\v" => '\v' }.freeze
-
     def initialize(text, reason)
       @text = text
       @reason = reason
@@ -15,28 +12,8 @@ class ShiftedProgram
       equal?(other)
     end
 
-    # Quote only if a caller asks for the error message. A malformed byte
-    # is escaped independently, even inside an otherwise valid UTF-8 string.
     def to_s
-      out = +'strconv.ParseInt: parsing "'
-      @text.dup.force_encoding(Encoding::UTF_8).each_char do |char|
-        out << escape(char)
-      end
-      out << '": ' << @reason
-    end
-
-    private
-
-    def escape(char)
-      return format('\x%02x', char.getbyte(0)) unless char.valid_encoding?
-      return ESCAPES[char] if ESCAPES.key?(char)
-      return char if char.match?(/[ \p{L}\p{M}\p{N}\p{P}\p{S}]/)
-
-      case char.ord
-      when 0..127 then format('\x%02x', char.ord)
-      when 128..65535 then format('\u%04x', char.ord)
-      else format('\U%08x', char.ord)
-      end
+      "strconv.ParseInt: parsing #{ErrorText.quote(@text)}: #{@reason}"
     end
   end
 

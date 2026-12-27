@@ -21,21 +21,23 @@ type Problem struct {
 }
 
 type Report struct {
-	Format         string         `json:"format"`
-	Target         string         `json:"target"`
-	Production     bool           `json:"production,omitempty"`
-	Result         string         `json:"result"`
-	Routes         int            `json:"routes"`
-	GeneratedFiles int            `json:"generated_files"`
-	Schema         string         `json:"schema,omitempty"`
-	SourceFiles    int            `json:"source_files,omitempty"`
-	Types          int            `json:"types,omitempty"`
-	MethodsChecked int            `json:"methods_checked,omitempty"`
-	Blocked        []int          `json:"blocked_routes,omitempty"`
-	Pending        []int          `json:"unchecked_routes,omitempty"`
-	Unchecked      map[string]int `json:"unchecked,omitempty"`
-	Problems       []Problem      `json:"problems"`
-	Scope          string         `json:"scope"`
+	Format           string         `json:"format"`
+	Target           string         `json:"target"`
+	Production       bool           `json:"production,omitempty"`
+	Result           string         `json:"result"`
+	Routes           int            `json:"routes"`
+	GeneratedFiles   int            `json:"generated_files"`
+	Schema           string         `json:"schema,omitempty"`
+	SourceFiles      int            `json:"source_files,omitempty"`
+	Types            int            `json:"types,omitempty"`
+	MethodsChecked   int            `json:"methods_checked,omitempty"`
+	HelpersChecked   int            `json:"helpers_checked,omitempty"`
+	DependencyIssues int            `json:"dependency_issues,omitempty"`
+	Blocked          []int          `json:"blocked_routes,omitempty"`
+	Pending          []int          `json:"unchecked_routes,omitempty"`
+	Unchecked        map[string]int `json:"unchecked,omitempty"`
+	Problems         []Problem      `json:"problems"`
+	Scope            string         `json:"scope"`
 }
 
 func (r *Report) problem(stage, reason string) {
@@ -61,6 +63,15 @@ func (r *Report) pendingRoutes() {
 // Inspect always tries strict generation first, in memory. Diagnostics after
 // failure may be incomplete, even when they find no more source problems.
 func Inspect(target, root string, production bool) (Report, error) {
+	in, err := native.Open(target, root, production, "")
+	if err != nil {
+		return Report{}, err
+	}
+	return InspectInput(in)
+}
+
+func InspectInput(in native.Input) (Report, error) {
+	target, root, production := in.Target, in.Root, in.Production
 	r := Report{Format: "shifter-native-audit-v1", Target: target, Production: production, Result: "blocked", Problems: []Problem{},
 		Scope: "Static generation only. Findings after a failed attempt are partial. Builds, tests and runtime behavior are unverified."}
 	if target != "to-go" && target != "to-rails" || production && target != "to-go" {
@@ -71,7 +82,7 @@ func Inspect(target, root string, production bool) (Report, error) {
 		return r, errors.New("could not open the source directory")
 	}
 	defer dir.Close()
-	files, err := native.Generate(target, root, production)
+	files, err := in.Generate()
 	if err == nil {
 		var manifest struct{ Routes int }
 		if json.Unmarshal(files["shifter-native.json"], &manifest) != nil || manifest.Routes == 0 {
@@ -88,7 +99,7 @@ func Inspect(target, root string, production bool) (Report, error) {
 	if target == "to-go" {
 		r.rails(dir)
 	} else {
-		r.goServer(root)
+		r.goServer(in)
 	}
 	if len(r.Problems) == 0 {
 		r.problem("generation", "strict compilation failed")

@@ -44,7 +44,7 @@ access. Keep all inputs and outputs private.
 
 ## Check the entry point
 
-Use one Go package selected by the host build context. A factory with
+By default, use one Go package selected by the host build context. A factory with
 no arguments creates one ServeMux and returns it directly. A simple
 `main` can also register handlers and pass the mux to `ListenAndServe`.
 A separate `main` must end with a direct call to `ListenAndServe`,
@@ -76,6 +76,42 @@ authentication, early returns, database commits and service failures.
 An unsupported runtime operation can return 500. Earlier writes outside
 a transaction may persist. Successful generation does not prove that
 the original program or the output is correct.
+
+## Include helpers from the same module
+
+Use `--package` to select the server relative to a Go module root. Keep
+the input unchanged during analysis. Run this example in the repository
+root with the development tools installed.
+
+```sh
+go run ./cmd/shifter native --audit --package . to-rails testdata/native-go
+```
+
+Expect `generated` and three routes. Use `.` at the module root or a clean
+relative directory such as `cmd/paint`. To generate the project, remove
+`--audit` and append a fresh output directory. Only this mode reads local
+helper packages. It never downloads modules or follows replacements.
+
+- Use a plain `go.mod` (up to 1 MiB) with an unquoted module path starting
+  with a dotted host and one explicit Go version of 1.22 or later.
+  Earlier defaults can change method-based routing. Avoid `godebug`,
+  nested modules, symlinks, vendor trees and overlapping requirements.
+  Check workspaces and environment overrides separately.
+- Call an exported function directly through a package name or alias.
+  The function must be self-contained. It may use local variables and
+  supported standard functions, but cannot depend on globals, other local
+  functions or writes through arguments. The module mode rejects package
+  initializers, global variable initializers and embedded assets. Helper
+  packages may import only selected standard libraries.
+- The reader allows 4,096 entries and 256 Go source candidates totaling
+  at most 8 MiB per directory. It considers up to 16 directly imported
+  local packages and 256 distinct helper candidates.
+- If generation fails, the audit can still check a helper in isolation.
+  `helpers_checked` counts distinct helpers checked for the registered
+  declarations. A failing helper is reported at its call site in the entry
+  package. `dependency_issues` counts checks that blocked linking or
+  initialization. Multiple files can have issues in the same package.
+  An absent field means zero in this diagnostic pass.
 
 ## Serve embedded text
 
@@ -138,6 +174,15 @@ stops request handling. Keep credentials out of the source and logs.
   Redis GET and SET, and net/http. Check SQL dialects, key constraints,
   deadlines, external call order and retries separately. The compiler
   does not migrate the database, configuration or startup side effects.
+
+## URL and text operations
+
+The generated code supports `net/url` query and path escaping and unescaping.
+Only query decoding turns a plus into a space. Test errors against nil or
+use `Error()`. Go-specific error types are unsupported. The `strings`
+helpers include `Cut`, `TrimLeft`, `ReplaceAll` (up to 8 MiB of output)
+and `EqualFold`. The generated folding table depends on the Unicode
+version of the Go toolchain used to build Shifter.
 
 ## Arrays, integers and redirects
 

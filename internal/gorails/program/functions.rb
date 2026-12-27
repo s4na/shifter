@@ -159,6 +159,12 @@ class ShiftedProgram
   def string_function(name, args)
     a, b = args
     case name
+    when "Cut"
+      before, separator, after = a.b.partition(b.b)
+      [before.force_encoding(Encoding::UTF_8), after.force_encoding(Encoding::UTF_8), b.empty? || !separator.empty?]
+    when "TrimLeft" then trim_left(a, b)
+    when "ReplaceAll" then replace_all(*args)
+    when "EqualFold" then equal_fold(a, b)
     when "TrimSpace" then a.gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
     when "TrimSuffix" then a.delete_suffix(b)
     when "TrimPrefix" then a.delete_prefix(b)

@@ -2,6 +2,7 @@
 package stdlib
 
 import (
+	"bytes"
 	_ "embed"
 	"maps"
 
@@ -23,7 +24,7 @@ var reference []byte
 
 func Files() map[string][]byte {
 	files := map[string][]byte{
-		"adapters.rb":  adapters,
+		"adapters.rb":  bytes.Join([][]byte{adapters, textHelpers()}, []byte("\n")),
 		"integers.rb":  integers,
 		"logging.rb":   logging,
 		"reference.rb": reference,

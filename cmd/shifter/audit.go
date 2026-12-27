@@ -5,18 +5,41 @@ import (
 	"errors"
 	"io"
 
+	"github.com/s4na/shifter/internal/native"
 	"github.com/s4na/shifter/internal/native/inspection"
 )
 
-func auditCommand(args []string, out io.Writer) error {
-	production := len(args) > 0 && args[0] == "--production"
-	if production {
+func nativeCommand(args []string, out io.Writer) error {
+	audit := len(args) > 0 && args[0] == "--audit"
+	if audit {
 		args = args[1:]
 	}
-	if len(args) != 2 {
-		return errors.New("使い方: shifter native --audit [--production] (to-go | to-rails) 入力ディレクトリ")
+	production := len(args) > 0 && args[0] == "--production"
+	entry := ""
+	if production {
+		args = args[1:]
+	} else if len(args) > 0 && args[0] == "--package" {
+		if len(args) < 2 || args[1] == "" {
+			return errors.New("--package には Go モジュール内の相対パスが必要です")
+		}
+		entry = args[1]
+		args = args[2:]
 	}
-	report, err := inspection.Inspect(args[0], args[1], production)
+	if audit && len(args) != 2 || !audit && len(args) != 3 {
+		return errors.New("使い方: shifter native [--audit] [--production | --package パス] (to-go | to-rails) 入力ディレクトリ [新規ディレクトリ]")
+	}
+	in, err := native.Open(args[0], args[1], production, entry)
+	if err != nil {
+		return err
+	}
+	if !audit {
+		files, err := in.Generate()
+		if err != nil {
+			return err
+		}
+		return writeFiles(args[2], files)
+	}
+	report, err := inspection.InspectInput(in)
 	if err != nil {
 		return err
 	}

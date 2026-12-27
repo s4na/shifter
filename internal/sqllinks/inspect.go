@@ -5,10 +5,7 @@ package sqllinks
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
-	"strconv"
-	"strings"
 
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/layers"
@@ -121,22 +118,6 @@ func (s *scanner) index() map[string]*ast.BlockStmt {
 	return bodies
 }
 
-// Coordinates originate in the same FileSet. Use the physical column,
-// ignoring //line directives, just as the flow scanner does.
-func point(file *token.File, at string) token.Pos {
-	name, coordinates, ok := strings.Cut(at, ":")
-	if !ok || name != file.Name() {
-		return token.NoPos
-	}
-	line, col, ok := strings.Cut(coordinates, ":")
-	i, e := strconv.Atoi(line)
-	j, f := strconv.Atoi(col)
-	if !ok || e != nil || f != nil || i < 1 || i > file.LineCount() || j < 1 {
-		return token.NoPos
-	}
-	return file.LineStart(i) + token.Pos(j-1)
-}
-
 type callPath struct {
 	flow   flows.Flow
 	hook   flows.Hook
@@ -152,7 +133,7 @@ func (s *scanner) trace(f flows.Flow, body *ast.BlockStmt) {
 		if h.Kind == "around" {
 			continue
 		}
-		start, end := point(file, h.Key), point(file, h.End)
+		start, end := source.Point(file, h.Key), source.Point(file, h.End)
 		if !start.IsValid() || !end.IsValid() {
 			s.problem(h.Key, h.Key, "invalid hook span")
 			continue

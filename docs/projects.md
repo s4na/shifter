@@ -58,6 +58,8 @@ affect several layers. Do not add these counts together.
   after porting the surrounding checks and effects. No response is
   attached to a route automatically. For branching handlers, inspect
   [the control flow and required hooks](flows.md) before binding them.
+  You can reuse [path values and integer conversions](path-inputs.md)
+  in later hooks, including a reviewed database call.
 - For a named Go [route table](routes.md), use `--table NAME`. This replaces
   registration discovery. Every entry needs an explicit implementation.
 - Shifter skips absent optional inputs. An available layer with no usable

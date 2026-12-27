@@ -15,6 +15,22 @@ The first command lists modules and all items over the limits. The second
 checks for regressions. The last prints the file and function sizes, imports,
 callers and cyclic edges as JSON. Use it to compare a refactor before and after.
 
+## Start with one module
+
+Use the exact name from the table. Quote Ruby names that contain angle brackets.
+
+```sh
+make report-modules FOCUS=internal/routes
+go run ./cmd/modcheck -focus internal/routes -json
+```
+
+Read the listed files and the contracts of direct dependencies first. The
+report also lists direct callers to test after an interface change. The
+reachable counts follow imports in each direction. They include each known
+module once, excluding the starting module. JSON lists all these names.
+The file size for a Ruby class includes the whole file that contains it.
+Checks against a base always cover the entire project.
+
 ## Read the table
 
 - **LINES** counts physical lines. Go rows cover a package. Ruby rows cover
@@ -38,7 +54,7 @@ between languages or run the inspected source.
 
 The same analyzer reads the merge base and the current tree, including new
 files visible to Git. CI rejects a new edge in a dependency cycle. It also
-rejects growth above **500 lines per file**, **100 per named function** or
+rejects growth above **800 lines per module**, **500 per file**, **100 per named function** or
 **8 direct dependencies per module**. Existing excesses may stay level or
 shrink. A renamed item starts with no allowance. Missing history and parse
 errors fail the check.

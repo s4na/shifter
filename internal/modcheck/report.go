@@ -9,6 +9,7 @@ import (
 )
 
 type Module struct {
+	Sources     []string `json:"sources"`
 	Name        string   `json:"name"`
 	Lines       int      `json:"lines"`
 	Definitions int      `json:"definitions"`
@@ -29,21 +30,24 @@ type analysis struct {
 	imports      graph
 	declarations map[string]graph
 	moduleLines  map[string]int
+	sources      map[string]names
 }
 
 func newAnalysis() *analysis {
 	return &analysis{
 		Report:  Report{Files: map[string]int{}, Functions: map[string]int{}},
-		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{},
+		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{}, sources: map[string]names{},
 	}
 }
 
-func (a *analysis) module(name string, lines int) graph {
+func (a *analysis) module(name, source string, lines int) graph {
 	a.imports.add(name)
 	a.moduleLines[name] += lines
 	if a.declarations[name] == nil {
 		a.declarations[name] = graph{}
+		a.sources[name] = names{}
 	}
+	a.sources[name][source] = true
 	return a.declarations[name]
 }
 
@@ -57,7 +61,7 @@ func (a *analysis) report() Report {
 	for _, name := range slices.Sorted(maps.Keys(a.declarations)) {
 		defs := a.declarations[name]
 		a.Modules = append(a.Modules, Module{
-			Name: name, Lines: a.moduleLines[name], Definitions: len(defs), Groups: defs.groups(),
+			Name: name, Sources: a.sources[name].sorted(), Lines: a.moduleLines[name], Definitions: len(defs), Groups: defs.groups(),
 			Imports: a.imports[name].sorted(), ImportedBy: reverse[name].sorted(),
 		})
 	}

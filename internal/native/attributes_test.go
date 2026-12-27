@@ -94,6 +94,8 @@ func TestRejectUnsafeAttributes(t *testing.T) {
 func TestAttributesRequirePlainClasses(t *testing.T) {
 	for _, src := range []string{
 		"module Brush; attr_reader :size; end",
+		"class Base; attr_reader :shade; end; class Dye < Base; thread_mattr_accessor :shade; end",
+		"class Base; attr_writer :shade; end; class Dye < Base; thread_mattr_accessor :shade; end",
 		"class Dye < ActiveRecord::Base; attr_reader :size; end",
 		"class MarksController < ActionController::API; attr_reader :size; end",
 		"class Problem < StandardError; attr_reader :size; end",

@@ -177,6 +177,11 @@ module Declarations
     when :thread_mattr_accessor
       key = name(one(args, node))
       check_storage_metadata(owner, node, key)
+      # Active Support adds instance methods too. A class-only accessor
+      # must never dispatch to a shadowed reader or writer.
+      if lookup(owner, false, key) || lookup(owner, false, "#{key}=")
+        reject(node, "conflicting thread accessor")
+      end
       register("accessor", owner, quote(key))
     else reject(node, "unsupported class call")
     end

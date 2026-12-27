@@ -13,12 +13,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type httpSession struct {
 	authority string
-	timeout   time.Duration
+	client    *http.Client
 }
 type httpReply struct {
 	ok   bool
@@ -94,15 +95,14 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 				supported(len(args) == 2 || len(args) == 3)
 				address := net.JoinHostPort(args[0].(string), str(args[1]))
 				checkAddress(address)
-				timeout := 5 * time.Second
+				openTimeout := 5 * time.Second
+				timeout := 10 * time.Second
 				if len(args) == 3 {
 					opts := options(args[2], "open_timeout", "read_timeout", "write_timeout")
-					timeout = 0
-					for _, key := range []sym{"open_timeout", "read_timeout", "write_timeout"} {
-						timeout += seconds(opts.Data[key])
-					}
+					openTimeout = seconds(opts.Data[sym("open_timeout")])
+					timeout = seconds(opts.Data[sym("read_timeout")]) + seconds(opts.Data[sym("write_timeout")])
 				}
-				return b(httpSession{address, timeout}), true
+				return startSession(c.v.ctx, address, openTimeout, timeout, b), true
 			}
 		}
 	case *url.URL:
@@ -148,6 +148,37 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 	return nil, false
 }
 
+// Net::HTTP.start opens the connection before the first block effect.
+// Give that very socket to the first request, even if the block delays it.
+func startSession(ctx context.Context, address string, openTimeout, timeout time.Duration, b block) any {
+	dialer := net.Dialer{Timeout: openTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		if op, ok := err.(*net.OpError); ok {
+			if op.Timeout() {
+				raise("Timeout::Error")
+			}
+			if _, ok := op.Err.(*net.DNSError); ok {
+				raise("SocketError")
+			}
+		}
+		raise("SystemCallError")
+	}
+	defer conn.Close()
+	var first sync.Once
+	transport := &http.Transport{MaxResponseHeaderBytes: 65536, DialContext: func(ctx context.Context, network, remote string) (net.Conn, error) {
+		var initial net.Conn
+		first.Do(func() { initial = conn })
+		if initial != nil {
+			return initial, nil
+		}
+		return dialer.DialContext(ctx, "tcp", address)
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return b(httpSession{address, client})
+}
+
 const responseLimit = 8 << 20
 
 func (s httpSession) post(ctx context.Context, args []any) httpReply {
@@ -165,9 +196,7 @@ func (s httpSession) post(ctx context.Context, args []any) httpReply {
 			req.Header.Set(str(k), str(headers.Data[k]))
 		}
 	}
-	// No environmental proxy, redirect, or unbounded response.
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 65536}, Timeout: s.timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := s.client.Do(req)
 	if err != nil {
 		raise("IOError")
 	}

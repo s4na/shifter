@@ -212,3 +212,25 @@ func (s *Server) Init() {
 		}
 	}
 }
+
+func TestGoRouterLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		shared     bool
+	}{
+		{"factory", `func install(){build("/north");build("/south")}
+func build(path string)*Mux { m:=new(Mux); m.HandleFunc("GET "+path, page); return m }`, false},
+		{"loop", `func install(){for _,path:=range []string{"/north","/south"}{var m Mux;m.HandleFunc("GET "+path,page)}}`, false},
+		{"shared", `func install(){m:=new(Mux); add(m,"/north"); add(m,"/south")}
+func add(m *Mux,path string){m.HandleFunc("GET "+path,page)}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			goSource(t, dir, "api.go", "package api\ntype Mux struct{}\n"+tc.body)
+			r, err := Go(dir)
+			if err != nil || len(r.Routes) != 2 || (len(r.Issues) == 0) != tc.shared {
+				t.Fatal(err, r)
+			}
+		})
+	}
+}

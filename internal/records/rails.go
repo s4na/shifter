@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,3 +39,31 @@ func Rails(source []byte) (Report, error) {
 	}
 	return report, nil
 }
+
+// Query the installed version once. No input schema, application path or
+// Ruby startup hooks are passed to the interpreter.
+var reservedAttributes = sync.OnceValues(func() (map[string]bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ruby", "-ractive_record", "-e", `base = ActiveRecord::Base
+puts ActiveRecord::AttributeMethods.dangerous_attribute_methods.select { |name| base.dangerous_attribute_method?(name) }`)
+	cmd.Dir = "/"
+	for _, pair := range cmd.Environ() {
+		key, _, _ := strings.Cut(pair, "=")
+		if key != "RUBYOPT" && key != "RUBYLIB" && key != "RUBYGEMS_GEMDEPS" && !strings.HasPrefix(key, "BUNDLE_") {
+			cmd.Env = append(cmd.Env, pair)
+		}
+	}
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot check reserved attributes with Active Record: %w", err)
+	}
+	names := map[string]bool{}
+	for _, name := range strings.Fields(string(data)) {
+		names[name] = true
+	}
+	if !names["save"] {
+		return nil, fmt.Errorf("invalid Active Record reserved attribute list")
+	}
+	return names, nil
+})

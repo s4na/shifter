@@ -4,7 +4,7 @@
 
 ## 小さい例を試す
 
-[README](README.md) の環境で実行します。変換に必要なものは Go と Ruby の Prism です。生成した Rails モデルのテストには Active Record と sqlite3 も必要です。
+[README](README.md) の環境で実行します。Rails の定義の解析には Go と Ruby の Prism を使います。SQLite の定義の解析には Active Record も必要です。インストールしたバージョンの予約名（`save` など）と列名が衝突する表は除外します。生成したモデルのテストには sqlite3 を使います。
 
 ```sh
 out=$(mktemp -d)

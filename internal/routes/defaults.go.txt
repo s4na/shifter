@@ -1,0 +1,12 @@
+
+// Captured path values have priority. All supported captures are nonempty.
+func withDefaults(handler http.Handler, defaults map[string]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for key, value := range defaults {
+			if r.PathValue(key) == "" {
+				r.SetPathValue(key, value)
+			}
+		}
+		handler.ServeHTTP(w, r)
+	})
+}

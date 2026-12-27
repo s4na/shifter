@@ -136,3 +136,71 @@ end
 abort unless client.delete("/bins/6").status == 404
 `)
 }
+
+func TestRouterDefaultsRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	fixture(t, root, "config/routes.rb", `Rails.application.routes.draw do
+  defaults format: :json, zone: "north" do
+    get "parcels/:zone", to: "parcels#show", defaults: { note: '#{raise "unsafe"}' }
+    get "parcels", to: "parcels#index", defaults: { format: "xml" }
+  end
+end`)
+	goDir := filepath.Join(t.TempDir(), "go")
+	rubyDir := filepath.Join(t.TempDir(), "rails")
+	if err := run([]string{"routes", "to-go", root, goDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"routes", "to-rails", goDir, rubyDir}); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, goDir, "router_test.go", `package shifted
+import (
+    "net/http"
+    "net/http/httptest"
+    "testing"
+)
+func TestDefaults(t *testing.T) {
+    h, err := Bind(func(route Route) (http.Handler, error) {
+        return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            for _, key := range []string{"zone","format","note"} {
+                w.Header().Set(key,r.PathValue(key))
+            }
+        }),nil
+    })
+    if err != nil {t.Fatal(err)}
+    for _, c := range []struct{path, zone, format, note string}{
+        {"/parcels/west?format=html","west","json","#{raise \"unsafe\"}"},
+        {"/parcels","north","xml",""},
+    } {
+        rec := httptest.NewRecorder()
+        h.ServeHTTP(rec,httptest.NewRequest("GET",c.path,nil))
+        got:=rec.Header()
+        if got.Get("zone")!=c.zone || got.Get("format")!=c.format || got.Get("note")!=c.note {t.Fatal(c,got)}
+    }
+}
+`)
+	dispatch(t, goDir, "go", "test", "router.go", "router_test.go")
+	dispatch(t, rubyDir, "ruby", "-e", `
+require "action_controller"
+require "rack/mock"
+require "rails"
+class FixtureApp < Rails::Application
+  config.root = Dir.pwd
+  config.logger = Logger.new(nil)
+end
+expected = {
+  "/parcels/west" => {zone: "west", format: :json, note: '#{raise "unsafe"}'},
+  "/parcels" => {zone: "north", format: "xml"}
+}
+Rails.application.config.x.shifted_resolver = lambda do |route|
+  lambda do |env|
+    actual = env.fetch("action_dispatch.request.path_parameters")
+    abort actual.inspect unless actual == expected.fetch(env.fetch("PATH_INFO"))
+    [200, {}, ["ok"]]
+  end
+end
+load "config/routes.rb"
+client = Rack::MockRequest.new(Rails.application.routes)
+expected.each_key { |path| abort unless client.get(path+"?format=html").status == 200 }
+`)
+}

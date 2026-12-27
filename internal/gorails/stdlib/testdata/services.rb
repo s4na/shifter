@@ -66,7 +66,7 @@ class ShiftedProgram
     response.reading_body(io, true) { reply = read_response(response) }
     raise unless external_get(reply, "StatusCode") == 202
     raise unless external_get(reply, "Body").read == "αβ".b
-    raise unless external_get(reply, "Header").fetch("x-step") == %w[first last]
+    raise unless external_get(reply, "Header").fetch("X-Step") == %w[first last]
   end
 
   def check_redis

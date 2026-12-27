@@ -122,7 +122,7 @@ class ShiftedProgram
       bytes << chunk.b
     end
     headers = Headers.new
-    response.each_header { |k, _| headers[k.downcase] = response.get_fields(k) }
+    response.each_header { |k, _| headers[k.split("-").map(&:capitalize).join("-")] = response.get_fields(k) }
     OutboundResponse.new(response.code.to_i, StringIO.new(bytes), headers, "#{response.code} #{response.message}")
   end
 end

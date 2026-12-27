@@ -1,0 +1,161 @@
+# frozen_string_literal: true
+
+require "digest"
+require "json"
+require "rack/utils"
+
+class ShiftedProgram
+  DURATIONS = { "Nanosecond" => 1, "Microsecond" => 1000, "Millisecond" => 1_000_000,
+                "Second" => 1_000_000_000, "Minute" => 60_000_000_000, "Hour" => 3_600_000_000_000 }.freeze
+  METHODS = %w[Get Post Put Patch Delete Head Options Connect Trace].to_h { |verb| ["Method#{verb}", verb.upcase] }.freeze
+  STATUS = {
+    "StatusOK" => 200, "StatusCreated" => 201, "StatusAccepted" => 202,
+    "StatusNoContent" => 204, "StatusMovedPermanently" => 301, "StatusFound" => 302,
+    "StatusSeeOther" => 303, "StatusNotModified" => 304, "StatusBadRequest" => 400, "StatusUnauthorized" => 401,
+    "StatusForbidden" => 403, "StatusNotFound" => 404, "StatusMethodNotAllowed" => 405,
+    "StatusConflict" => 409, "StatusUnprocessableEntity" => 422,
+    "StatusInternalServerError" => 500, "StatusServiceUnavailable" => 503
+  }.freeze
+
+  def package_value(pkg, name)
+    case pkg
+    when "time" then return DURATIONS.fetch(name)
+    when "http"
+      return METHODS[name] if METHODS.key?(name)
+      return STATUS[name] if STATUS.key?(name)
+      return @default_mux if name == "DefaultServeMux"
+    end
+    external_value(pkg, name)
+  end
+
+  def bounded_integer(value, type)
+    return value unless value.is_a?(Integer)
+
+    cast(int_range(type) ? type : "int", value)
+  end
+
+  def builtin(name, args)
+    first = args.first
+    case name
+    when "len"
+      return 0 if first.nil?
+
+      first.is_a?(String) ? first.bytesize : first.length
+    when "min" then args.min
+    when "max" then args.max
+    when "delete"
+      first&.delete(args.fetch(1))
+      nil
+    when "append"
+      if first.is_a?(String)
+        return first + args.drop(1).pack("C*")
+      end
+      result = first.nil? ? [] : first.dup
+      args.drop(1).each { |item| result << copy_value(item, result.is_a?(TypedList) ? element(result.type) : nil) }
+      result
+    else global(name).call(*args)
+    end
+  end
+
+  def invoke(pkg, name, *args)
+    case pkg
+    when "" then return builtin(name, args)
+    when "http" then return http_function(name, args)
+    when "json" then return json_function(name, args)
+    when "strings" then return string_function(name, args)
+    when "strconv"
+      return args[0].to_s if name == "Itoa"
+      if name == "Atoi"
+        value = args[0]
+        valid = value.is_a?(String) && value.match?(/\A[+-]?[0-9]+\z/) && value.to_i.between?(-(2**63), 2**63 - 1)
+        return valid ? [value.to_i, nil] : [0, StandardError.new]
+      end
+    when "errors"
+      return args[0] == args[1] if name == "Is"
+      return StandardError.new(args[0]) if name == "New"
+    when "context"
+      return Context.new if %w[Background TODO].include?(name)
+      if name == "WithTimeout"
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + args[1].fdiv(1_000_000_000)
+        ctx = Context.new([deadline, args.first.deadline].compact.min)
+        return [ctx, -> { ctx.canceled = true }]
+      end
+    when "io"
+      return read_body(args[0]) if name == "ReadAll"
+      return Limits.new(args[0], args[1], false) if name == "LimitReader"
+      return write_body(*args) if name == "WriteString"
+    when "mime"
+      if name == "ParseMediaType"
+        media = args[0].split(";", 2).first.to_s.strip.downcase
+        return ["", nil, StandardError.new] unless media.match?(%r{\A[\w.+-]+/[\w.+-]+\z})
+
+        return [media, Rack::MediaType.params(args[0]), nil]
+      end
+    when "slices"
+      return (args[0] || []).include?(args[1]) if name == "Contains"
+    when "sha256"
+      return Digest::SHA256.digest(args[0]) if name == "Sum256"
+    when "fmt" then return format_function(name, args)
+    when "bytes"
+      return StringIO.new(args[0]) if name == "NewReader"
+    end
+    external_invoke(pkg, name, args)
+  end
+
+  def json_function(name, args)
+    case name
+    when "Marshal" then [encode_json(args[0]).b, nil]
+    when "Unmarshal" then decode_json(*args)
+    when "NewEncoder" then JSONWriter.new(args[0])
+    when "NewDecoder" then JSONReader.new(args[0])
+    else raise Unsupported
+    end
+  rescue JSON::GeneratorError, JSON::ParserError => e
+    [nil, e]
+  end
+
+  def string_function(name, args)
+    a, b = args
+    case name
+    when "TrimSpace" then a.gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
+    when "TrimSuffix" then a.delete_suffix(b)
+    when "TrimPrefix" then a.delete_prefix(b)
+    when "HasPrefix" then a.start_with?(b)
+    when "HasSuffix" then a.end_with?(b)
+    when "Contains" then a.include?(b)
+    when "CutPrefix" then [a.delete_prefix(b), a.start_with?(b)]
+    when "ToUpper" then a.upcase
+    when "ToLower" then a.downcase
+    when "Join" then a.join(b)
+    when "Split" then a.split(b, -1)
+    when "Repeat"
+      raise Unsupported unless b.between?(0, 1_000_000) && a.bytesize * b <= 8_388_608
+
+      a * b
+    else raise Unsupported
+    end
+  end
+
+  def format_function(name, args)
+    output = args.shift if %w[Fprint Fprintf Fprintln].include?(name)
+    return write_body(output, args.join) if name == "Fprint"
+    return write_body(output, args.join(" ") + "\n") if name == "Fprintln"
+
+    raise Unsupported unless %w[Errorf Sprintf Fprintf].include?(name)
+
+    text = args.shift.gsub(/%(.?)/) do
+      key = Regexp.last_match(1)
+      next "%" if key == "%"
+
+      value = args.shift
+      case key
+      when "x" then value.is_a?(String) ? value.unpack1("H*") : value.to_s(16)
+      when "v", "d", "s" then value.to_s
+      else raise Unsupported
+      end
+    end
+    return write_body(output, text) if output
+
+    name == "Errorf" ? StandardError.new(text) : text
+  end
+end

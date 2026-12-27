@@ -68,6 +68,7 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 				return nil, false, err
 			}
 			b.responder(n, branch)
+			b.check(n, branch)
 			steps = append(steps, branch)
 			falls = fallthroughPossible
 		default:

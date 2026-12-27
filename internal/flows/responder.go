@@ -68,15 +68,5 @@ func (b *builder) errorFunction(fn *ast.FuncDecl, fun ast.Expr) bool {
 		!b.Symbol(args[0].Type, "net/http", "ResponseWriter") || !b.Same(args[1].Type, types.Universe.Lookup("error")) {
 		return false
 	}
-	if fn.Recv == nil {
-		_, plain := ast.Unparen(fun).(*ast.Ident)
-		return plain
-	}
-	sel, ok := ast.Unparen(fun).(*ast.SelectorExpr)
-	r := b.h.Receiver
-	if !ok || !b.Same(sel.X, r) || len(fn.Recv.List) != 1 || b.Replaced(b.h.Body, r) {
-		return false
-	}
-	typ := b.Info.TypeOf(fn.Recv.List[0].Type)
-	return typ != nil && types.Identical(typ, r.Type())
+	return b.SameReceiver(b.h, fn, fun)
 }

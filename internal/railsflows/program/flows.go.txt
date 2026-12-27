@@ -18,6 +18,10 @@ type State map[string]any
 type Outcome struct {
 	Choice string
 	Stop http.HandlerFunc
+	{{if .Rescues}}
+	// Rescue selects a reviewed method-level clause by its source key.
+	Rescue string
+	{{end}}
 }
 
 type Hook func(*http.Request, State) Outcome
@@ -71,7 +75,15 @@ type action struct {
 	Bindings []Binding
 	Hooks []operation
 	Steps []step
+	{{if .Rescues}}Rescues []clause{{end}}
 }
+
+{{if .Rescues}}
+type clause struct {
+	Source string
+	Steps []step
+}
+{{end}}
 
 var plans = readPlans()
 
@@ -147,7 +159,8 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		}
 		state := State{}
 		next := sync.OnceValue(func() http.HandlerFunc {
-			if result := walk(r,state,hooks,plan.Steps); result != nil { return result }
+			run := execution{r:r,state:state,hooks:hooks, {{if .Rescues}}rescues:plan.Rescues,{{end}}}
+			if result := run.walk(plan.Steps); result != nil { return result }
 			return unavailable
 		})
 		result := h.Around(r,state,next)
@@ -156,9 +169,30 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 	}
 }
 
-func choose(r *http.Request, state State, fn Hook) (string, http.HandlerFunc) {
+type execution struct {
+	r *http.Request
+	state State
+	hooks map[string]Hook
+	{{if .Rescues}}rescues []clause{{end}}
+}
+
+func (run execution) choose(key string) (string, http.HandlerFunc) {
+	fn := run.hooks[key]
 	if fn == nil { return "", unavailable }
-	out := fn(r,state)
+	out := fn(run.r,run.state)
+	{{if .Rescues}}
+	if out.Rescue != "" {
+		if out.Stop != nil || out.Choice != "" { return "", unavailable }
+		for _, c := range run.rescues {
+			if c.Source != out.Rescue { continue }
+			// A new error in this clause is outside the protected body.
+			run.rescues = nil
+			if reply := run.walk(c.Steps); reply != nil { return "", reply }
+			break
+		}
+		return "", unavailable
+	}
+	{{end}}
 	if out.Choice == "" && out.Stop != nil { return "", out.Stop }
 	if out.Stop != nil || out.Choice == "" { return "", unavailable }
 	return out.Choice, nil
@@ -173,16 +207,16 @@ func replyFor(s step, choice, segment string) http.HandlerFunc {
 }
 
 // A nil result continues after an untaken or nonterminal branch.
-func walk(r *http.Request, state State, hooks map[string]Hook, steps []step) http.HandlerFunc {
+func (run execution) walk(steps []step) http.HandlerFunc {
 	for _, s := range steps {
 		var choice, segment string
 		var stop http.HandlerFunc
 		if s.Segment != "" {
-			segment, stop = choose(r,state,hooks[s.Segment])
+			segment, stop = run.choose(s.Segment)
 			if stop != nil { return stop }
 		}
 		if s.Key != "" {
-			choice, stop = choose(r,state,hooks[s.Key])
+			choice, stop = run.choose(s.Key)
 			if stop != nil { return stop }
 		}
 		switch s.Op {
@@ -192,11 +226,11 @@ func walk(r *http.Request, state State, hooks map[string]Hook, steps []step) htt
 			if choice != "true" && choice != "false" { return unavailable }
 			branch := s.Else
 			if (choice == "true") != (s.Op == "unless") { branch = s.Then }
-			if result := walk(r,state,hooks,branch); result != nil { return result }
+			if result := run.walk(branch); result != nil { return result }
 		case "format":
 			branch, ok := s.Formats[choice]
 			if !ok { return unavailable }
-			if result := walk(r,state,hooks,branch); result != nil { return result }
+			if result := run.walk(branch); result != nil { return result }
 			return unavailable
 		case "reply":
 			return replyFor(s, choice, segment)

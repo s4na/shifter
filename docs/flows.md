@@ -127,6 +127,42 @@ The role header in the test is only for synthetic requests.
 When the report has no `guard`, or the callers have different startup
 effects, keep individual `around` hooks.
 
+## Handle a check and an early return together
+
+For `if !check(w, input) { return }`, one explicit hook can decide whether
+to continue and supply the complete refusal. Run the
+[synthetic example](../internal/flows/check_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestEarlyReturnMatchesAuthorizedAndDeniedRequests$' ./internal/flows
+```
+
+Expect a passing test. It compares Go and Rack status codes for 12 POST
+and PATCH requests and checks the order of calls. The test headers
+simulate a signed-in user and a request check.
+
+1. Find a `predicate` hook with a `check`. Review the local function or
+   method at `check.declaration`. Port all checks, headers and effects.
+   Keep the outer wrapper and every other required hook.
+2. For the original request, put
+   `ShiftedFlows.check(binding, key) { |route, env, state| ... }`
+   under the predicate's key in `hooks`. The block gets the exact route
+   binding. When `check.parameter` points to the handler's third parameter,
+   the wrapper must also save its verified argument in the request state.
+   For example, use `state[:actor]`, add `argument: :actor` to the call and
+   take that value as the block's fourth argument. This form requires the
+   first use of the parameter, passed directly with the same named type.
+3. Return exactly `true` to continue. To stop, return a Rack response
+   with status 300–599, a header hash and a body supporting `each`.
+   A missing or nil argument or an invalid decision stops the request
+   with 501. The helper supplies the paired `check.finish` hook. Binding
+   that hook too, or reusing a decision on another route, blocks the
+   handler before any hook runs.
+
+If you need another response form, bind both original hooks individually.
+For example, an earlier write can make a later response manual even when
+a check succeeds. Review how the helper uses the writer on both paths.
+
 ## Share one error response
 
 Some `finish` hooks list a `responder` location. This points to a local
@@ -207,7 +243,7 @@ and `return`. It can compare the request method with a string or a
 standard Go constant such as `http.MethodGet`. It can check the result
 of the preceding assignment against nil, a boolean or a string. More complex
 conditions need a predicate hook. A plan requires at least one branch
-and at least one supported comparison or fixed reply.
+and at least one supported comparison, early return check or fixed reply.
 
 Loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
 nested more than 24 levels are excluded. Review skipped entries under

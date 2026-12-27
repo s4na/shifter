@@ -20,14 +20,21 @@ ruby demo/check.rb
 
 ## Equivalence でも応答を比べる
 
-[Equivalence の `equiv`](https://github.com/s4na/equivalence/blob/main/docs/compare.ja.md) を使える環境では、次のオプションを指定できます。
+[Equivalence の `equiv traces`](https://github.com/s4na/equivalence/blob/main/docs/runtime.ja.md) が SQLite に対応した版では、次のオプションを指定できます。
 
 ```sh
 ruby demo/check.rb --equiv
 ```
 
-両方向の計12件について、実際の HTTP ステータスと JSON を一時ファイル経由で `equiv traces` に渡します。最初は12件すべてが一致します。
-次にテスト用の SQLite に照明を1件追加し、移行先の Rails で `GET /lamps/9` を再実行します。404 が 200 に変わるため、11件が一致し、1件だけ差が出れば成功です。比較対象は HTTP 応答です。DB の中身やヘッダーは比較しません。
+両方向の計12件の HTTP ステータスと JSON に加え、各方向で Rails と Go の検証を終えた直後に別接続で取得した行の一覧を `equiv traces` に渡します。3回の比較が次の表のとおりになれば成功です。
+
+| テスト用 DB の状態 | HTTP の差 | SQLite の差 |
+| --- | ---: | ---: |
+| 元のまま | 0 / 12 | 0 / 2 |
+| 一覧にも詳細にも出ない照明を追加 | 0 / 12 | 1 / 2 |
+| さらに、存在しなかった ID 9 を追加 | 1 / 12 | 1 / 2 |
+
+行を追加した後は移行先の Rails だけで応答を取り直します。最後の `GET /lamps/9` は 404 から 200 に変わります。照合するのは観測時点の行と HTTP 応答です。発行した SQL や途中で取り消された処理は比較しません。
 
 ## 生成した処理をつなぐ
 

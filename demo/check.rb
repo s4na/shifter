@@ -72,15 +72,25 @@ ensure
   ActiveRecord::Base.connection_pool.disconnect!
 end
 
-def compare_http(dir, original, migrated, differences)
+def snapshot(db)
+  SQLite3::Database.open(db, readonly: true) do |connection|
+    return connection.execute("SELECT id, hall, watts FROM lamps ORDER BY id")
+  end
+end
+
+def compare_traces(dir, original, migrated, http: 0, sqlite: 0)
   left, right = %w[left right].map { |side| File.join(dir, "#{side}.json") }
   File.write(left, JSON.generate(original))
   File.write(right, JSON.generate(migrated))
   output, status = Open3.capture2("equiv", "traces", "--left", left, "--right", right)
-  counts = { "match" => EXPECTED.size * 2 - differences }
-  counts["different"] = differences if differences.positive?
-  expected_exit = differences.positive? ? 1 : 0
-  unless status.exitstatus == expected_exit && JSON.parse(output) == { "http" => counts }
+  expected = {
+    "http" => { "match" => EXPECTED.size * 2 - http },
+    "sqlite" => { "match" => 2 - sqlite }
+  }
+  expected["http"]["different"] = http if http.positive?
+  expected["sqlite"]["different"] = sqlite if sqlite.positive?
+  expected_exit = (http + sqlite).positive? ? 1 : 0
+  unless status.exitstatus == expected_exit && JSON.parse(output) == expected
     abort "Unexpected equiv result: #{status} #{output}"
   end
   puts "equiv traces: #{output}"
@@ -88,7 +98,7 @@ rescue Errno::ENOENT => error
   abort "Cannot run equiv traces (#{error.message})"
 end
 
-def check_equiv(dir, client, db)
+def check_equiv(dir, client, db, rails_rows)
   original, migrated = {}, {}
   %w[rails go].each do |source|
     rails = JSON.parse(File.read("#{dir}/#{source}.json"))
@@ -98,17 +108,27 @@ def check_equiv(dir, client, db)
       original["#{source} #{path}"] = { http: before.fetch(path) }
       migrated["#{source} #{path}"] = { http: after.fetch(path) }
     end
+    go_rows = snapshot("#{dir}/#{source}.sqlite3")
+    before, after = source == "rails" ? [rails_rows.fetch(source), go_rows] : [go_rows, rails_rows.fetch(source)]
+    original["#{source} rows"] = { sqlite: before }
+    migrated["#{source} rows"] = { sqlite: after }
   end
-  compare_http(dir, original, migrated, 0)
+  compare_traces(dir, original, migrated)
 
-  # After both baseline runs, make the previously missing row visible only
-  # to the migrated Rails app and request the same URL again.
+  # A row outside the requested halls changes only the recorded DB state.
+  SQLite3::Database.open(db) { |c| c.execute("INSERT INTO lamps VALUES (8, 'extra', 30)") }
+  EXPECTED.each_key { |path| migrated["go #{path}"] = { http: get(client, path) } }
+  migrated["go rows"] = { sqlite: snapshot(db) }
+  compare_traces(dir, original, migrated, sqlite: 1)
+
+  # Now the previously missing record also changes one HTTP response.
   SQLite3::Database.open(db) { |c| c.execute("INSERT INTO lamps VALUES (9, 'extra', 60)") }
   reply = get(client, "/lamps/9")
   expected = { "id" => 9, "hall" => "extra", "watts" => 60 }
   abort "Expected the new lamp" unless reply == { "status" => 200, "body" => expected }
   migrated["go /lamps/9"] = { http: reply }
-  compare_http(dir, original, migrated, 1)
+  migrated["go rows"] = { sqlite: snapshot(db) }
+  compare_traces(dir, original, migrated, http: 1, sqlite: 1)
 end
 
 with_equiv = ARGV == ["--equiv"]
@@ -127,9 +147,12 @@ Dir.mktmpdir do |dir|
   system(cli, "queries", "to-rails", "go", "#{dir}/reads", exception: true)
   check_rails("rails", dir)
   check_rails("go", dir) do |client, db|
+    if with_equiv
+      rails_rows = %w[rails go].to_h { |name| [name, snapshot("#{dir}/#{name}.sqlite3")] }
+    end
     system({ "DEMO_EQUIV" => with_equiv ? "1" : nil }, "go", "test", "-mod=readonly",
            "-tags=migrated", "-vet=all", "-count=1", "-v", "./...", chdir: dir, exception: true)
-    check_equiv(dir, client, db) if with_equiv
+    check_equiv(dir, client, db, rails_rows) if with_equiv
   end
   puts "#{EXPECTED.size} GET cases passed in each direction"
 end

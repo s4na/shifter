@@ -252,6 +252,41 @@ func unpack(args []any) []any {
 	return args
 }
 
+// Keep keyword syntax until dispatch selects the actual method. A method
+// that declares no keywords receives the hash as its last positional value.
+type keywordHash struct{ value any }
+
+func positional(args []any) []any {
+	if n := len(args) - 1; n >= 0 {
+		if kw, ok := args[n].(keywordHash); ok {
+			return append(args[:n:n], kw.value)
+		}
+	}
+	return args
+}
+
+func splitKeywords(args []any, required, optional []string) ([]any, map[any]any) {
+	var keywords map[any]any
+	if n := len(args) - 1; n >= 0 {
+		if kw, ok := args[n].(keywordHash); ok {
+			keywords = kw.value.(*dict).Data
+			args = args[:n]
+		}
+	}
+	for _, name := range required {
+		if _, ok := keywords[sym(name)]; !ok {
+			raise("ArgumentError")
+		}
+	}
+	for key := range keywords {
+		name, ok := key.(sym)
+		if !ok || !slices.Contains(required, string(name)) && !slices.Contains(optional, string(name)) {
+			raise("ArgumentError")
+		}
+	}
+	return args, keywords
+}
+
 func (c *frame) invoke(name string, args []any, b block) any {
 	return c.dispatch(c.self, name, args, b, true)
 }
@@ -273,7 +308,7 @@ func (c *frame) lookup(receiver any, name string) (*frame, definition) {
 	}
 	return nil, definition{}
 }
-func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bool) any {
+func (c *frame) dispatch(recv any, name string, raw []any, b block, implicit bool) any {
 	v := c.v
 	if v.depth >= 512 {
 		raise("SystemStackError")
@@ -284,8 +319,9 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		if !implicit && !def.public && recv != c.self {
 			supported(false)
 		}
-		return def.body(f, args)
+		return def.body(f, raw)
 	}
+	args := positional(raw)
 	if implicit {
 		switch name {
 		case "raise":
@@ -331,7 +367,7 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		if _, ok := v.parents[string(class)]; ok && name == "new" && v.models[string(class)] == nil {
 			obj := &object{name: string(class), attrs: hash()}
 			if f, init := c.lookup(obj, "initialize"); f != nil {
-				init.body(f, args)
+				init.body(f, raw)
 			} else if len(args) != 0 {
 				raise("ArgumentError")
 			}

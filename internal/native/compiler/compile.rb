@@ -83,9 +83,7 @@ class APICompiler
   def check_method(owner, static, key, node, arity, public_only = false)
     method, visible = lookup(owner, static, key)
     reject(node, "missing or inaccessible method") if !method || (public_only && !visible)
-    min = method.parameters&.requireds.to_a.size
-    max = min + method.parameters&.optionals.to_a.size
-    reject(node, "wrong method arity") unless (min..max).cover?(arity)
+    MethodParameters.new(method.parameters).check(node, arity)
   end
 
   def check_selector(node, key, arity)
@@ -97,6 +95,12 @@ class APICompiler
   def check_call(owner, static, node, arity)
     key = node.name.to_s
     receiver = node.receiver
+    trailing = node.arguments&.arguments&.last
+    if trailing.is_a?(Prism::KeywordHashNode) && trailing.elements.any? { |pair| pair.is_a?(Prism::AssocSplatNode) }
+      unless key == "start" && receiver.is_a?(Prism::ConstantPathNode) && constant(owner, receiver) == "Net::HTTP"
+        reject(node, "unsupported keyword expansion")
+      end
+    end
     check_parameters(node, key, receiver) if (controller?(owner) && !static) || %w[require permit].include?(key)
     reject(node, "unsupported any? pattern") if key == "any?" && arity.positive?
     reject(node, "unsupported block method") if node.block && !BLOCKS.include?(key)

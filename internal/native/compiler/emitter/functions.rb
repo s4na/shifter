@@ -10,20 +10,10 @@ class Function
   end
 
   def method_body(identifier, node)
-    required, optional = arguments(node.parameters)
+    params = MethodParameters.new(node.parameters)
     capture("func #{identifier}(c *frame, args []any) any", node.locals) do
       @returnable = true
-      minimum, maximum = required.length, required.length + optional.length
-      line "if len(args) < #{minimum} || len(args) > #{maximum} { raise(\"ArgumentError\") }"
-      required.each_with_index { |param, i| line "#{slot(param)} = arg(args, #{i})" }
-      optional.each_with_index do |param, i|
-        index = minimum + i
-        line "if len(args) > #{index} {"
-        line "#{slot(param)} = arg(args, #{index})"
-        line "} else {"
-        emit(param.value, "#{slot(param)} = ")
-        line "}"
-      end
+      bind_parameters(params)
       if node.body.is_a?(Prism::BeginNode)
         protected_body(node.body)
       else
@@ -74,14 +64,35 @@ class Function
     slot(node, node.depth)
   end
 
-  def arguments(params)
-    return [[], []] unless params
-    required, optional = params.requireds, params.optionals
-    unless (required + optional) == params.compact_child_nodes &&
-        required.all? { |arg| arg.is_a?(Prism::RequiredParameterNode) }
-      reject(params, "expected positional parameters")
+  def bind_parameters(params)
+    if params.keywords.empty?
+      line "args = positional(args)"
+    else
+      line "args, keywords := splitKeywords(args, #{names(params.required_keys)}, #{names(params.optional_keys)})"
     end
-    [required, optional]
+    minimum = params.required.size
+    line "checkArity(args, #{minimum}, #{minimum + params.optional.size})"
+    params.required.each_with_index { |param, i| line "#{slot(param)} = arg(args, #{i})" }
+    params.optional.each_with_index do |param, i|
+      index = minimum + i
+      line "if len(args) > #{index} {"
+      line "#{slot(param)} = arg(args, #{index})"
+      line "} else {"
+      emit(param.value, "#{slot(param)} = ")
+      line "}"
+    end
+    params.keywords.each do |param|
+      lookup = "keywords[sym(#{quote(param.name)})]"
+      if param.is_a?(Prism::RequiredKeywordParameterNode)
+        line "#{slot(param)} = #{lookup}"
+      else
+        line "if val, ok := #{lookup}; ok {"
+        line "#{slot(param)} = val"
+        line "} else {"
+        emit(param.value, "#{slot(param)} = ")
+        line "}"
+      end
+    end
   end
 
   def block_function(node)
@@ -96,8 +107,9 @@ class Function
     unless node.is_a?(Prism::BlockNode) && (!params || params.is_a?(Prism::BlockParametersNode))
       reject(node, "unsupported block parameters")
     end
-    required, optional = arguments(params&.parameters)
-    reject(node, "optional block parameters") unless optional.empty?
+    parameters = MethodParameters.new(params&.parameters)
+    reject(node, "unsupported block parameters") unless parameters.optional.empty? && parameters.keywords.empty?
+    required = parameters.required
     capture("func(args ...any) any", node.locals) do
       line "args = unpack(args)" if required.size > 1
       required.each_with_index { |param, i| line "#{slot(param)} = arg(args, #{i})" }

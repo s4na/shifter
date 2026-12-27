@@ -85,7 +85,9 @@ module Expressions
       line "#{target}any(nil)"
       line "} else {"
     end
-    args = node.arguments&.arguments.to_a.map { |n| value(n) }
+    operands = node.arguments&.arguments.to_a
+    args = operands.map { |n| value(n) }
+    args[-1] = "keywordHash{#{args.last}}" if operands.last.is_a?(Prism::KeywordHashNode)
     block = block_function(node.block)
     @context.check_call(@owner, @static, node, args.size)
     prefix = if receiver

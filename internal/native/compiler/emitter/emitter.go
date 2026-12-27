@@ -10,11 +10,14 @@ var syntax string
 //go:embed expressions.rb
 var expressions string
 
+//go:embed parameters.rb
+var parameters string
+
 //go:embed functions.rb
 var functions string
 
 // Source defines the trusted Prism reader's Syntax and Function helpers.
 // Function delegates constant, check_call and check_selector to its context.
 func Source() string {
-	return syntax + "\n" + expressions + "\n" + functions
+	return syntax + "\n" + expressions + "\n" + parameters + "\n" + functions
 }

@@ -32,14 +32,20 @@ func (d *dict) key(k any) any {
 	}
 	return k
 }
+func supportedHashKey(k any) bool {
+	switch k.(type) {
+	case nil, bool, int64, string, sym:
+		return true
+	default:
+		return false
+	}
+}
 func (d *dict) Put(k, v any) {
 	k = d.key(k)
 	if d.frozen {
 		raise("FrozenError")
 	}
-	switch k.(type) {
-	case nil, bool, int64, string, sym:
-	default:
+	if !supportedHashKey(k) {
 		raise("TypeError")
 	}
 	if _, exists := d.Data[k]; !exists {
@@ -203,47 +209,41 @@ func (c *frame) listCall(values *list, name string, args []any, b block) (any, b
 	case "empty?":
 		checkArity(args, 0, 0)
 		return len(*values) == 0, true
-	case "include?", "any?":
-		if name == "any?" && len(args) != 0 || name == "include?" && len(args) != 1 {
+	case "include?":
+		if len(args) != 1 {
 			return nil, false
 		}
 		for i := 0; i < len(*values); i++ {
-			x := (*values)[i]
-			if name == "include?" && c.equalMember(x, key, 0) {
+			if c.equalMember((*values)[i], key, 0) {
 				return true, true
-			}
-			if name == "any?" {
-				if b != nil {
-					x = b(x)
-				}
-				if truth(x) {
-					return true, true
-				}
 			}
 		}
 		return false, true
-	case "map", "each", "index_by":
-		checkArity(args, 0, 0)
-		if b == nil {
+	case "any?", "all?", "none?":
+		if len(args) != 0 {
 			return nil, false
 		}
-		out, index := array(), hash()
-		for i := 0; i < len(*values); i++ {
-			x := (*values)[i]
-			y := b(x)
-			if name == "index_by" {
-				index.Put(y, x)
-			} else if name == "map" {
-				*out = append(*out, y)
+		return listPredicate(values, name, b), true
+	case "each", "each_with_index", "map", "select", "reject", "filter_map", "flat_map", "index_by", "to_h":
+		checkArity(args, 0, 0)
+		if b == nil && name != "to_h" {
+			return nil, false
+		}
+		switch name {
+		case "each", "each_with_index":
+			for i := 0; i < len(*values); i++ {
+				if name == "each_with_index" {
+					b((*values)[i], int64(i))
+				} else {
+					b((*values)[i])
+				}
 			}
-		}
-		if name == "index_by" {
-			return index, true
-		}
-		if name == "each" {
 			return values, true
+		case "index_by", "to_h":
+			return c.listHash(values, name, b)
+		default:
+			return c.listMap(values, name, b), true
 		}
-		return out, true
 	case "min":
 		if len(args) != 0 {
 			return nil, false
@@ -273,4 +273,75 @@ func (c *frame) listCall(values *list, name string, args []any, b block) (any, b
 		return total, true
 	}
 	return nil, false
+}
+
+func listPredicate(values *list, name string, b block) bool {
+	for i := 0; i < len(*values); i++ {
+		x := (*values)[i]
+		if b != nil {
+			x = b(x)
+		}
+		if name == "all?" {
+			if !truth(x) {
+				return false
+			}
+		} else if truth(x) {
+			return name == "any?"
+		}
+	}
+	return name != "any?"
+}
+
+func (c *frame) listMap(values *list, name string, b block) *list {
+	out := array()
+	for i := 0; i < len(*values); i++ {
+		x := (*values)[i]
+		y := b(x)
+		switch name {
+		case "map":
+			*out = append(*out, y)
+		case "select", "reject":
+			if truth(y) == (name == "select") {
+				*out = append(*out, x)
+			}
+		case "filter_map":
+			if truth(y) {
+				*out = append(*out, y)
+			}
+		case "flat_map":
+			if items, ok := c.asList(y); ok {
+				*out = append(*out, (*items)...)
+			} else {
+				*out = append(*out, y)
+			}
+		}
+	}
+	return out
+}
+
+func (c *frame) listHash(values *list, name string, b block) (any, bool) {
+	out := hash()
+	for i := 0; i < len(*values); i++ {
+		x := (*values)[i]
+		if name == "index_by" {
+			out.Put(b(x), x)
+			continue
+		}
+		if b != nil {
+			x = b(x)
+		}
+		pair, ok := c.asList(x)
+		if !ok {
+			raise("TypeError")
+		}
+		if len(*pair) != 2 {
+			raise("ArgumentError")
+		}
+		// Other keys are valid in Ruby. Keep this limitation outside rescue.
+		if !supportedHashKey((*pair)[0]) {
+			return nil, false
+		}
+		out.Put((*pair)[0], (*pair)[1])
+	}
+	return out, true
 }

@@ -17,13 +17,15 @@ class APICompiler
   RELATION = %w[where order joins preload lock group limit find find_by exists? first pluck count insert upsert
                 delete_all to_a index_by map each sum as_json length size empty? any? include? transaction].freeze
 
-  BLOCKS = %w[index_by map each sum any? merge fetch start transaction].freeze
+  ARRAY_ITERATORS = %w[select reject filter_map flat_map each_with_index].freeze
+  ARRAY_CALLS = (ARRAY_ITERATORS + %w[all? none? to_h]).freeze
+  BLOCKS = (ARRAY_CALLS + %w[index_by map each sum any? merge fetch start transaction]).freeze
   # Calls with dynamic receivers must have a possible implementation. A
   # zero-argument reader on a record may be a database column unavailable here.
   MEMBERS = RELATION + %w[is_a? nil? == != ! to_s present? blank? presence bytesize to_i + match? gsub zero?
                           between? -@ > >= < <= - * / % freeze [] []= fetch key? dig keys slice merge << min
                           not require permit create! destroy! update! reload host port path get setex post body read
-                          query_parameters path_parameters get_header has_header? media_type set_header]
+                          query_parameters path_parameters get_header has_header? media_type set_header] + ARRAY_CALLS
 
   def initialize_index(scoped)
     @types, @parents, @methods, @values, @filters, @accessors = {}, {}, {}, {}, {}, {}
@@ -100,6 +102,17 @@ class APICompiler
   end
 
   def check_selector(node, key, arity)
+    if ARRAY_CALLS.include?(key)
+      call = node if node.is_a?(Prism::CallNode)
+      # An application method can share a name with an array operation.
+      return if @instance_methods.include?(key) && !call&.block && !call&.receiver.is_a?(Prism::ArrayNode)
+      reject(node, "unexpected array argument") unless arity.zero?
+      reject(node, "expected array block") if ARRAY_ITERATORS.include?(key) && !call&.block
+      # A symbol would forward the index as an extra method argument.
+      if key == "each_with_index" && call&.block.is_a?(Prism::BlockArgumentNode)
+        reject(node, "expected explicit index block")
+      end
+    end
     return if MEMBERS.include?(key) || @instance_methods.include?(key)
     return if @records && arity.zero? && key.match?(/\A[a-z_]\w*\z/)
     reject(node, "unsupported receiver method")

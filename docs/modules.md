@@ -35,6 +35,11 @@ Checks against a base always cover the entire project.
 
 - **LINES** counts physical lines. Go rows cover a package. Ruby rows cover
   a class, a module or the top-level script. Spans can overlap.
+- **INCL** adds measured source files and generator templates referenced by
+  `//go:embed`. Each file counts once per Go package, even if two patterns
+  match it or the package already includes its Go source. For Ruby rows
+  the number equals LINES. Use the focused report to see which files were
+  added. JSON exposes `with_embedded` and the extra paths in `embedded`.
 - **DEFS** counts Go declarations or Ruby methods. **GROUPS** counts sets of
   definitions connected by references, ignoring direction. Shared instance
   variables also connect Ruby methods. Several groups can suggest unrelated
@@ -47,14 +52,16 @@ The checker reads Go and Ruby sources at the root and under `cmd/` and
 `internal/`. It skips Go tests and counts only lines in `.go.txt` and
 `.rb.txt` templates. It uses Go imports, local names and simple Ruby constants
 in the same directory. It can miss dynamic calls, nested or reopened Ruby
-classes and references that need external types. It does not infer connections
-between languages or run the inspected source.
+classes and references that need external types. It matches embed patterns against the measured
+files of each revision, including directory and wildcard patterns. It does
+not check build tags, verify that every pattern matches a file or infer
+runtime calls across languages. It never runs inspected source.
 
 ## Check a change
 
 The same analyzer reads the merge base and the current tree, including new
 files visible to Git. CI rejects a new edge in a dependency cycle. It also
-rejects growth above **800 lines per module**, **500 per file**, **100 per named function** or
+rejects growth above **800 lines per module (both LINES and INCL)**, **500 per file**, **100 per named function** or
 **8 direct dependencies per module**. Existing excesses may stay level or
 shrink. A renamed item starts with no allowance. Missing history and parse
 errors fail the check.

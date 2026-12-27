@@ -289,7 +289,7 @@ func (p *Program) Reachable() []Key {
 					queue = append(queue, methods[x.Sel.Name]...)
 				}
 				switch pkg + "." + x.Sel.Name {
-				case "http.Error", "http.NotFound", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "json.NewEncoder", "io.WriteString", ".ExecuteTemplate":
+				case "http.Error", "http.NotFound", "http.Redirect", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "json.NewEncoder", "io.WriteString", ".ExecuteTemplate":
 					for _, name := range []string{"Write", "Header", "WriteHeader", "WriteString"} {
 						queue = append(queue, methods[name]...)
 					}

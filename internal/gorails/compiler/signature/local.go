@@ -1,4 +1,4 @@
-// Package signature follows Go function values through local declarations.
+// Package signature resolves Go function values and package call results.
 package signature
 
 import "go/ast"

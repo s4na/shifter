@@ -9,6 +9,10 @@ import (
 )
 
 func convertLayer(layer string, args []string) error {
+	production := len(args) > 0 && args[0] == "--production"
+	if production {
+		args = args[1:]
+	}
 	partial := len(args) > 0 && args[0] == "--partial"
 	if partial {
 		args = args[1:]
@@ -35,7 +39,7 @@ func convertLayer(layer string, args []string) error {
 		args[0] != "to-rails" && args[0] != "to-go" || only != "" && args[0] != only {
 		return fmt.Errorf("使い方: shifter %s [--partial] %s 入力 [新規ディレクトリ]", layer, directions)
 	}
-	result, err := layers.Inspect(layer, args[0], args[1], table)
+	result, err := layers.Inspect(layer, args[0], args[1], table, production)
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,8 @@ a running copy of the original application. If a declaration cannot be
 translated, the command exits with status 1 before writing the project.
 Use [project](projects.md) to inspect partial coverage.
 
+For original Rails input, put `--production` after `native` to [select production routes](routes.md#select-production-routes).
+
 ## Try five routes
 
 Set up [Go, Ruby, Rails and a C compiler](development.md). Run this example

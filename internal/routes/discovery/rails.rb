@@ -24,7 +24,8 @@ class RouteReader
   OPTIONS = %i[to as controller action via on path module param only except
                path_names shallow shallow_path shallow_prefix format defaults constraints].freeze
 
-  def initialize
+  def initialize(production)
+    @production = production
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @redirects = {}
@@ -50,7 +51,7 @@ class RouteReader
     end
     @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i), i) }
     paths = standard_helpers(program)
-    { routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
+    { production: @production, routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
   end
 
   private
@@ -155,6 +156,10 @@ class RouteReader
       @declarations += 1
       abort "too many route declarations" if @declarations > 20_000
       line = call.location.start_line
+      if @production && (call.is_a?(Prism::IfNode) || call.is_a?(Prism::UnlessNode))
+        visit(production_branch(call), collections:)
+        next
+      end
       unless call.is_a?(Prism::CallNode) && !call.receiver
         issue(line, "conditional or dynamic route declaration")
         next
@@ -163,6 +168,26 @@ class RouteReader
     rescue RouteSyntaxError => error
       issue(line, error.message)
     end
+  end
+
+  # Only match an exact, unqualified environment test. The converter's
+  # own environment never controls which branches appear in the output.
+  def production_branch(node)
+    test = node.predicate
+    unless test.is_a?(Prism::CallNode) && %w[Rails.env.production? Rails.env.development? Rails.env.test?].include?(test.slice)
+      raise RouteSyntaxError, "unsupported environment condition"
+    end
+    active = test.name == :production?
+    if node.is_a?(Prism::UnlessNode)
+      active = !active
+      other = node.respond_to?(:else_clause) ? node.else_clause : node.consequent
+    else
+      other = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+    end
+    if !other || other.is_a?(Prism::ElseNode)
+      return active ? node.statements : other&.statements
+    end
+    raise RouteSyntaxError, "unsupported environment branch"
   end
 
   def expand(call, line, collections:)
@@ -298,6 +323,7 @@ class RouteReader
   end
 end
 
-result = Prism.parse(JSON.parse(STDIN.read))
+source, production = JSON.parse(STDIN.read)
+result = Prism.parse(source)
 abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
-puts JSON.generate(RouteReader.new.read(result.value))
+puts JSON.generate(RouteReader.new(production).read(result.value))

@@ -34,36 +34,53 @@ type routerFeatures struct {
 	Styles, Actions, Prefixes, Extensions, Alternatives, Digits bool
 }
 
+// Source selects a Rails environment for original sources only.
+type Source struct{ Production bool }
+
 // Inspect selects either explicit table discovery or a reversible route registry.
 func Inspect(direction, root, table string) (routes.Report, error) {
+	return Source{}.Inspect(direction, root, table)
+}
+
+func (s Source) Inspect(direction, root, table string) (routes.Report, error) {
 	if table != "" {
-		if direction != "to-rails" {
+		if direction != "to-rails" || s.Production {
 			return routes.Report{}, fmt.Errorf("route tables require Go input")
 		}
 		return discovery.GoTable(root, table)
 	}
-	registry, err := InspectRegistry(direction, root)
+	registry, err := s.Registry(direction, root)
 	return registry.Report, err
 }
 
 func InspectRegistry(direction, root string) (routes.Registry, error) {
+	return Source{}.Registry(direction, root)
+}
+
+func (s Source) Registry(direction, root string) (routes.Registry, error) {
+	if s.Production && direction != "to-go" {
+		return routes.Registry{}, fmt.Errorf("--production requires Rails input")
+	}
 	if direction != "to-go" && direction != "to-rails" {
 		return routes.Registry{}, fmt.Errorf("to-go または to-rails を指定してください")
 	}
 	prev, generated, err := generatedRoutes(direction, root)
+	if generated && s.Production {
+		return routes.Registry{}, fmt.Errorf("--production requires original Rails routes")
+	}
 	if generated || err != nil {
 		return routes.Registry{Report: prev}, err
 	}
 	var source routes.Registry
 	if direction == "to-go" {
-		source, err = discovery.Rails(root)
+		source, err = discovery.RailsRoutes(root, s.Production)
 	} else {
 		source.Report, err = discovery.Go(root)
 	}
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	out := routes.Registry{Report: routes.Report{Routes: []routes.Route{}, Issues: append([]routes.Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths, Rack: source.Rack}
+	out := routes.Registry{Report: routes.Report{Production: source.Production, Routes: []routes.Route{}, Issues: append([]routes.Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths, Rack: source.Rack}
 	for _, r := range source.Routes {
 		if !r.Portable() {
 			out.Issues = append(out.Issues, routes.Issue{File: r.File, Line: r.Line, Reason: "unsupported method or path for target router"})

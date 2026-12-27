@@ -6,6 +6,8 @@ Use `project` to create an editable server and a library for each supported
 part. Use [app](applications.md) for a reversible server. An edited project
 cannot be reversed automatically.
 
+For original Rails input, put `--production` after `project` to [select production routes](routes.md#select-production-routes).
+
 ## Try both directions
 
 Start with the [development tools](development.md) and a C compiler. The

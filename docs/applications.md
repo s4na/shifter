@@ -8,6 +8,8 @@ the response. Conversion does not start the source app or connect to a database.
 
 Use [editable projects](projects.md) to export libraries with the server.
 
+For original Rails input, put `--production` after `app` to [select production routes](routes.md#select-production-routes).
+
 ## Generate a Go server from Rails
 
 Follow the [setup guide](development.md). Building the SQLite server requires

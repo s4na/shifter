@@ -48,8 +48,9 @@ type Issue struct {
 }
 
 type Report struct {
-	Routes []Route `json:"routes"`
-	Issues []Issue `json:"issues"`
+	Production bool    `json:"production,omitempty"`
+	Routes     []Route `json:"routes"`
+	Issues     []Issue `json:"issues"`
 }
 
 // Registry keeps outbound Rails helpers out of the inbound router manifest.

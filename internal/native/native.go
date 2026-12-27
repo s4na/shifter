@@ -21,12 +21,15 @@ import (
 )
 
 // Generate selects the source parser and server runtime for each target.
-func Generate(target, input string) (map[string][]byte, error) {
+func Generate(target, input string, production bool) (map[string][]byte, error) {
+	if production && target != "to-go" {
+		return nil, fmt.Errorf("--production requires Rails input")
+	}
 	switch target {
 	case "to-rails":
 		return gorails.Generate(input)
 	case "to-go":
-		return ToGo(input)
+		return toGo(input, production)
 	default:
 		return nil, fmt.Errorf("native expects to-go or to-rails")
 	}
@@ -34,6 +37,10 @@ func Generate(target, input string) (map[string][]byte, error) {
 
 // ToGo returns the complete destination in memory. Refuse partial conversion.
 func ToGo(input string) (map[string][]byte, error) {
+	return toGo(input, false)
+}
+
+func toGo(input string, production bool) (map[string][]byte, error) {
 	dir, err := os.OpenRoot(input)
 	if err != nil {
 		return nil, err
@@ -43,7 +50,7 @@ func ToGo(input string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := discovery.Rails(input)
+	registry, err := discovery.RailsRoutes(input, production)
 	if err != nil {
 		return nil, err
 	}

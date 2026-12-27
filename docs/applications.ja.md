@@ -7,6 +7,8 @@
 
 ライブラリも一緒に生成する方法は[アプリの部分移植](projects.ja.md)を参照してください。
 
+Rails のソースから[本番環境のルートを選ぶ](routes.ja.md#本番環境のルートを選ぶ)には、`app` の直後に `--production` を指定します。
+
 ## Rails から Go のサーバーを生成する
 
 [実行環境](development.ja.md)を用意します。

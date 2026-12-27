@@ -16,15 +16,18 @@ import (
 
 type Inspection = plan.Inspection
 
-func Inspect(layer, direction, input, table string) (Inspection, error) {
+func Inspect(layer, direction, input, table string, production bool) (Inspection, error) {
+	if production && (layer != "app" && layer != "routes" || direction != "to-go") {
+		return Inspection{}, fmt.Errorf("--production requires routes or app with Rails input")
+	}
 	switch layer {
 	case "app":
-		application, err := app.Inspect(direction, input)
+		application, err := app.InspectSource(direction, input, production)
 		return plan.New(application, len(application.Endpoints), len(application.Issues), "ルートと HTTP の応答処理を生成しました。", func(partial bool) (map[string][]byte, error) {
 			return app.Generate(direction, application, partial)
 		}), err
 	case "routes":
-		r, err := router.Inspect(direction, input, table)
+		r, err := (router.Source{Production: production}).Inspect(direction, input, table)
 		return plan.New(r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return router.Generate(direction, r, partial)
 		}), err

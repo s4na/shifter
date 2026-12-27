@@ -20,8 +20,9 @@ import (
 )
 
 type Options struct {
-	Direction string
-	Root      string
+	Production bool
+	Direction  string
+	Root       string
 	// Go applications can keep SQL operations and the schema outside the HTTP package.
 	SQLRoot, Schema, Table string
 }
@@ -48,10 +49,13 @@ func Inspect(opts Options) (*Project, error) {
 	}
 	p := &Project{Target: opts.Direction, Parts: map[string]Component{}, generators: map[string]layers.Inspection{}}
 	var err error
+	if opts.Production && opts.Direction != "to-go" {
+		return nil, fmt.Errorf("--production requires Rails input")
+	}
 	if opts.Table != "" {
 		p.Application, err = app.InspectTable(opts.Root, opts.Table)
 	} else {
-		p.Application, err = app.Inspect(opts.Direction, opts.Root)
+		p.Application, err = app.InspectSource(opts.Direction, opts.Root, opts.Production)
 	}
 	if err != nil {
 		return nil, err
@@ -68,7 +72,7 @@ func Inspect(opts Options) (*Project, error) {
 }
 
 func (p *Project) add(name, path string) error {
-	part, err := layers.Inspect(name, p.Target, path, "")
+	part, err := layers.Inspect(name, p.Target, path, "", false)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}

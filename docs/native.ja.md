@@ -8,6 +8,8 @@
 起動せずに動きます。変換できない宣言があると、出力する前に終了コード 1 で
 止まります。部分的に移せる範囲は [project](projects.ja.md) で確認できます。
 
+Rails のソースから[本番環境のルートを選ぶ](routes.ja.md#本番環境のルートを選ぶ)には、`native` の直後に `--production` を指定します。
+
 ## 5 経路で試す
 
 [Go、Ruby、Rails、C コンパイラー](development.ja.md)を用意し、リポジトリの

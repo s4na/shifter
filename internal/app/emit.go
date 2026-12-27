@@ -42,7 +42,7 @@ func generate(direction string, p Plan, config ProjectOptions, project bool) (ma
 	if err != nil {
 		return nil, err
 	}
-	output, err := router.Generate(direction, routes.Report{Routes: bindings}, false)
+	output, err := router.Generate(direction, routes.Report{Production: p.Production, Routes: bindings}, false)
 	if err != nil {
 		return nil, err
 	}

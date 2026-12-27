@@ -30,6 +30,21 @@ routes. Omit the destination to print a JSON report.
   routes can direct requests to a different handler. Verify permissions and
   responses against the original app before exposure.
 
+## Select production routes
+
+For original Rails input, put `--production` immediately after `routes`,
+`app`, `project` or `native`, as in `shifter routes --production to-go INPUT`.
+Put it before `--partial` when using both. This neither boots the application
+nor consults the converter's environment.
+
+For route declarations inside `if`, `unless`, `else` or a trailing condition,
+the reader treats `Rails.env.production?` as true and
+`Rails.env.development?` and `Rails.env.test?` as false. It inspects only the
+selected branch. Compound tests, custom environments, `elsif` and unsupported
+declarations in the selected branch still need review. The selection stays
+in `routes.json` as `production: true`. Omit the option on a return trip.
+Without this flag, environment tests in the original source need review.
+
 ## Read a Go route table
 
 Use `--table` when a Go package stores routes in a slice of structs with

@@ -77,7 +77,7 @@ end
 `)
 }
 
-// Only the synthetic controllers above run in the test application.
+// Only the synthetic controllers in the tests run in the test application.
 func compareInputHooks(t *testing.T, root, probe, requests string) {
 	t.Helper()
 	dest := filepath.Join(t.TempDir(), "app")

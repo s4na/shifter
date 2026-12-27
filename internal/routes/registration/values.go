@@ -15,7 +15,7 @@ func (g *walker) receiver(x ast.Expr) string {
 	switch e := ast.Unparen(x).(type) {
 	case *ast.Ident:
 		obj := g.plan.info.Uses[e]
-		if g.plan.writes[obj] {
+		if g.plan.graph.Written(obj) {
 			return ""
 		}
 		if name, ok := g.receivers[obj]; ok {
@@ -29,7 +29,7 @@ func (g *walker) receiver(x ast.Expr) string {
 		}
 		return e.Name
 	case *ast.SelectorExpr:
-		if g.plan.fieldWrites[e.Sel.Name] {
+		if g.plan.graph.FieldWritten(e.Sel.Name) {
 			return ""
 		}
 		if prefix := g.receiver(e.X); prefix != "" {

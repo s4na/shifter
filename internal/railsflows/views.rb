@@ -3,22 +3,9 @@
 class ViewSites
   include Syntax
 
-  # A hand-written step may change the eventual status, headers or body.
-  # Never offer a fixed response after direct access to that state.
-  RESPONSE_CALLS = %i[response response= response_body response_body= headers headers=
-                      status= content_type= media_type= location= send_data send_file].freeze
-
-  def self.touches_response?(node)
-    return false unless node
-    return true if node.is_a?(Prism::CallNode) && RESPONSE_CALLS.include?(node.name)
-    return true if node.respond_to?(:write_name) && RESPONSE_CALLS.include?(node.write_name)
-    return true if node.respond_to?(:name) && node.name.to_s.match?(/\A@(?:_|response|headers)/)
-    node.compact_child_nodes.any? { |child| touches_response?(child) }
-  end
-
   # API-only controllers can answer 204 even when a template exists.
-  def self.for_controller(names, path, action, index, controller, method)
-    return new({}, path, action) if names.empty? || touches_response?(method&.body)
+  def self.for_controller(names, path, action, index, controller)
+    return new({}, path, action) if names.empty?
     seen = {}
     key, _, klass = index.source(controller)
     while klass

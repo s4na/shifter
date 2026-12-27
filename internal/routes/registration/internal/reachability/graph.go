@@ -1,6 +1,6 @@
-// Package registration locates Go functions that reach HTTP registrations.
+// Package reachability locates Go functions that reach HTTP registrations.
 // It works on an already parsed package and never loads external dependencies.
-package registration
+package reachability
 
 import (
 	"go/ast"
@@ -8,16 +8,16 @@ import (
 	"go/types"
 )
 
-// Plan records how startup calls reach HTTP registrations. Walk can be
-// repeated with a fresh traversal state while the input syntax and type
-// information remain unchanged.
-type Plan struct {
-	initializers []*ast.CallExpr
-	roots        []*ast.FuncDecl
+// Graph holds a startup schedule and binding queries for one package.
+// Treat the result, syntax and type information as read-only. Initializers
+// are in evaluation order, roots and candidates in declaration order.
+type Graph struct {
+	Initializers []*ast.CallExpr
+	Roots        []*ast.FuncDecl
 	// Exclude indirectly referenced functions. A candidate the walker
 	// never reaches may belong to a cycle with no known entry point.
-	candidates  []*ast.FuncDecl
-	diagnostics []diagnostic
+	Candidates  []*ast.FuncDecl
+	Diagnostics []Diagnostic
 	writes      map[types.Object]bool
 	fieldWrites map[string]bool
 
@@ -25,7 +25,8 @@ type Plan struct {
 	helpers map[types.Object]*ast.FuncDecl
 }
 
-type diagnostic struct {
+// Diagnostic identifies a registration that needs manual review.
+type Diagnostic struct {
 	Node   ast.Node
 	Reason string
 }
@@ -33,7 +34,7 @@ type diagnostic struct {
 // The reverse call graph and reference lists are only needed while building
 // the plan. The walker only needs the resolved helper for a particular call.
 type index struct {
-	*Plan
+	*Graph
 	callers      map[types.Object][]*ast.FuncDecl
 	funcs, queue []*ast.FuncDecl
 	references   []*ast.Ident
@@ -44,9 +45,9 @@ type index struct {
 // Analyze uses object identity to distinguish same-named methods and
 // shadowed bindings. Supply Defs, Uses, Types and InitOrder for these
 // files. External dependencies can remain unresolved.
-func Analyze(files []*ast.File, info *types.Info) *Plan {
+func Analyze(files []*ast.File, info *types.Info) *Graph {
 	x := index{
-		Plan: &Plan{
+		Graph: &Graph{
 			info:        info,
 			writes:      map[types.Object]bool{},
 			fieldWrites: map[string]bool{},
@@ -66,11 +67,11 @@ func Analyze(files []*ast.File, info *types.Info) *Plan {
 	}
 	x.resolveHelpers()
 	x.selectRoots()
-	return x.Plan
+	return x.Graph
 }
 
 func (x *index) issue(n ast.Node, reason string) {
-	x.diagnostics = append(x.diagnostics, diagnostic{n, reason})
+	x.Diagnostics = append(x.Diagnostics, Diagnostic{n, reason})
 }
 
 func (x *index) recordInitializer(call *ast.CallExpr) {
@@ -89,7 +90,7 @@ func (x *index) recordInitializer(call *ast.CallExpr) {
 	} else if id := calleeID(call); id != nil {
 		x.direct[id] = true
 	}
-	x.initializers = append(x.initializers, call)
+	x.Initializers = append(x.Initializers, call)
 }
 
 func (x *index) inspect(decl ast.Decl) {
@@ -121,7 +122,7 @@ func (x *index) inspect(decl ast.Decl) {
 				x.markWrite(v.X)
 			}
 		case *ast.CallExpr:
-			if isCall(v) {
+			if IsRegistration(v) {
 				x.direct[ast.Unparen(v.Fun)] = true
 				if x.literalCalls[v] {
 					return true
@@ -170,13 +171,13 @@ func (x *index) selectRoots() {
 		}
 	}
 	initialized := map[*ast.FuncDecl]bool{}
-	for _, call := range x.initializers {
-		if fn := x.helper(call); fn != nil {
+	for _, call := range x.Initializers {
+		if fn := x.Helper(call); fn != nil {
 			initialized[fn] = true
 		}
 	}
 	for call := range x.literalCalls {
-		if fn := x.helper(call); fn != nil {
+		if fn := x.Helper(call); fn != nil {
 			initialized[fn] = true
 		}
 	}
@@ -185,23 +186,23 @@ func (x *index) selectRoots() {
 		if x.helpers[obj] == nil || indirect[fn] {
 			continue
 		}
-		x.candidates = append(x.candidates, fn)
+		x.Candidates = append(x.Candidates, fn)
 		if !initialized[fn] && len(x.callers[obj]) == 0 {
-			x.roots = append(x.roots, fn)
+			x.Roots = append(x.Roots, fn)
 		}
 	}
 }
 
-// helper returns a local function only when it can reach a registration.
-func (p *Plan) helper(c *ast.CallExpr) *ast.FuncDecl {
+// Helper returns a local function only when it can reach a registration.
+func (p *Graph) Helper(c *ast.CallExpr) *ast.FuncDecl {
 	return p.helpers[p.called(c)]
 }
 
-// reaches reports whether a call registers a route or calls a known helper.
-func (p *Plan) reaches(c *ast.CallExpr) bool { return isCall(c) || p.helper(c) != nil }
+// Reaches reports whether a call registers a route or calls a known helper.
+func (p *Graph) Reaches(c *ast.CallExpr) bool { return IsRegistration(c) || p.Helper(c) != nil }
 
-// resolved distinguishes a known receiver method from an external one.
-func (p *Plan) resolved(c *ast.CallExpr) bool { return p.called(c) != nil }
+// Resolved distinguishes a known receiver method from an external one.
+func (p *Graph) Resolved(c *ast.CallExpr) bool { return p.called(c) != nil }
 
 // Visit nested calls in evaluation order. A stored function body and the
 // right operand of a short-circuit expression need not execute at startup.
@@ -237,8 +238,8 @@ func (x *index) initializerCalls(expr ast.Expr) {
 	})
 }
 
-// isCall recognizes direct Handle and HandleFunc calls.
-func isCall(c *ast.CallExpr) bool {
+// IsRegistration recognizes direct Handle and HandleFunc calls.
+func IsRegistration(c *ast.CallExpr) bool {
 	s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
 }
@@ -260,7 +261,7 @@ func calleeID(c *ast.CallExpr) *ast.Ident {
 	return nil
 }
 
-func (p *Plan) called(c *ast.CallExpr) types.Object {
+func (p *Graph) called(c *ast.CallExpr) types.Object {
 	obj := p.info.Uses[calleeID(c)]
 	if f, ok := obj.(*types.Func); ok {
 		return f.Origin()
@@ -282,3 +283,9 @@ func (x *index) markWrite(dest ast.Expr) {
 		x.markWrite(e.X)
 	}
 }
+
+// Written reports whether a binding could change after its definition.
+func (p *Graph) Written(obj types.Object) bool { return p.writes[obj] }
+
+// FieldWritten conservatively includes writes through aliases.
+func (p *Graph) FieldWritten(name string) bool { return p.fieldWrites[name] }

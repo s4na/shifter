@@ -12,6 +12,15 @@ func (e Spec) Validate() error {
 	if e.Status < 200 || e.Status > 599 || strings.ContainsAny(e.ContentType, "\r\n\x00") {
 		return fmt.Errorf("invalid response")
 	}
+	if e.ParentTable != "" {
+		if e.Kind != "list" || e.Route.Method != "GET" || !identifier.MatchString(e.ParentTable) ||
+			len(e.Args) == 0 || e.Args[0].Kind != "rails_integer" || e.MissingStatus != 404 {
+			return fmt.Errorf("invalid collection parent")
+		}
+		if _, ok := e.Missing.(map[string]any); !ok {
+			return fmt.Errorf("expected missing parent response")
+		}
+	}
 	if e.Write != nil && e.Kind != "write" {
 		return fmt.Errorf("unexpected write mapping")
 	}

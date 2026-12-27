@@ -28,13 +28,13 @@ end`, r, alt)
 			t.Fatal(i, u)
 		}
 	}
-	files, err := Generate(report)
+	files, err := report.Generate()
 	code := files["flows.go"]
 	if err != nil || !bytes.Contains(code, []byte("PathValue")) || bytes.Contains(code, []byte("/parts/")) {
 		t.Fatal(err, string(code))
 	}
 	report.Flows[0].Bindings[1][1] = "/archive/:code"
-	if _, err := Generate(report); err == nil {
+	if _, err := report.Generate(); err == nil {
 		t.Fatal("accepted an unavailable path variable")
 	}
 }

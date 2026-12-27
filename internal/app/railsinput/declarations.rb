@@ -122,7 +122,7 @@ class Declarations
     end
   end
 
-  def model(key, controller)
+  def model(key, controller, reads: [], columns: [])
     unshadowed(controller, key)
     file, klass = fetch(key)
     case klass.superclass&.slice
@@ -140,13 +140,22 @@ class Declarations
     scopes = {}
     statements(klass.body).each do |decl|
       args = arguments(decl)
+      if %i[has_many belongs_to].include?(decl.name) && !decl.receiver && args.one? && args.first.is_a?(Prism::SymbolNode)
+        label = name(args.first)
+        if columns.include?(label) || %w[attributes as_json serializable_hash read_attribute to_json].include?(label)
+          raise Unsupported, "association shadows a record field or serializer"
+        end
+        association = "#{key}##{label}"
+        next if reads.any? { |a| a["name"] == association && a["file"] == file &&
+          a["kind"] == decl.name.to_s && a["line"] == decl.location.start_line && Array(a["omitted"]).empty? }
+      end
       unless decl.name == :scope && !decl.receiver && args.length == 2 &&
           args.first.is_a?(Prism::SymbolNode) && args.last.is_a?(Prism::LambdaNode)
         raise Unsupported, "model callback, custom mapping or dynamic declaration"
       end
-      key = args.first.unescaped
-      raise Unsupported, "ambiguous scope" if scopes.key?(key)
-      scopes[key] = decl
+      scope_name = args.first.unescaped
+      raise Unsupported, "ambiguous scope" if scopes.key?(scope_name)
+      scopes[scope_name] = decl
     end
     [file, scopes]
   end

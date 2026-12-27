@@ -272,14 +272,21 @@ end`)
 	}
 }
 
-func TestAliasedAssociationReader(t *testing.T) {
-	for _, alias := range []string{"alias books listed", "alias :books :listed", "alias_method :books, :listed"} {
-		t.Run(alias, func(t *testing.T) {
+func TestOverriddenAssociationReader(t *testing.T) {
+	for _, replacement := range []string{
+		"alias books listed", "alias :books :listed", "alias_method :books, :listed",
+		"attr_reader :other, :books", "self.attr_accessor :other, 'books'", "attr :books",
+		"include CustomBooks", "alias_attribute :books, :id", "attr_reader reader_name",
+	} {
+		t.Run(replacement, func(t *testing.T) {
 			dir := fixture(t)
-			put(t, dir, "app/models/library.rb", `class Shelf < ActiveRecord::Base
+			put(t, dir, "app/models/library.rb", `module CustomBooks
+  attr_accessor :books
+end
+class Shelf < ActiveRecord::Base
   has_many :books
   def listed = Book.where(listed: true)
-  `+alias+`
+  `+replacement+`
 end
 class Book < ActiveRecord::Base
 end

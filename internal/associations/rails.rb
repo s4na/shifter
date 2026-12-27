@@ -243,6 +243,11 @@ class Reader
         end
       elsif %i[primary_abstract_class abstract_class=].include?(node.name) && model != "ApplicationRecord"
         @hazards[model] = "abstract model"
+      elsif %i[attr attr_reader attr_accessor].include?(node.name) && on_self
+        # attr also accepts one name and a legacy boolean writer flag.
+        args = args.take(1) if node.name == :attr && args.size == 2 &&
+          (args.last.is_a?(Prism::TrueNode) || args.last.is_a?(Prism::FalseNode))
+        args.each { |field| register_method(model, field) }
       elsif %i[define_method alias_method].include?(node.name) && on_self
         register_method(model, args.first)
       end
@@ -407,7 +412,7 @@ class Reader
     end
     name = identifier(literal(args.first))
     table, columns, chain = model_info(owner)
-    if chain.sum { |c| @declarations[[c, name]] } != 1 || chain.any? { |c| @methods[c].include?(name) }
+    if chain.sum { |c| @declarations[[c, name]] } != 1 || chain.any? { |c| (@methods[c] + @attrs[c]).include?(name) }
       raise Unsupported, "ambiguous association or custom accessor"
     end
     target_name = if opts["class_name"]

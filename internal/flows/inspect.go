@@ -10,6 +10,7 @@ import (
 
 	"github.com/s4na/shifter/internal/flows/control"
 	"github.com/s4na/shifter/internal/flows/iteration"
+	"github.com/s4na/shifter/internal/flows/outcomes"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
@@ -27,12 +28,13 @@ type Report struct {
 type Binding [3]string
 
 type Flow struct {
-	Binding Binding  `json:"binding"`
-	Source  string   `json:"source"`
-	Wrapper string   `json:"wrapper,omitempty"`
-	Hooks   []Hook   `json:"hooks"`
-	Replies []string `json:"replies,omitempty"`
-	Steps   []Step   `json:"steps"`
+	ResultOption *bool    `json:"result_option,omitempty"`
+	Binding      Binding  `json:"binding"`
+	Source       string   `json:"source"`
+	Wrapper      string   `json:"wrapper,omitempty"`
+	Hooks        []Hook   `json:"hooks"`
+	Replies      []string `json:"replies,omitempty"`
+	Steps        []Step   `json:"steps"`
 }
 
 type Hook struct {
@@ -51,17 +53,18 @@ type Hook struct {
 }
 
 type Step struct {
-	Lookup *control.Lookup   `json:"lookup,omitempty"`
-	Query  string            `json:"query,omitempty"`
-	Rows   *iteration.Rows   `json:"rows,omitempty"`
-	Range  *iteration.Header `json:"range,omitempty"`
-	Op     string            `json:"op"`
-	Key    string            `json:"key,omitempty"`
-	Result string            `json:"result,omitempty"`
-	Value  string            `json:"value,omitempty"`
-	Not    bool              `json:"not,omitempty"`
-	Then   []Step            `json:"then,omitempty"`
-	Else   []Step            `json:"else,omitempty"`
+	Failure *outcomes.Failure `json:"failure,omitempty"`
+	Lookup  *control.Lookup   `json:"lookup,omitempty"`
+	Query   string            `json:"query,omitempty"`
+	Rows    *iteration.Rows   `json:"rows,omitempty"`
+	Range   *iteration.Header `json:"range,omitempty"`
+	Op      string            `json:"op"`
+	Key     string            `json:"key,omitempty"`
+	Result  string            `json:"result,omitempty"`
+	Value   string            `json:"value,omitempty"`
+	Not     bool              `json:"not,omitempty"`
+	Then    []Step            `json:"then,omitempty"`
+	Else    []Step            `json:"else,omitempty"`
 }
 
 // Inspect uses the same parsed package and reply locations as responses.
@@ -130,6 +133,14 @@ type builder struct {
 
 func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[string]bool) (Flow, string) {
 	h, wrapped := pkg.Resolve(site.Handler)
+	var option *bool
+	if h.Body == nil {
+		var flag bool
+		if h, flag, wrapped = pkg.ResultHandler(site.Handler); wrapped {
+			option = &flag
+			known = nil
+		}
+	}
 	if h.Body == nil || pkg.Replaced(h.Body, h.Writer) {
 		return Flow{}, "expected a local handler using its original writer"
 	}
@@ -138,7 +149,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 		return Flow{}, "unsupported jumps, control flow, deferred call or nested function"
 	}
 	b := builder{operations: operations, Package: pkg, h: h, known: known, method: pkg.StableMethod(h)}
-	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
+	b.flow = Flow{ResultOption: option, Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
 	if wrapped {
 		b.flow.Wrapper = b.hook("around", site.Handler.Pos(), site.Handler.End(), "")
 		b.flow.Hooks[0].Guard = b.guard(site.Handler)
@@ -147,11 +158,16 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	if err != nil {
 		return Flow{}, err.Error()
 	}
+	if falls && option != nil {
+		return Flow{}, "missing result on a handler path"
+	}
 	if falls {
 		key := b.hook("finish", h.Body.Rbrace, h.Body.End(), "")
 		steps = append(steps, Step{Op: "finish", Key: key})
 	}
-	if b.branches == 0 || b.automatic == 0 {
+	// A result wrapper receives its per-registration option even when the handler
+	// delegates straight to a local function with no internal branch.
+	if option == nil && (b.branches == 0 || b.automatic == 0) {
 		return Flow{}, "no supported comparison, range, check, render call or fixed reply within a branching handler"
 	}
 	if !utf8.ValidString(b.flow.Source) || !utf8.ValidString(k[2]) {

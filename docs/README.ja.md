@@ -19,6 +19,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | 固定の応答を Go や Rack で再利用する | [HTTP の応答](responses.ja.md) |
 | Go の分岐を残して未移植の処理を補う | [ハンドラーの分岐](flows.ja.md) |
 | JSON の出力を組み立てる | [Jbuilder のビュー](views.ja.md) |
+| パスの値を後続の処理に渡す | [Go のパス入力](path-inputs.ja.md) |
 | ハンドラーからデータベースの呼び出しをたどる | [Go のハンドラーと SQL](sql-links.ja.md) |
 | JSON の入力項目を絞り込む | [Rails の入力フィルター](parameters.ja.md) |
 | 関連先の行を取得する | [Rails の関連](associations.ja.md) |

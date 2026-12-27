@@ -9,4 +9,7 @@ var scope string
 //go:embed concerns.rb
 var concerns string
 
-func Source() string { return scope + "\n" + concerns }
+//go:embed base.rb
+var base string
+
+func Source() string { return scope + "\n" + concerns + "\n" + base }

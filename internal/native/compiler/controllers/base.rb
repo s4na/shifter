@@ -1,0 +1,89 @@
+# A browser controller can run Rails hooks that the API runtime lacks.
+# Inspect the installed framework's method names, never the input application.
+module BaseControllers
+  attr_writer :request_methods
+
+  private
+
+  def check_base_declarations(owner, members)
+    require "action_controller"
+    framework = ActionController::Base
+    check_base_parent(owner)
+    members.each do |node|
+      check_base_state(node) if node.is_a?(Prism::DefNode) || node.is_a?(Prism::CallNode)
+      case node
+      when Prism::DefNode
+        if node.receiver || framework.method_defined?(node.name) || framework.private_method_defined?(node.name)
+          reject(node, "unsupported browser controller override")
+        end
+      when Prism::CallNode
+        reject(node, "unsupported browser controller accessor") if node.name == :thread_mattr_accessor
+        if node.name == :rescue_from && node.block.is_a?(Prism::BlockNode) && !explicit_reply?(node.block.body)
+          reject(node, "expected explicit rescue response")
+        end
+      end
+    end
+  rescue LoadError
+    reject(@types[owner], "Action Pack is required to check browser controllers")
+  end
+
+  # Rails keeps the response body and forgery verification state in @_ fields.
+  # The generated controller's instance variables are ordinary user data.
+  def check_base_state(node)
+    if node.respond_to?(:name) && node.name.to_s.start_with?("@_")
+      reject(node, "unsupported browser controller state")
+    end
+    node.compact_child_nodes.each { |child| check_base_state(child) }
+  end
+
+  # A local ActionController constant can hide the framework superclass.
+  def check_base_parent(owner)
+    node = @types.fetch(owner).superclass
+    scope = @enclosing.fetch(owner).delete_suffix("::")
+    until scope.empty?
+      parent = scoped_constant(scope, constant_name(node), node)
+      return if parent == @parents[owner]
+      reject(node, "ambiguous controller superclass") if parent
+      scope = @enclosing.fetch(scope).delete_suffix("::")
+    end
+  end
+
+  def check_base_action(binding, owner, method)
+    # A single action may have both read and write registrations. Never
+    # compile a write without Rails' request forgery protection.
+    verbs = (@request_methods || {}).fetch(binding, [])
+    unless verbs.is_a?(Array) && !verbs.empty? && (verbs - %w[GET HEAD]).empty?
+      reject(@types[owner], "browser controllers require GET or HEAD")
+    end
+    reject(method, "unsupported browser action default") unless no_reply_or_return?(method.parameters)
+    unless explicit_reply?(method.body)
+      reject(method, "expected explicit browser controller response")
+    end
+  end
+
+  # Require a terminal response on both branches. The emitter checks each
+  # call's arguments. An earlier return can bypass even an unconditional reply.
+  def explicit_reply?(node)
+    case node
+    when Prism::StatementsNode
+      node.body[0...-1].all? { |part| no_reply_or_return?(part) } && explicit_reply?(node.body.last)
+    when Prism::IfNode, Prism::UnlessNode
+      no_reply_or_return?(node.predicate) && explicit_reply?(node.statements) && explicit_reply?(alternative(node))
+    when Prism::ElseNode then explicit_reply?(node.statements)
+    when Prism::ParenthesesNode then explicit_reply?(node.body)
+    when Prism::ReturnNode
+      args = node.arguments&.arguments.to_a
+      args.one? && explicit_reply?(args.first)
+    when Prism::CallNode
+      !node.receiver && !node.block && %i[render head].include?(node.name) && no_reply_or_return?(node.arguments)
+    else false
+    end
+  end
+
+  def no_reply_or_return?(node)
+    return true unless node
+    return false if node.is_a?(Prism::ReturnNode)
+    return false if node.is_a?(Prism::CallNode) && !node.receiver && %i[render head].include?(node.name)
+    node.compact_child_nodes.all? { |child| no_reply_or_return?(child) }
+  end
+end

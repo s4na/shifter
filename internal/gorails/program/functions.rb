@@ -132,7 +132,11 @@ class ShiftedProgram
     when "slices"
       return (args[0] || []).include?(args[1]) if name == "Contains"
     when "sha256"
-      return Digest::SHA256.digest(args[0]) if name == "Sum256"
+      if name == "Sum256"
+        data = args.fetch(0)
+        bytes = Digest::SHA256.digest(data.nil? ? "".b : data).bytes
+        return TypedList.new("[32]byte").concat(bytes)
+      end
     when "fmt" then return format_function(name, args)
     when "bytes"
       return StringIO.new(args[0]) if name == "NewReader"
@@ -204,8 +208,19 @@ class ShiftedProgram
     call(writer, "Write", text.b)
   end
 
+  # Go prints byte arrays as numbers by default. Only string and hex
+  # formatting treat their elements as a continuous byte sequence.
+  def format_operand(value, verb = "v")
+    return value unless value.is_a?(TypedList) && value_type(value.type).match?(/\A\[\d+\](?:byte|uint8)\z/)
+
+    return value.pack("C*") if %w[s x X].include?(verb)
+
+    "[" + value.join(" ") + "]"
+  end
+
   def format_function(name, args)
     output = args.shift if %w[Fprint Fprintf Fprintln].include?(name)
+    args.map! { |value| format_operand(value) } if %w[Fprint Fprintln].include?(name)
     return call(output, "Write", args.join.b) if name == "Fprint"
     return call(output, "Write", (args.join(" ") + "\n").b) if name == "Fprintln"
 
@@ -215,9 +230,11 @@ class ShiftedProgram
       key = Regexp.last_match(1)
       next "%" if key == "%"
 
-      value = args.shift
+      value = format_operand(args.shift, key)
       case key
-      when "x" then value.is_a?(String) ? value.unpack1("H*") : value.to_s(16)
+      when "x", "X"
+        hex = value.is_a?(String) ? value.unpack1("H*") : value.to_s(16)
+        key == "X" ? hex.upcase : hex
       when "v", "d", "s" then value.to_s
       else raise Unsupported
       end

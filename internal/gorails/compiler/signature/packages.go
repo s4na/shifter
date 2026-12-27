@@ -4,6 +4,8 @@ package signature
 // needed by the emitter. An empty entry leaves a result type unspecified.
 func PackageResults(pkg, name string) []string {
 	switch pkg + "." + name {
+	case "sha256.Sum256":
+		return []string{"[32]byte"}
 	case "template.ParseFS":
 		return []string{"*template.Template", ""}
 	case "strconv.ParseInt":

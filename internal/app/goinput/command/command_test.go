@@ -6,7 +6,7 @@ import (
 
 	"github.com/s4na/shifter/internal/app/goinput/binding"
 	"github.com/s4na/shifter/internal/app/goinput/command"
-	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 func TestWriteBindingsFollowSQLOrder(t *testing.T) {
@@ -15,7 +15,7 @@ func TestWriteBindingsFollowSQLOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registered, err := routes.Go(root)
+	registered, err := discovery.Go(root)
 	if err != nil {
 		t.Fatal(err)
 	}

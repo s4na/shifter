@@ -12,7 +12,7 @@ import (
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/responses"
-	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/router"
 	"github.com/s4na/shifter/internal/views"
 )
 
@@ -32,15 +32,9 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 			return app.Generate(direction, application, partial)
 		}), err
 	case "routes":
-		var r routes.Report
-		var err error
-		if table != "" {
-			r, err = routes.GoTable(input, table)
-		} else {
-			r, err = routes.Inspect(direction, input)
-		}
+		r, err := router.Inspect(direction, input, table)
 		return plan.New(r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
-			return routes.Generate(direction, r, partial)
+			return router.Generate(direction, r, partial)
 		}), err
 	case "responses":
 		const note = "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。"

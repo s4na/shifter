@@ -1,0 +1,45 @@
+  require_relative "../sql_links/reads"
+
+  # A receiver supplies the reviewed database context and calls the
+  # bound lookup once. It cannot inject replacement arguments.
+  def self.read(binding, call, statement, provide: {}, resolve: nil, scanners: {}, &receiver)
+    plan = PLANS[[binding, call, statement]]
+    return unless plan && plan["read"] && receiver && provide.is_a?(Hash) && scanners.is_a?(Hash)
+    return unless resolve.nil? || resolve.is_a?(Proc)
+    prepare = builder(plan, provide, &resolve)
+    return unless prepare
+
+    read = plan.fetch("read")
+    wrapper = lambda do |env, state, lookup|
+      begin
+        args = prepare.call(env, state)
+      rescue InvalidPath, ShiftedPaths::MissingInput
+        next
+      end
+      args = typed(args, read.fetch("types"))
+      next unless args
+      receiver.call(env, state, -> { lookup.call(*args) })
+    end
+    if read.fetch("kind") == "record"
+      ShiftedReads.record(binding, plan.fetch("hook"), scanners: scanners, &wrapper)
+    elsif scanners.empty?
+      ShiftedReads.hook(binding, plan.fetch("hook"), &wrapper)
+    end
+  end
+
+  def self.typed(args, types)
+    args.each_with_index.map do |value, i|
+      case types.fetch(i)
+      when "int64"
+        return unless value.is_a?(Integer) && value.between?(-(2**63), 2**63 - 1)
+        value
+      when "string"
+        return unless value.is_a?(String) && value.valid_encoding?
+        return unless [Encoding::US_ASCII, Encoding::UTF_8].include?(value.encoding)
+        value.encode(Encoding::UTF_8)
+      else
+        return
+      end
+    end
+  end
+  private_class_method :typed

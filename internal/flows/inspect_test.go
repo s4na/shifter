@@ -9,8 +9,8 @@ import (
 
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/responses"
-	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 func scan(t *testing.T, src string) (flows.Report, responses.Report) {
@@ -19,7 +19,7 @@ func scan(t *testing.T, src string) (flows.Report, responses.Report) {
 	if err := os.WriteFile(filepath.Join(dir, "web.go"), []byte(src), 0600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := routes.Go(dir)
+	r, err := discovery.Go(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

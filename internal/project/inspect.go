@@ -9,12 +9,12 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app"
-	"github.com/s4na/shifter/internal/app/endpoint"
+
 	"github.com/s4na/shifter/internal/layers"
 	"github.com/s4na/shifter/internal/layers/storage"
 	"github.com/s4na/shifter/internal/project/goparts"
 	"github.com/s4na/shifter/internal/project/railsparts"
-	"github.com/s4na/shifter/internal/routes"
+
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -48,7 +48,7 @@ func Inspect(opts Options) (*Project, error) {
 	p := &Project{Target: opts.Direction, Parts: map[string]Component{}, generators: map[string]layers.Inspection{}}
 	var err error
 	if opts.Table != "" {
-		p.Application, err = tablePlan(opts.Root, opts.Table)
+		p.Application, err = app.InspectTable(opts.Root, opts.Table)
 	} else {
 		p.Application, err = app.Inspect(opts.Direction, opts.Root)
 	}
@@ -64,22 +64,6 @@ func Inspect(opts Options) (*Project, error) {
 		return nil, err
 	}
 	return p, nil
-}
-
-// A table establishes routing order only. It does not tell us which auth,
-// middleware or calls surround dispatch.
-func tablePlan(root, table string) (app.Plan, error) {
-	r, err := routes.GoTable(root, table)
-	if err != nil {
-		return app.Plan{}, err
-	}
-	plan := app.Plan{Origin: "go", Routes: r.Routes}
-	plan.Endpoints = []endpoint.Spec{}
-	plan.Issues = append([]routes.Issue{}, r.Issues...)
-	for _, route := range r.Routes {
-		plan.Issues = append(plan.Issues, routes.Issue{File: route.File, Line: route.Line, Reason: "route table requires an explicit handler"})
-	}
-	return plan, nil
 }
 
 func (p *Project) add(name, path string) error {

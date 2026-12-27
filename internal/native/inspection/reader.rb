@@ -4,7 +4,7 @@ class Inspector < APICompiler
   def inspect_files(files, actions)
     initialize_index(true)
     @issues, @unchecked, @locations = {}, {}, {}.compare_by_identity
-    @failed_methods, @failed_classes, @pending = {}.compare_by_identity, {}, []
+    @failed_methods, @failed_classes, @pending = {}, {}, []
     files.sort.each.with_index(1) do |(_, source), index|
       parsed = Prism.parse(source)
       unless parsed.success? && parsed.source.source.encoding == Encoding::UTF_8
@@ -99,12 +99,13 @@ class Inspector < APICompiler
       end
       @failed_classes[owner] = true unless ok
     end
-    @methods.each do |(owner, static, _), (node, _)|
+    @methods.each do |id, (node, _)|
+      owner, static, = id
       next unless order.include?(owner)
       next if !expanded && @types[owner].is_a?(Prism::ModuleNode)
       checked += 1
       ok = check("method", node) { Function.new(self, owner, static).method_body("audit", node) }
-      @failed_methods[node] = true unless ok
+      @failed_methods[id] = true unless ok
     end
     checked
   end
@@ -125,7 +126,7 @@ class Inspector < APICompiler
         next
       end
       next n unless check("action", @types[owner]) { action(binding, owner) }
-      method, = lookup(owner, false, binding.partition("#").last)
+      method = method_key(owner, false, binding.partition("#").last)
       next n if @failed_methods[method]
       @pending << n if chain.any? { |base| @failed_classes[base] }
       nil

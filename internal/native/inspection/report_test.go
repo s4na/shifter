@@ -201,6 +201,58 @@ end`,
 	}
 }
 
+func TestAuditInvalidBodyDoesNotSuppressOtherFindings(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "things", to: "things#index"
+end`,
+		"app/things.rb": `class Other < ActiveJob::Base
+  work
+rescue StandardError
+end
+class ThingsController < ActionController::API
+  def index
+    missing
+  end
+end`,
+	})
+	r, _ := blocked(t, "to-go", root, "declaration", "method")
+	if !slices.Equal(r.Blocked, []int{1}) || r.MethodsChecked != 1 {
+		t.Fatalf("lost independent findings: %+v", r)
+	}
+}
+
+func TestAuditSharedAction(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "one", to: "ones#index"
+  get "two", to: "twos#index"
+  get "three", to: "threes#index"
+end`,
+		"app/shared.rb": `module Shared
+  extend ActiveSupport::Concern
+  def index
+    reply
+  end
+end
+class OnesController < ActionController::API
+  include Shared
+  def reply
+    head :ok
+  end
+end
+class TwosController < ActionController::API
+  include Shared
+end
+class ThreesController < TwosController
+end`,
+	})
+	r, _ := blocked(t, "to-go", root, "method")
+	if !slices.Equal(r.Blocked, []int{2, 3}) || len(r.Pending) > 0 {
+		t.Fatalf("shared action failure attributed to wrong controller: %+v", r)
+	}
+}
+
 func TestAuditGoInitializers(t *testing.T) {
 	root := input(t, map[string]string{
 		"b_spindle.go": goAPI + "\nfunc init() { panic(\"spindle\") }",

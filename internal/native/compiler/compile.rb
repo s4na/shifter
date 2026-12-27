@@ -257,9 +257,10 @@ class APICompiler
       reject(node, "duplicate or reserved class")
     end
     parent = klass ? (node.superclass ? constant_name(node.superclass) : "") : "Module"
+    members = statements(node.body)
     @types[owner], @enclosing[owner], @parents[owner] = node, prefix, parent
     visible = true
-    statements(node.body).each do |member|
+    members.each do |member|
       visible = collect_member(owner, member, visible)
     end
   end
@@ -309,9 +310,13 @@ class APICompiler
   end
 
   def lookup(owner, static, key)
+    @methods[method_key(owner, static, key)]
+  end
+
+  def method_key(owner, static, key)
     lineage(owner).each do |base|
-      method = @methods[[base, static, key]]
-      return method if method
+      id = [base, static, key]
+      return id if @methods.key?(id)
     end
     nil
   end

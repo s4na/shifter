@@ -58,6 +58,7 @@ optionally inside `log.Fatal`.
   wrapper simply returns a closure, optionally converted with
   `http.HandlerFunc`. Keep captured arguments immutable.
 
+A root wildcard such as `GET /{piece...}` also accepts `/`, with an empty capture.
 Ambiguous patterns, custom routers, server aliases, context callbacks
 and multiple database fields on the factory receiver are unsupported.
 Unverified handoffs and unsupported declarations fail with status 1.

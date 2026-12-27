@@ -23,6 +23,7 @@ func openStudio() http.Handler {
  return e.mux
 }
 func end(m *http.ServeMux) {
+ m.HandleFunc("GET /{dots...}",func(w http.ResponseWriter,r *http.Request){w.Write([]byte("dots:"+r.PathValue("dots")))})
  m.HandleFunc("DELETE /eraser",func(w http.ResponseWriter,r *http.Request){w.WriteHeader(204)})
 }`,
 		"pages.go": `package studio
@@ -53,6 +54,8 @@ func TestStudio(t *testing.T) {
  for _, c:=range []struct{method,path,shape string; status int; border,paper,body string}{
   {"GET","/paint/cobalt","arc",200,"dashed","rough","paint cobalt"},
   {"GET","/paint/clay","dot",403,"dashed","",""},
+  {"GET","/","",200,"","","dots:"},
+  {"GET","/canvas/color","",200,"","","dots:canvas/color"},
   {"DELETE","/eraser","",204,"","",""},
  } {
   w:=httptest.NewRecorder()
@@ -79,6 +82,8 @@ func TestStudio(t *testing.T) {
   [
     ["GET", "/paint/cobalt", "arc", [200, "dashed", "rough", "paint cobalt"]],
     ["GET", "/paint/clay", "dot", [403, "dashed", nil, ""]],
+    ["GET", "/", "", [200, nil, nil, "dots:"]],
+    ["GET", "/canvas/color", "", [200, nil, nil, "dots:canvas/color"]],
     ["DELETE", "/eraser", "", [204, nil, nil, ""]]
   ].each do |method, path, shape, expected|
     response = client.request(method, path, "HTTP_HOST" => "localhost", "HTTP_X_SHAPE" => shape)

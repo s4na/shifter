@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gopattern"
@@ -140,6 +141,7 @@ func (idx *index) report(pos *token.FileSet, files []*ast.File, startup, factory
 		pattern := gopattern.Parse(site.Pattern)
 		target := registration.Target(pos, site.Handler)
 		r := routes.Route{Method: pattern.Method, Path: pattern.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: routes.GoSegment}
+		r.EmptyTail = strings.HasPrefix(r.Path, "/*")
 		if !r.Portable() {
 			issue(site.Node, "unsupported method, path or handler")
 			return

@@ -1,0 +1,45 @@
+  # Keep result columns positional, as in database/sql.Rows.Scan.
+  def read_rows(sql, args, fields, single:)
+    rows = []
+    SQLite3::Database.open(SHIFTED_DATABASE, readonly: true) do |db|
+      db.execute("PRAGMA query_only = ON")
+      db.prepare(sql) do |statement|
+        statement.execute(*args) do |result|
+          result.each do |values|
+            raise ArgumentError unless values.length == fields.length
+            row = {}
+            fields.each_with_index do |(name, kind, nullable), index|
+              row[name] = scan_value(values[index], kind, nullable)
+            end
+            rows << row
+            break if single
+          end
+        end
+      end
+    end
+    rows
+  end
+
+  def scan_value(value, kind, nullable)
+    return nil if nullable && value.nil?
+    raise ArgumentError if value.nil?
+    case kind
+    when :integer
+      raise ArgumentError unless /\A[-+]?[0-9]+\z/.match?(value.to_s)
+      n = Integer(value.to_s, 10)
+      raise RangeError unless (-(2**63)...2**63).cover?(n)
+      n
+    when :boolean
+      case value
+      when 1, "1", "t", "T", "true", "True", "TRUE" then true
+      when 0, "0", "f", "F", "false", "False", "FALSE" then false
+      else raise ArgumentError
+      end
+    when :float
+      Float(value)
+    when :string
+      value.to_s.encode("UTF-8", invalid: :replace, undef: :replace)
+    else
+      raise ArgumentError
+    end
+  end

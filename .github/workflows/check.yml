@@ -1,0 +1,42 @@
+name: Test conversions
+
+on:
+  pull_request:
+    paths:
+      - '**.go'
+      - '**.rb'
+      - 'internal/**'
+      - 'go.*'
+      - 'testdata/**'
+      - '.github/workflows/check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.3', '4.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - name: Install the test environment
+        run: gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
+      - name: Check source and generated programs
+        run: |
+          go vet ./...
+          go build ./...
+          go test -count=1 ./...

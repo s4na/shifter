@@ -1,0 +1,110 @@
+package callbacks
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"testing"
+)
+
+type state struct {
+	events []string
+	role   string
+}
+
+func reply(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+}
+
+func config() Hooks[*state] {
+	return Hooks[*state]{
+		Before: map[string]func(*http.Request, *state) Decision{
+			"load_one": func(_ *http.Request, s *state) Decision {
+				s.events = append(s.events, "load")
+				return Decision{Continue: true}
+			},
+			"authorize": func(_ *http.Request, s *state) Decision {
+				s.events = append(s.events, "authorize")
+				switch s.role {
+				case "denied":
+					return Decision{Stop: reply(401)}
+				case "empty":
+					return Decision{}
+				case "both":
+					return Decision{Continue: true, Stop: reply(200)}
+				}
+				return Decision{Continue: true}
+			},
+		},
+		After: map[string]func(*http.Request, *state){
+			"finish": func(_ *http.Request, s *state) { s.events = append(s.events, "finish") },
+			"clean":  func(_ *http.Request, s *state) { s.events = append(s.events, "clean") },
+		},
+		Around: map[string]Around[*state]{
+			"measure": func(_ *http.Request, s *state, next func() http.HandlerFunc) http.HandlerFunc {
+				s.events = append(s.events, "start")
+				response := reply(403)
+				if s.role != "skip" {
+					response = next()
+				}
+				s.events = append(s.events, "stop")
+				return response
+			},
+		},
+		Conditions: map[string]func(*http.Request, *state) (bool, error){
+			"checking?": func(_ *http.Request, s *state) (bool, error) {
+				if s.role == "error" {
+					return false, errors.New("unavailable")
+				}
+				return s.role != "guest", nil
+			},
+		},
+	}
+}
+
+func check(fn Around[*state], role string) (int, []string) {
+	s := &state{role: role}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/", nil)
+	fn(r, s, func() http.HandlerFunc {
+		s.events = append(s.events, "show")
+		return reply(204)
+	})(w, r)
+	return w.Code, s.events
+}
+
+func TestSequence(t *testing.T) {
+	data, err := os.ReadFile("expected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]struct {
+		Code   int
+		Events []string
+	}
+	if err = json.Unmarshal(data, &expected); err != nil || len(expected) != 4 {
+		t.Fatal(err)
+	}
+	h := config()
+	fn := Bind("scores#show", h)
+	delete(h.Before, "authorize")
+	for role, want := range expected {
+		status, events := check(fn, role)
+		if status != want.Code || !reflect.DeepEqual(events, want.Events) {
+			t.Fatal(role, status, events, want)
+		}
+	}
+	for _, blocked := range []Around[*state]{Bind("scores#show", h), Bind("unknown", config()), Bind("unsafe#show", config())} {
+		if code, events := check(blocked, "guest"); code != 501 || len(events) != 0 {
+			t.Fatal(code, events)
+		}
+	}
+	for _, role := range []string{"empty", "both", "error"} {
+		if code, events := check(fn, role); code != 501 {
+			t.Fatal(role, code, events)
+		}
+	}
+}

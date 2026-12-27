@@ -19,7 +19,7 @@ Rails.application.routes.draw do
 end
 RUBY
 cat > "$out/src/controller.rb" <<'RUBY'
-class NotesController < ApplicationController
+class NotesController < ActionController::Base
   before_action :require_login
   def show
     return render(plain: "blocked", status: :forbidden) unless member?
@@ -48,6 +48,7 @@ import (
     "strconv"
     "testing"
 
+    "example.invalid/translated/parts/callbacks"
     "example.invalid/translated/parts/flows"
 )
 
@@ -57,12 +58,17 @@ func TestAccess(t *testing.T) {
         "missing": 501, "anonymous": 401, "visitor": 403, "member": 200,
     } {
         hooks := flows.Hooks{
-            Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
-                if role == "anonymous" {
-                    return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
-                }
-                return next()
-            },
+            Around: callbacks.Bind(key[2], callbacks.Hooks[flows.State]{
+                Before: map[string]func(*http.Request, flows.State) callbacks.Decision{
+                    "require_login": func(*http.Request, flows.State) callbacks.Decision {
+                        if role == "anonymous" {
+                            deny := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
+                            return callbacks.Decision{Stop: deny}
+                        }
+                        return callbacks.Decision{Continue: true}
+                    },
+                },
+            }),
             Steps: map[string]flows.Hook{
                 "controller.rb:4:64": func(*http.Request, flows.State) flows.Outcome {
                     return flows.Outcome{Choice: strconv.FormatBool(role == "member")}
@@ -86,6 +92,29 @@ GO
 `TestAccess` が成功します。フックが欠けていればアクション全体が 501 で止まります。
 ログイン前なら前処理が 401 を返します。ログイン後は一般の利用者に 403、会員に 200 を返します。
 この例ではテスト用に値を決めています。実際の利用者とその権限は、認証結果をもとにサーバー側で確認してください。
+
+## コールバックの順番を確かめる
+
+`parts.callbacks.report.chains` は未実装の経路をコントローラーとアクションごとにまとめます。
+`steps` は対象のアクションに残る登録の順番です。ファイルと行、条件を確認してください。
+各項目の `issues` は同じレポートの `issues` にある要確認箇所の番号で、0 から始まります。
+未解決の宣言があると、すでに読めた登録でも取り消されたり順番が変わったりする可能性があります。
+
+- 名前付きの `before_action`、`around_action`、`after_action`、先頭や末尾への追加、静的な除外を追います。
+  `only` と `except` を適用し、同じ種類と名前の再登録では以前の登録を置き換えます。
+  継承元と、単純な `ActiveSupport::Concern` の `included` ブロックも調べます。
+- `converted` は宣言がすべて解決できて 1 件以上の手順が残った対象数です。
+  0 件なら `parts/callbacks` のパッケージはありません。動的な設定、不明なクラス宣言、
+  ブロックで定義したコールバックなどがある対象は実行できません。
+- 上の例のように、確認済みの `controller#action` を `callbacks.Bind` に渡します。
+  メソッドの中身は自分で移します。`Before` は続行か応答の片方を返し、
+  `Around` は同期的に 1 回だけ次の処理を呼ぶか、その場で応答を返します。
+  `After` は内側の処理から戻るときに逆順に実行します。
+  `Before` の打ち切り後には実行しません。名前付きの `if` と `unless` は、
+  副作用のない `Conditions` に真偽値とエラーを返す関数を登録します。
+- 未知の対象やフック不足で結び付けた処理は 501 を返します。条件判定のエラーも 501 です。
+  認証、初期化、例外、ミドルウェア、フレームワーク内部で追加される処理は別途確認してください。
+  ルートを自動では有効にしません。
 
 ## 処理の順番を読み、フックをつなぐ
 

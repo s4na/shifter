@@ -35,6 +35,7 @@ go build -o "$out/shifter" ./cmd/shifter
   サーバーの解析で要確認の箇所が見つかると、コントローラーから[個別の応答](responses.ja.md#rails-の応答を-go-で使う)も探します。
   `example.invalid/translated/parts/responses` をインポートし、元の条件判定や副作用を移した後で、ハンドラーから応答を選んで呼び出します。
   未実装の経路は `parts.flows` も確認します。[Rails のアクション](rails-flows.ja.md)の分岐の順番を保ちながら、残りの処理を自分でつなげます。
+  継承元を含むコールバックの登録順と未解決の箇所は `parts.callbacks` にあります。
 - `app/views` があれば、[Jbuilder の JSON 出力](views.ja.md)も調べます。
 - Go は HTTP パッケージを指定します。`to-rails` の前に `--sql-root DIR` を付けると、単独で使える検索や[書き込み](mutations.ja.md)を別のパッケージから取り出せます。
   サーバーの解析で要確認の箇所が見つかると、`--table` を指定した場合を除き、HTTP パッケージから[個別の応答](responses.ja.md)も探します。

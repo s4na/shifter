@@ -37,22 +37,34 @@ func (s scope) merge(parts []Node) (any, error) {
 	return object(out), nil
 }
 
-func (s scope) branch(node Node) (any, error) {
-	if len(node.Checks) == 0 || node.Item == nil {
-		return nil, fmt.Errorf("missing conditional input")
+func truthy(v any) bool { return v != nil && v != false }
+
+func (s scope) test(node Node) (bool, error) {
+	if node.Source != nil && len(node.Checks) == 0 {
+		value, err := s.eval(*node.Source)
+		return truthy(value), err
 	}
-	truthy := true
+	if len(node.Checks) == 0 || node.Source != nil {
+		return false, fmt.Errorf("expected one conditional input")
+	}
 	for _, path := range node.Checks {
 		value, err := s.lookup(path)
-		if err != nil {
-			return nil, err
-		}
-		if value == nil || value == false {
-			truthy = false
-			break
+		if err != nil || !truthy(value) {
+			return false, err
 		}
 	}
-	if truthy == (node.Op == "if") {
+	return true, nil
+}
+
+func (s scope) branch(node Node) (any, error) {
+	if node.Item == nil {
+		return nil, fmt.Errorf("missing conditional branch")
+	}
+	matches, err := s.test(node)
+	if err != nil {
+		return nil, err
+	}
+	if matches == (node.Op == "if") {
 		return s.eval(*node.Item)
 	}
 	if node.Fallback != nil {

@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/railsflows/program"
 	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/routes"
 )
 
-func analyze(t *testing.T, source string, pending ...routes.Route) Report {
+func analyze(t *testing.T, source string, pending ...routes.Route) program.Report {
 	t.Helper()
 	files := map[string]string{"controller.rb": source}
 	replies, err := railsresponses.InspectFiles(files, nil)
@@ -57,11 +58,11 @@ end`, r)
 		len(f.Hooks[2].Inputs) != 2 || f.Hooks[2].Inputs[0].Kind != "possible_read" || f.Hooks[2].Inputs[1].Kind != "params" {
 		t.Fatal(f.Hooks)
 	}
-	if _, err := Generate(report); err != nil {
+	if _, err := report.Generate(); err != nil {
 		t.Fatal(err)
 	}
 	report.Flows[0].Hooks = f.Hooks[:len(f.Hooks)-1]
-	if _, err := Generate(report); err == nil {
+	if _, err := report.Generate(); err == nil {
 		t.Fatal("generated a plan without the dynamic response hook")
 	}
 }

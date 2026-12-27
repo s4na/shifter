@@ -55,12 +55,12 @@ func (s scope) helper(n Node) (any, error) {
 }
 
 func (s scope) condition(n Node, value any) (any, error) {
-	truthy := value != nil && value != false
-	if n.Op == "and" && !truthy || n.Op == "or" && truthy {
+	matches := truthy(value)
+	if n.Op == "and" && !matches || n.Op == "or" && matches {
 		return value, nil
 	}
 	branch := n.Item
-	if n.Op == "choice" && !truthy {
+	if n.Op == "choice" && !matches {
 		branch = n.Fallback
 	}
 	if branch == nil {

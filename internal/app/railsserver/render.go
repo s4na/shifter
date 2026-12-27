@@ -147,6 +147,12 @@ func writeRailsRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
 	for _, f := range e.Fields {
 		fields = append(fields, fmt.Sprintf("[%s, :%s, %t]", rubyQuote(f.Name), f.Kind, f.Nullable))
 	}
+	if e.ParentTable != "" {
+		fmt.Fprintf(b, `    parent = read_rows(%s, [%s], [["id", :integer, false]], single: true)
+    return reply(%d, %s, %s) if parent.empty?
+`, rubyQuote(e.ParentSQL()), args[0], e.MissingStatus, rubyQuote(e.MediaType()), rubyQuote(endpoint.ErrorJSON(e.MissingStatus, e.Missing, goOrigin)))
+		args[0] = `parent.first.fetch("id")`
+	}
 	fmt.Fprintf(b, "    rows = read_rows(%s,\n      [%s],\n      [%s], single: %t)\n", rubyQuote(e.SQL), strings.Join(args, ", "), strings.Join(fields, ", "), e.Kind == "one")
 	media := rubyQuote(e.MediaType())
 	value := "rows"

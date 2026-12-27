@@ -196,6 +196,14 @@ func writeRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
 		status = 500
 	}
 	fmt.Fprintf(b, "fail:=func(){%s}\n", goReply(status, e.Failure, e.MediaType(), goOrigin))
+	if e.ParentTable != "" {
+		fmt.Fprintf(b, `var parentID int64
+parentErr:=app.db.QueryRowContext(r.Context(),%q,%s).Scan(&parentID)
+if errors.Is(parentErr,sql.ErrNoRows){%s;return}
+if parentErr!=nil{fail();return}
+`, e.ParentSQL(), args[0], goReply(e.MissingStatus, e.Missing, e.MediaType(), goOrigin))
+		args[0] = "parentID"
+	}
 	query := "r.Context()," + fmt.Sprintf("%q", e.SQL)
 	if len(args) > 0 {
 		query += "," + strings.Join(args, ",")

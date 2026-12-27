@@ -47,13 +47,17 @@ The CLI exits **1** on errors and prints diagnostics to standard error.
 
 ## Run the checks
 
-The tests execute trusted synthetic fixtures. Documentation checks need Make,
-Ruby and a local `origin/main` reference. The guide check runs offline.
+The tests execute trusted synthetic fixtures. To check a change,
+fetch the latest `origin/main` first. The offline `make lint` command
+checks both languages of the guides and compares
+[module sizes and dependencies](modules.md) with the common base.
+It needs Git, Make, Go and Ruby.
 
 ```sh
 go test -count=1 -v ./...
 go vet ./...
-make lint-readmes BASE=origin/main
+go build ./...
+make lint BASE=origin/main
 ```
 
 [Function tests](functions.md) cover Go → Ruby → Go and Ruby → Go → Ruby.

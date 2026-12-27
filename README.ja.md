@@ -32,6 +32,8 @@ ruby -r "$out/numbers.rb" -e 'puts scale(5)'
 - [Web のリクエストを送る](docs/http.ja.md)手順では、答えが変わる条件も探します。
 - [照明のデモを動かす](demo/README.ja.md)と、2 つのアプリが SQLite から読み取った値を比べられます。
 - [Go や Rails のサーバーを作る](docs/applications.ja.md)例もあります。
+- [アプリを少しずつ移す](docs/projects.ja.md)ときは、どの経路に手書きの処理が必要かを調べられます。
+- [公開アプリで確認した範囲](EVALUATIONS.md)には、どこまで自動で移せたかをまとめています。
 - [SQLite への書き込み](docs/mutations.ja.md)を試し、変更を元に戻せます。
 - [ガイド一覧](docs/README.ja.md)から、準備、対応範囲、テストの手順を探せます。
 

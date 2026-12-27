@@ -109,7 +109,7 @@ by hooks on one request.
 
 Supply every other hook by key, including branches the current request may
 never take. Use `Steps` or, for hooks with a matching parameter filter,
-[`Filtered`](rails-inputs.md). Return `Outcome{Stop: handler}` for a terminal
+[`WithInputs`](rails-inputs.md). Return `Outcome{Stop: handler}` for a terminal
 response or set only `Choice` as shown below.
 
 | Hook | What to supply |

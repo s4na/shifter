@@ -47,9 +47,9 @@ func TestTitle(t *testing.T) {
             // Trusted test data only. Check permissions here in the app.
             return next()
         },
-        Filtered: map[string]flows.FilterHook{
-            "controller.rb:3:5": func(_ *http.Request, _ flows.State, filter flows.Filter) flows.Outcome {
-                value, err := filter("controller.rb:3:12", body)
+        WithInputs: map[string]flows.InputHook{
+            "controller.rb:3:5": func(_ *http.Request, _ flows.State, in flows.Inputs) flows.Outcome {
+                value, err := in.Filter("controller.rb:3:12", body)
                 if err != nil || !reflect.DeepEqual(value, map[string]any{"title": "Day"}) {
                     t.Fatal(value, err)
                 }
@@ -74,10 +74,10 @@ GO
    フックの `key` は文や条件全体の位置を示します。`inputs` の種類が `filter` の項目には、
    個々の呼び出し位置を示す `source` があります。ファイル、行、バイト単位の列で、同じ行の呼び出しも区別します。
    どちらのキーもコードで固定してください。
-2. 対象のフックを `Steps` の代わりに `Filtered` に登録します。
-   `FilterHook` に渡される関数は、このフック内の呼び出しだけを受け付けます。
+2. 対象のフックを `Steps` の代わりに `WithInputs` に登録します。
+   `InputHook` 内で使う `Inputs.Filter` は、このフック内の呼び出しだけを受け付けます。
    他の位置を指定すると `params.ErrUnknown` を返します。
-   `Filtered` に未知のキーや重複した指定がある場合、または必要なフックがない場合は、実行前に **501** を返します。
+   `WithInputs` に未知のキーや重複した指定がある場合、または必要なフックがない場合は、実行前に **501** を返します。
 3. 認可と処理の順序を保ちます。大きさを制限した JSON オブジェクトを渡し、
    [フィルターのエラー](parameters.ja.md#生成したコードを使う)を処理してから、結果を使う書き込みに進んでください。
    エラー応答を返して終了するには `Stop` を使います。

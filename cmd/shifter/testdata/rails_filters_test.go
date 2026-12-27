@@ -37,16 +37,16 @@ func TestFilters(t *testing.T) {
 	binding := flows.Binding{"POST", "/notes", "notes#create"}
 	for _, tc := range cases {
 		var events []any
-		apply := func(site, other string) flows.FilterHook {
-			return func(_ *http.Request, s flows.State, filter flows.Filter) flows.Outcome {
+		apply := func(site, other string) flows.InputHook {
+			return func(_ *http.Request, s flows.State, in flows.Inputs) flows.Outcome {
 				body := s["body"].([]byte)
-				if _, err := filter(other, body); !errors.Is(err, params.ErrUnknown) {
+				if _, err := in.Filter(other, body); !errors.Is(err, params.ErrUnknown) {
 					t.Fatal("filter from another operation was accepted", err)
 				}
-				if _, err := filter(site, []byte("{")); !errors.Is(err, params.ErrInvalidJSON) {
+				if _, err := in.Filter(site, []byte("{")); !errors.Is(err, params.ErrInvalidJSON) {
 					t.Fatal("invalid JSON was accepted", err)
 				}
-				value, err := filter(site, body)
+				value, err := in.Filter(site, body)
 				if errors.Is(err, params.ErrMissing) {
 					return flows.Outcome{Stop: status(400)}
 				}
@@ -66,7 +66,7 @@ func TestFilters(t *testing.T) {
 				s["body"] = []byte(tc.Body)
 				return next()
 			},
-			Filtered: map[string]flows.FilterHook{first: apply(checked, tag), second: apply(tag, checked)},
+			WithInputs: map[string]flows.InputHook{first: apply(checked, tag), second: apply(tag, checked)},
 		}
 		invoke := func() int {
 			w := httptest.NewRecorder()
@@ -84,12 +84,12 @@ func TestFilters(t *testing.T) {
 			t.Fatal("duplicate binding ran")
 		}
 		hooks.Steps = nil
-		hooks.Filtered["unknown"] = apply(checked, tag)
+		hooks.WithInputs["unknown"] = apply(checked, tag)
 		if invoke() != 501 || len(events) > 0 {
 			t.Fatal("extra binding ran")
 		}
-		delete(hooks.Filtered, "unknown")
-		delete(hooks.Filtered, second)
+		delete(hooks.WithInputs, "unknown")
+		delete(hooks.WithInputs, second)
 		if invoke() != 501 || len(events) > 0 {
 			t.Fatal("missing binding ran")
 		}

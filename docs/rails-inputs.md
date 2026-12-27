@@ -49,9 +49,9 @@ func TestTitle(t *testing.T) {
             // Trusted test data only. Check permissions here in the app.
             return next()
         },
-        Filtered: map[string]flows.FilterHook{
-            "controller.rb:3:5": func(_ *http.Request, _ flows.State, filter flows.Filter) flows.Outcome {
-                value, err := filter("controller.rb:3:12", body)
+        WithInputs: map[string]flows.InputHook{
+            "controller.rb:3:5": func(_ *http.Request, _ flows.State, in flows.Inputs) flows.Outcome {
+                value, err := in.Filter("controller.rb:3:12", body)
                 if err != nil || !reflect.DeepEqual(value, map[string]any{"title": "Day"}) {
                     t.Fatal(value, err)
                 }
@@ -76,9 +76,9 @@ Expect `TestTitle` to pass. The filter returns the title without
    `key` locates the whole statement or condition. In its `inputs`, each
    `filter` entry has a `source` for one call. File, line and byte column
    distinguish calls even on the same line. Keep both keys in trusted code.
-2. Use `Filtered` in place of `Steps` for that hook. A `FilterHook` gets
-   a function that accepts only its own call sites. Another location
-   returns `params.ErrUnknown`. An unknown filtered hook, a duplicate
+2. Use `WithInputs` in place of `Steps` for that hook. An `InputHook` can
+   call `Inputs.Filter` only for its own sites. Another location returns
+   `params.ErrUnknown`. An unknown key in `WithInputs`, a duplicate
    binding or a missing hook causes **501** before any hook runs.
 3. Preserve authorization and execution order. Pass a size-limited JSON
    object and handle [filter errors](parameters.md#use-the-generated-code)

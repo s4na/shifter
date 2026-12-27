@@ -49,7 +49,7 @@ func (a *analysis) analyzeRuby(files map[string]string) error {
 	}
 	for _, unit := range units {
 		id := unit.File + ":" + unit.Name
-		g := a.module(id, unit.Lines)
+		g := a.module(id, unit.File, unit.Lines)
 		for _, imp := range unit.Imports {
 			a.imports.connect(id, imp)
 		}

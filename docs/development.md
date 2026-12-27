@@ -85,7 +85,7 @@ stages with expected results. To reproduce a demo failure, follow the [demo guid
 
 With the gems above installed, run the same mutation tests that CI runs once
 on Ruby 3.3. The command first checks the detector on a temporary Go module.
-It also disables the survivor, assertion-message and abnormal-exit checks one at
+It also disables the survivor, assertion-message, exact test name and abnormal-exit checks one at
 a time in temporary copies of the detector. Every change must trigger the
 expected test failure.
 
@@ -96,7 +96,8 @@ make check-mutations
 Each selected test must pass before the check changes one condition in a
 temporary copy. Go reads that copy with `-overlay` and leaves the checkout
 untouched. The checks cover numeric path parameters, an `action_name`
-override and a prefixed path parameter that conflicts with a write.
+override, a prefixed path parameter that conflicts with a write, the shared
+size limit for embedded templates and side effects in a parse error guard.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

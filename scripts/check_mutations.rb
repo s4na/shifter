@@ -67,6 +67,18 @@ if $PROGRAM_NAME == __FILE__
       before: 'part.end_with?(":" + key, "*" + key)', after: '[":" + key, "*" + key].include?(part)',
       package: "./internal/app/railsinput", test: "TestRailsPrefixedWriteConflict",
       assertion: /rails_write_test\.go:\d+: prefixed write conflict: got 3 endpoints, 0 issues$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/assets/load.go",
+      before: "io.LimitReader(f, b.bytes+1)", after: "io.LimitReader(f, b.bytes)",
+      package: "./internal/gorails/assets", test: "TestSharedBudget/bytes",
+      assertion: /load_test\.go:\d+: accepted unsupported embedded templates$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/startup/setup.go",
+      before: "guard.Init != nil || guard.Else != nil", after: "guard.Else != nil",
+      package: "./internal/gorails/startup", test: "TestUnverifiedParse/guard_effect",
+      assertion: /setup_test\.go:\d+: accepted unverified template setup$/
     )
   ]
   results = mutations.map do |mutation|

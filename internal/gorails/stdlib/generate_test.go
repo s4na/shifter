@@ -40,3 +40,7 @@ func TestSQLAdapters(t *testing.T) {
 func TestServiceAdapters(t *testing.T) {
 	checkAdapter(t, "services.rb")
 }
+
+func TestServerAdapters(t *testing.T) {
+	checkAdapter(t, "packages.rb")
+}

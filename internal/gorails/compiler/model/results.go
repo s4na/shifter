@@ -25,7 +25,7 @@ func (p *Program) Expands(arg ast.Expr) bool {
 	case *ast.SelectorExpr:
 		if pkg := p.Package(f.X, false); pkg != "" {
 			switch pkg + "." + f.Sel.Name {
-			case "context.WithTimeout", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "http.NewRequest", "http.NewRequestWithContext",
+			case "net.SplitHostPort", "reference.ParseNormalizedNamed", "template.ParseFS", "context.WithTimeout", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "http.NewRequest", "http.NewRequestWithContext",
 				"io.ReadAll", "io.WriteString", "json.Marshal", "mime.ParseMediaType", "strconv.Atoi", "strings.CutPrefix":
 				return true
 			}

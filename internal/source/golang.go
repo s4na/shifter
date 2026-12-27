@@ -15,6 +15,15 @@ import (
 
 // GoFiles parses one package for the host build without loading modules.
 func GoFiles(root string, pos *token.FileSet) ([]*ast.File, error) {
+	return goFiles(root, pos, 0)
+}
+
+// GoFilesWithComments retains directives for callers that inspect embedded data.
+func GoFilesWithComments(root string, pos *token.FileSet) ([]*ast.File, error) {
+	return goFiles(root, pos, parser.ParseComments)
+}
+
+func goFiles(root string, pos *token.FileSet, mode parser.Mode) ([]*ast.File, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
@@ -48,7 +57,7 @@ func GoFiles(root string, pos *token.FileSet) ([]*ast.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		f, err := parser.ParseFile(pos, name, src, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(pos, name, src, mode|parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}

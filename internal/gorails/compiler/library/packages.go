@@ -1,9 +1,20 @@
-package model
+// Package library verifies the subset of package adapters that the Ruby runtime implements.
+package library
 
 import (
 	"go/ast"
 	"slices"
+
+	"github.com/s4na/shifter/internal/gorails/compiler/model"
+	"github.com/s4na/shifter/internal/gorails/startup"
 )
+
+type Policy struct {
+	*model.Program
+	Config      startup.Config
+	allowed     map[ast.Node]bool
+	stringWrite *ast.CallExpr
+}
 
 // Keep direct calls and values in sync with the generated program. In
 // particular, an unknown package helper must not become a failed dispatch
@@ -32,14 +43,17 @@ var packageValues = map[string][]string{
 		"StatusOK", "StatusCreated", "StatusAccepted", "StatusNoContent", "StatusMovedPermanently", "StatusFound", "StatusSeeOther", "StatusNotModified", "StatusBadRequest", "StatusUnauthorized", "StatusForbidden", "StatusNotFound", "StatusMethodNotAllowed", "StatusConflict", "StatusUnprocessableEntity", "StatusInternalServerError", "StatusServiceUnavailable"},
 }
 
-func (p *Program) CheckPackageValue(pkg string, n *ast.SelectorExpr) {
-	if !slices.Contains(packageValues[pkg], n.Sel.Name) {
+func (p *Policy) CheckPackageValue(pkg string, n *ast.SelectorExpr) {
+	if !p.allowed[n] && !slices.Contains(packageValues[pkg], n.Sel.Name) {
 		p.Reject(n, "unsupported package value")
 	}
 }
 
-func (p *Program) CheckPackageCall(pkg, name string, c *ast.CallExpr) {
-	if slices.Contains(packageFunctions[pkg], name) {
+func (p *Policy) CheckPackageCall(pkg, name string, c *ast.CallExpr) {
+	if pkg == "io" && name == "WriteString" {
+		p.stringWrite = c
+	}
+	if p.allowed[c] || slices.Contains(packageFunctions[pkg], name) {
 		return
 	}
 	// ListenAndServe transfers control to the generated server. Its enclosing

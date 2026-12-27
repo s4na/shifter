@@ -20,6 +20,12 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			return
 		}
 		key := b.hook(kind, pending[0].Pos(), pending[len(pending)-1].End(), "")
+		if kind == "finish" && len(pending) == 1 {
+			if render := b.render(pending[0]); render != nil {
+				b.flow.Hooks[len(b.flow.Hooks)-1].Render = render
+				b.automatic++
+			}
+		}
 		steps = append(steps, Step{Op: kind, Key: key})
 		pending = nil
 	}

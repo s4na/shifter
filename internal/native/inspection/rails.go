@@ -12,6 +12,9 @@ import (
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
+//go:embed impact.rb
+var impact string
+
 //go:embed reader.rb
 var reader string
 
@@ -70,7 +73,7 @@ func (r *Report) rails(dir *os.Root) {
 		r.pendingRoutes()
 		return
 	}
-	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+reader, []any{files, actions, rules, layouts})
+	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+impact+"\n"+reader, []any{files, actions, rules, layouts})
 	if err != nil {
 		r.problem("inspection", "unable to check Ruby declarations")
 		r.pendingRoutes()

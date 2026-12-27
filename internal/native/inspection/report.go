@@ -11,12 +11,13 @@ import (
 )
 
 type Problem struct {
-	Stage  string `json:"stage"`
-	File   int    `json:"file,omitempty"`
-	Line   int    `json:"line,omitempty"`
-	Column int    `json:"column,omitempty"`
-	Reason string `json:"reason"`
-	Routes []int  `json:"routes,omitempty"`
+	Stage           string `json:"stage"`
+	File            int    `json:"file,omitempty"`
+	Line            int    `json:"line,omitempty"`
+	Column          int    `json:"column,omitempty"`
+	Reason          string `json:"reason"`
+	Routes          []int  `json:"routes,omitempty"`
+	CandidateRoutes []int  `json:"candidate_routes,omitempty"`
 }
 
 type Report struct {

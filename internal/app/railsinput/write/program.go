@@ -4,10 +4,13 @@ package write
 
 import _ "embed"
 
+//go:embed presence.rb
+var presence string
+
 //go:embed record_write.rb
 var recordWrite string
 
 // Program defines RecordWrite for railsparse.WithSyntax.
 func Program() string {
-	return recordWrite
+	return presence + "\n" + recordWrite
 }

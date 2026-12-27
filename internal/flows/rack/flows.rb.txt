@@ -142,6 +142,20 @@ SHIFTER_FLOWS
   end
   private_constant :Check
 
+  # The lexical loop key distinguishes nested declarations, including
+  # loops that reuse a variable name. Keep frame data request-local.
+  ITEMS = Object.new.freeze
+  private_constant :ITEMS
+
+  def self.item(state, key)
+    state.fetch(ITEMS).fetch(key)
+  end
+
+  def self.indexed(rows)
+    return unless rows.is_a?(Array)
+    rows.each_with_index.map { |row, index| [index, row] }
+  end
+
   class Request
     def initialize(env, calls, replies, shared)
       @env, @calls, @replies = env, calls, replies
@@ -166,6 +180,11 @@ SHIFTER_FLOWS
     def run(steps, checked = nil)
       steps.each do |step|
         case step.fetch("op")
+        when "rows"
+          return [501, {}, []] unless collect_rows(step.fetch("rows"), invoke(step))
+        when "range"
+          result = iterate(step)
+          return result if result
         when "run"
           invoke(step)
         when "input"
@@ -185,6 +204,63 @@ SHIFTER_FLOWS
           result = run(step.fetch(branch, []), value)
           return result if result
         end
+      end
+      nil
+    end
+
+    # Consume only explicitly bound data. Missing fields or incorrect key
+    # types must not silently select a row in a negated condition.
+    def collect_rows(plan, bindings)
+      return unless bindings.is_a?(Hash)
+      rows = bindings.fetch(plan.fetch("source"), nil)
+      members = bindings.fetch(plan.fetch("members"), nil)
+      return unless rows.instance_of?(Array) && members.instance_of?(Hash) && !members.compare_by_identity?
+      type = plan.fetch("key_type")
+      return unless members.all? { |k, v| row_key?(k, type) && (true.equal?(v) || false.equal?(v)) }
+
+      keys = rows.map do |row|
+        return unless row.instance_of?(Hash) && !row.compare_by_identity?
+        key = row.fetch(plan.fetch("field"), nil)
+        return unless row_key?(key, type)
+        key
+      end
+      if plan.key?("output")
+        output = bindings.fetch(plan.fetch("output"), nil)
+        return unless output.instance_of?(Array) && !output.frozen? && !rows.equal?(output)
+        exclude = plan.fetch("exclude", false)
+        rows.each_with_index do |row, i|
+          output << row if members.fetch(keys.fetch(i), false) != exclude
+        end
+      else
+        return if members.frozen?
+        keys.each { |key| members[key] = true }
+      end
+      true
+    end
+
+    def row_key?(key, type)
+      case type
+      when "integer" then key.is_a?(Integer) && key.between?(-(2**63), 2**63 - 1)
+      when "string" then key.instance_of?(String) && key.encoding == Encoding::UTF_8 && key.valid_encoding?
+      end
+    end
+
+    def iterate(step)
+      key = step.fetch("key")
+      header = step.fetch("range")
+      pairs = header.key?("strings") ? ShiftedFlows.indexed(header.fetch("strings")) : invoke(step)
+      return [501, {}, []] unless pairs.is_a?(Array) && pairs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
+
+      items = @state[ITEMS] ||= {}
+      begin
+        pairs.each do |pair|
+          items[key] = pair.dup.freeze
+          result = run(step.fetch("then"))
+          return result if result
+        end
+      ensure
+        items.delete(key)
+        @state.delete(ITEMS) if items.empty?
       end
       nil
     end

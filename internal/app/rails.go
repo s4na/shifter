@@ -1,0 +1,101 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+//go:embed rails.rb
+var railsActions string
+
+// fromRails passes source text and the reports to the analyzer. No application
+// filenames are used as require paths and no application code is evaluated.
+func fromRails(root string, input Inputs) (Report, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return Report{}, err
+	}
+	defer dir.Close()
+	files := map[string]string{}
+	// controller.rb covers single-file, non-autoloaded APIs.
+	for _, path := range []string{"controller.rb", "app/controllers", "app/models"} {
+		info, err := dir.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Report{}, err
+		}
+		if (path == "controller.rb") != info.Mode().IsRegular() || path != "controller.rb" && !info.IsDir() {
+			return Report{}, fmt.Errorf("unexpected Rails source kind: %s", path)
+		}
+		err = fs.WalkDir(dir.FS(), path, func(name string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Type()&fs.ModeSymlink != 0 {
+				return fmt.Errorf("unexpected symlink: %s", name)
+			}
+			if d.IsDir() || !strings.HasSuffix(name, ".rb") {
+				return nil
+			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("expected a regular Ruby file: %s", name)
+			}
+			src, err := dir.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			if !utf8.Valid(src) {
+				return fmt.Errorf("expected UTF-8: %s", name)
+			}
+			files[name] = string(src)
+			return nil
+		})
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	data, err := json.Marshal([]any{input, files})
+	if err != nil {
+		return Report{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ruby", "-EUTF-8", "-e", railsActions)
+	cmd.Dir = "/"
+	// Drop Ruby and Bundler startup hooks, even in a checkout with a Gemfile.
+	for _, pair := range cmd.Environ() {
+		key, _, _ := strings.Cut(pair, "=")
+		if key != "RUBYOPT" && key != "RUBYLIB" && key != "RUBYGEMS_GEMDEPS" && !strings.HasPrefix(key, "BUNDLE_") {
+			cmd.Env = append(cmd.Env, pair)
+		}
+	}
+	cmd.Stdin = bytes.NewReader(data)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return Report{}, fmt.Errorf("Rails action analysis: %w", ctx.Err())
+	}
+	if err != nil {
+		return Report{}, fmt.Errorf("Rails action analysis: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	dec.UseNumber()
+	var result Report
+	if err := dec.Decode(&result); err != nil {
+		return Report{}, err
+	}
+	return result, nil
+}

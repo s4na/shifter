@@ -27,7 +27,7 @@ var packageValues = map[string][]string{
 	"sql":   {"ErrNoRows", "ErrTxDone"},
 	"redis": {"Nil"},
 	"time":  {"Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour"},
-	"http": {"DefaultServeMux", "DefaultClient", "MethodGet", "MethodPost", "MethodPut", "MethodPatch", "MethodDelete", "MethodHead", "MethodOptions", "MethodConnect", "MethodTrace",
+	"http": {"DefaultServeMux", "DefaultClient", "ErrBodyNotAllowed", "MethodGet", "MethodPost", "MethodPut", "MethodPatch", "MethodDelete", "MethodHead", "MethodOptions", "MethodConnect", "MethodTrace",
 		"StatusOK", "StatusCreated", "StatusAccepted", "StatusNoContent", "StatusMovedPermanently", "StatusFound", "StatusSeeOther", "StatusNotModified", "StatusBadRequest", "StatusUnauthorized", "StatusForbidden", "StatusNotFound", "StatusMethodNotAllowed", "StatusConflict", "StatusUnprocessableEntity", "StatusInternalServerError", "StatusServiceUnavailable"},
 }
 

@@ -1,0 +1,130 @@
+package flows
+
+import (
+	"fmt"
+	"go/ast"
+)
+
+// Preserve lexical order. Runs of opaque statements are a single hook.
+// A hook ending a path must return the complete Rack response, even for
+// a bare Go return. Falling through a branch continues in its parent.
+func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
+	if depth > 24 {
+		return nil, false, fmt.Errorf("branch nesting limit reached")
+	}
+	var steps []Step
+	var pending []ast.Stmt
+	falls := true
+	flush := func(kind string) {
+		if len(pending) == 0 {
+			return
+		}
+		key := b.hook(kind, pending[0].Pos(), pending[len(pending)-1].End(), "")
+		steps = append(steps, Step{Op: kind, Key: key})
+		pending = nil
+	}
+	for i := 0; i < len(list); i++ {
+		stmt := list[i]
+		if !falls {
+			return nil, false, fmt.Errorf("statements after a terminal branch")
+		}
+		switch n := stmt.(type) {
+		case *ast.ReturnStmt:
+			if len(n.Results) != 0 {
+				return nil, false, fmt.Errorf("unexpected return value")
+			}
+			if len(pending) == 0 {
+				pending = []ast.Stmt{n}
+			}
+			flush("finish")
+			falls = false
+		case *ast.IfStmt:
+			if n.Init != nil {
+				if !simple(n.Init) {
+					return nil, false, fmt.Errorf("unsupported if initializer")
+				}
+				pending = append(pending, n.Init)
+			}
+			var previous ast.Stmt
+			if len(pending) > 0 {
+				previous = pending[len(pending)-1]
+			}
+			test, ok := b.comparison(n.Cond, previous)
+			if !ok || test.Op == "method" {
+				flush("run")
+			}
+			if ok {
+				b.automatic++
+				if test.Op != "method" {
+					test.Key = b.hook(test.Op, pending[0].Pos(), previous.End(), test.Result)
+					pending = nil
+				}
+			} else {
+				test = Step{Op: "predicate", Key: b.hook("predicate", n.Cond.Pos(), n.Cond.End(), "")}
+			}
+			b.branches++
+			branch, fallthroughPossible, err := b.branchesOf(test, n, depth)
+			if err != nil {
+				return nil, false, err
+			}
+			steps = append(steps, branch)
+			falls = fallthroughPossible
+		default:
+			if !simple(stmt) {
+				return nil, false, fmt.Errorf("unsupported statement in handler")
+			}
+			key := b.at(stmt.Pos())
+			if !b.known[key] {
+				pending = append(pending, stmt)
+				continue
+			}
+			flush("run")
+			b.automatic++
+			b.flow.Replies = append(b.flow.Replies, key)
+			steps = append(steps, Step{Op: "reply", Key: key})
+			falls = false
+			if i+1 < len(list) {
+				if ret, ok := list[i+1].(*ast.ReturnStmt); ok && len(ret.Results) == 0 {
+					i++
+				}
+			}
+		}
+	}
+	if depth == 0 && len(pending) > 0 {
+		flush("finish")
+		falls = false
+	} else {
+		flush("run")
+	}
+	return steps, falls, nil
+}
+
+func (b *builder) branchesOf(test Step, stmt *ast.IfStmt, depth int) (Step, bool, error) {
+	then, left, err := b.block(stmt.Body.List, depth+1)
+	if err != nil {
+		return Step{}, false, err
+	}
+	test.Then = then
+	var alt []ast.Stmt
+	switch x := stmt.Else.(type) {
+	case nil:
+		return test, true, nil
+	case *ast.BlockStmt:
+		alt = x.List
+	case *ast.IfStmt:
+		alt = []ast.Stmt{x}
+	default:
+		return Step{}, false, fmt.Errorf("unsupported else branch")
+	}
+	other, right, err := b.block(alt, depth+1)
+	test.Else = other
+	return test, left || right, err
+}
+
+func simple(stmt ast.Stmt) bool {
+	switch stmt.(type) {
+	case *ast.AssignStmt, *ast.ExprStmt, *ast.DeclStmt:
+		return true
+	}
+	return false
+}

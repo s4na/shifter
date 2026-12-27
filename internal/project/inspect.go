@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/layers"
+	"github.com/s4na/shifter/internal/project/goparts"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -97,8 +98,12 @@ func (p *Project) goParts(opts Options) error {
 	// Fully translated servers already include each response. Route tables
 	// alone do not identify the Go handler that sends a response.
 	if opts.Table == "" && len(p.Application.Issues) > 0 {
-		if err := p.add("responses", opts.Root); err != nil {
+		parts, err := goparts.Handlers(opts.Root, p.Application)
+		if err != nil {
 			return err
+		}
+		for name, part := range parts {
+			p.include(name, part)
 		}
 	}
 	root := opts.SQLRoot

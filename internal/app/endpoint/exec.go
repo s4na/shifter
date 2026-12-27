@@ -11,6 +11,7 @@ import (
 // Exec represents a single SQLite statement and its observable error paths.
 // No schema, generated IDs, or row-existence checks are inferred from the verb.
 type Exec struct {
+	Input    *JSONInput  `json:"input,omitempty"`
 	SQL      string      `json:"sql"`
 	Bindings []Binding   `json:"bindings"`
 	Failure  ErrorReply  `json:"failure"`
@@ -18,7 +19,8 @@ type Exec struct {
 }
 
 type Binding struct {
-	Path string `json:"path"`
+	Path  string `json:"path,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // A non-nil Message uses net/http.Error, including its trailing newline.
@@ -43,8 +45,18 @@ func validateExec(e Spec) error {
 	default:
 		return fmt.Errorf("expected a write method")
 	}
+	keys, err := x.Input.keys()
+	if err != nil {
+		return err
+	}
 	parts := strings.Split(e.Route.Path, "/")
 	for _, arg := range x.Bindings {
+		if arg.Field != "" {
+			if arg.Path != "" || !keys[arg.Field] {
+				return fmt.Errorf("invalid JSON field binding")
+			}
+			continue
+		}
 		if arg.Path == "" || !slices.Contains(parts, ":"+arg.Path) && !slices.Contains(parts, "*"+arg.Path) {
 			return fmt.Errorf("unknown path parameter")
 		}

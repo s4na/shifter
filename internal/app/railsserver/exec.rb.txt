@@ -10,7 +10,7 @@ class ShiftedCommand
     return [503, {}, []] unless SHIFTED_WRITES
 
     path = env.fetch("action_dispatch.request.path_parameters")
-    values = @command.fetch("bindings").map { |arg| path.fetch(arg.fetch("path").to_sym) }
+    # bind arguments
     count = execute(values)
     return failure(@command["zero_rows"]) if count.zero? && @command["zero_rows"]
 

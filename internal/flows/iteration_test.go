@@ -133,3 +133,18 @@ plans.each do |plan|
   end
 end
 `
+
+func TestRangeCountersUseBindings(t *testing.T) {
+	for _, op := range []string{"++", "--"} {
+		for _, shadow := range []bool{false, true} {
+			body := "i" + op
+			if shadow {
+				body = "i:=0;i" + op
+			}
+			r, _ := scan(t, one(`for i:=range []string{"x"}{if i==0{`+body+`;save(i)}};w.WriteHeader(204)`))
+			if (len(r.Flows) == 1) != shadow {
+				t.Fatal(op, shadow, r)
+			}
+		}
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/s4na/shifter"
-	"github.com/s4na/shifter/internal/native"
 )
 
 func main() {
@@ -22,21 +21,7 @@ func run(args []string) error {
 		case "schema":
 			return schemaCommand(args[1:])
 		case "native":
-			if len(args) > 1 && args[1] == "--audit" {
-				return auditCommand(args[2:], os.Stdout)
-			}
-			production := len(args) > 1 && args[1] == "--production"
-			if production {
-				args = args[1:]
-			}
-			if len(args) != 4 {
-				return fmt.Errorf("使い方: shifter native [--production] (to-go | to-rails) 入力ディレクトリ 新規ディレクトリ")
-			}
-			files, err := native.Generate(args[1], args[2], production)
-			if err != nil {
-				return err
-			}
-			return writeFiles(args[3], files)
+			return nativeCommand(args[1:], os.Stdout)
 		case "project":
 			return projectCommand(args[1:])
 		case "app", "views", "params", "associations", "routes", "records", "queries", "mutations", "responses":
@@ -47,7 +32,7 @@ func run(args []string) error {
 		return convertAPI(args[0], args[1], args[2])
 	}
 	if len(args) != 2 || (args[0] != "to-ruby" && args[0] != "to-go") {
-		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ\n        shifter (app | routes | records | queries | responses) [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]\n        shifter routes [--partial] --table 変数名 to-rails 入力 [新規ディレクトリ]\n        shifter (params | associations | views) [--partial] to-go 入力 [新規ディレクトリ]\n        shifter schema to-sqlite 入力ディレクトリ 新規ディレクトリ\n        shifter native [--production] (to-go | to-rails) 入力ディレクトリ 新規ディレクトリ\n        shifter native --audit [--production] (to-go | to-rails) 入力ディレクトリ\n        shifter project [オプション] (to-go | to-rails) 入力 [新規ディレクトリ]\n        shifter mutations [--partial] to-rails 入力 [新規ディレクトリ]")
+		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ\n        shifter (app | routes | records | queries | responses) [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]\n        shifter routes [--partial] --table 変数名 to-rails 入力 [新規ディレクトリ]\n        shifter (params | associations | views) [--partial] to-go 入力 [新規ディレクトリ]\n        shifter schema to-sqlite 入力ディレクトリ 新規ディレクトリ\n        shifter native [--production | --package パス] (to-go | to-rails) 入力ディレクトリ 新規ディレクトリ\n        shifter native --audit [--production | --package パス] (to-go | to-rails) 入力ディレクトリ\n        shifter project [オプション] (to-go | to-rails) 入力 [新規ディレクトリ]\n        shifter mutations [--partial] to-rails 入力 [新規ディレクトリ]")
 	}
 	source, err := os.ReadFile(args[1])
 	if err != nil {

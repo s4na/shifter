@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/gorails"
+	"github.com/s4na/shifter/internal/gorails/module"
 	"github.com/s4na/shifter/internal/native/endpoints"
 	"github.com/s4na/shifter/internal/native/schema"
 	"github.com/s4na/shifter/internal/native/server"
@@ -15,19 +16,51 @@ import (
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
-// Generate selects the source parser and server runtime for each target.
-func Generate(target, input string, production bool) (map[string][]byte, error) {
+// Input keeps strict generation and the fallback inspection on the same
+// selected entry directory. Only an explicit package enables module reads.
+type Input struct {
+	Target, Root string
+	Production   bool
+	Module       *module.Module
+}
+
+func Open(target, root string, production bool, entry string) (Input, error) {
+	in := Input{Target: target, Root: root, Production: production}
+	if target != "to-go" && target != "to-rails" {
+		return Input{}, fmt.Errorf("native expects to-go or to-rails")
+	}
 	if production && target != "to-go" {
-		return nil, fmt.Errorf("--production requires Rails input")
+		return Input{}, fmt.Errorf("--production requires Rails input")
 	}
-	switch target {
-	case "to-rails":
-		return gorails.Generate(input)
-	case "to-go":
-		return toGo(input, production)
-	default:
-		return nil, fmt.Errorf("native expects to-go or to-rails")
+	if entry != "" {
+		if target != "to-rails" || entry[0] == '-' {
+			return Input{}, fmt.Errorf("--package requires a relative Go package path")
+		}
+		mod, err := module.Open(root, entry)
+		if err != nil {
+			return Input{}, err
+		}
+		in.Module, in.Root = mod, mod.Entry()
 	}
+	return in, nil
+}
+
+func Generate(target, input string, production bool) (map[string][]byte, error) {
+	in, err := Open(target, input, production, "")
+	if err != nil {
+		return nil, err
+	}
+	return in.Generate()
+}
+
+func (in Input) Generate() (map[string][]byte, error) {
+	if in.Module != nil {
+		return gorails.GenerateModule(in.Module)
+	}
+	if in.Target == "to-rails" {
+		return gorails.Generate(in.Root)
+	}
+	return toGo(in.Root, in.Production)
 }
 
 // ToGo returns the complete destination in memory. Refuse partial conversion.

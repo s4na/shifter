@@ -9,6 +9,8 @@ import (
 	"github.com/s4na/shifter/internal/gorails/compiler"
 	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/factory"
+	"github.com/s4na/shifter/internal/gorails/linker"
+	"github.com/s4na/shifter/internal/gorails/module"
 	"github.com/s4na/shifter/internal/native/inspection/targets"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -16,10 +18,10 @@ import (
 // Result is diagnostic only. Even a locally supported body can depend on
 // unverified initialization, middleware, helper methods or external services.
 type Result struct {
-	Factory, Indexed bool
-	Checked          int
-	Failures         []*Failure
-	Blocked, Pending []int
+	Factory, Indexed         bool
+	Checked, Helpers, Unsafe int
+	Failures                 []*Failure
+	Blocked, Pending         []int
 }
 
 type Failure struct {
@@ -48,43 +50,35 @@ func failureAt(fn *ast.FuncDecl, err error) *Failure {
 	return out
 }
 
-func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr) Result {
+func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *module.Module) Result {
 	entry, err := factory.Inspect(root)
 	out := Result{Factory: err == nil}
-	check, err := compiler.Checker(pkg.Pos, pkg.Files, entry.Setup)
+	groups := targets.Resolve(pkg.Files, &pkg.Info, handlers)
+	plan := linker.Bind(pkg.Pos, pkg.Files, src)
+	out.Unsafe = plan.Unsafe
+	check, err := compiler.Checker(pkg.Pos, plan.Files, entry.Setup)
 	if err != nil {
 		return out
 	}
 	out.Indexed = true
 	// Different receiver methods may hit exactly the same unsupported
 	// field. Report that location once and attach all affected routes.
-	type site struct {
-		at     token.Pos
-		reason string
-	}
 	sites := map[site]*Failure{}
-	failed := map[*ast.FuncDecl]*Failure{}
-	for i, group := range targets.Resolve(pkg.Files, &pkg.Info, handlers) {
+	failed := map[*ast.FuncDecl][]*Failure{}
+	helpers := map[*ast.FuncDecl]error{}
+	for i, group := range groups {
 		blocked := false
 		for _, fn := range group {
-			failure, checked := failed[fn]
+			failures, checked := failed[fn]
 			if !checked {
 				if err := check(fn); err != nil {
-					detail := failureAt(fn, err)
-					key := site{detail.At, detail.Reason}
-					failure = sites[key]
-					if failure == nil {
-						failure = detail
-						sites[key] = detail
-						out.Failures = append(out.Failures, failure)
-					}
+					failures = append(failures, failureAt(fn, err))
 				}
-				failed[fn] = failure
+				failures = append(failures, checkHelpers(plan, fn, check, helpers)...)
+				failed[fn] = failures
 			}
-			if failure != nil {
-				if n := len(failure.Routes); n == 0 || failure.Routes[n-1] != i+1 {
-					failure.Routes = append(failure.Routes, i+1)
-				}
+			for _, failure := range failures {
+				out.record(sites, failure, i+1)
 				blocked = true
 			}
 		}
@@ -95,5 +89,47 @@ func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr) Result {
 		}
 	}
 	out.Checked = len(failed)
+	out.Helpers = len(helpers)
 	return out
+}
+
+type site struct {
+	at     token.Pos
+	reason string
+}
+
+func (out *Result) record(sites map[site]*Failure, detail *Failure, route int) {
+	key := site{detail.At, detail.Reason}
+	failure := sites[key]
+	if failure == nil {
+		failure = detail
+		sites[key] = detail
+		out.Failures = append(out.Failures, detail)
+	}
+	if n := len(failure.Routes); n == 0 || failure.Routes[n-1] != route {
+		failure.Routes = append(failure.Routes, route)
+	}
+}
+
+// Associate a failed dependency with the call in the entry package. Its
+// file and line numbers remain meaningful even outside the module tree.
+func checkHelpers(plan linker.Plan, fn *ast.FuncDecl, check func(*ast.FuncDecl) error, seen map[*ast.FuncDecl]error) []*Failure {
+	if len(plan.Calls) == 0 {
+		return nil
+	}
+	var issues []*Failure
+	for node := range ast.Preorder(fn) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || plan.Calls[call] == nil {
+			continue
+		}
+		linked := plan.Calls[call]
+		if _, ok := seen[linked]; !ok {
+			seen[linked] = check(linked)
+		}
+		if seen[linked] != nil {
+			issues = append(issues, &Failure{At: call.Pos(), Reason: "unsupported local helper"})
+		}
+	}
+	return issues
 }

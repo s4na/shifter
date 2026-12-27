@@ -4,12 +4,14 @@ import (
 	"go/ast"
 	"go/token"
 
+	"github.com/s4na/shifter/internal/native"
 	"github.com/s4na/shifter/internal/native/inspection/gocheck"
 	"github.com/s4na/shifter/internal/routes/discovery"
 	"github.com/s4na/shifter/internal/source"
 )
 
-func (r *Report) goServer(root string) {
+func (r *Report) goServer(in native.Input) {
+	root := in.Root
 	pkg, err := source.InspectGoDeclarations(root)
 	if err != nil {
 		r.problem("source", "could not parse the Go package")
@@ -34,7 +36,12 @@ func (r *Report) goServer(root string) {
 	for _, issue := range routes.Issues {
 		r.Problems = append(r.Problems, Problem{Stage: "routes", Line: issue.Line, Reason: "unsupported registration"})
 	}
-	result := gocheck.Inspect(root, pkg, handlers)
+	result := gocheck.Inspect(root, pkg, handlers, in.Module)
+	r.HelpersChecked = result.Helpers
+	r.DependencyIssues = result.Unsafe
+	if result.Unsafe > 0 {
+		r.problem("dependency", "unverified local dependency or initialization")
+	}
 	if !result.Factory {
 		r.problem("factory", "no verified server entry point")
 	} else {

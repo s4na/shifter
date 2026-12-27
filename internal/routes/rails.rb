@@ -160,7 +160,12 @@ class RouteReader
   end
 
   def record(route, line)
-    path = route.path.spec.to_s.delete_suffix("(.:format)")
+    spec = route.path.spec.to_s
+    path = spec.delete_suffix("(.:format)")
+    style = spec == path ? "rails-no-format" : "rails"
+    if route.segment_keys.uniq.size != route.segment_keys.size
+      return issue(line, "duplicate path parameter")
+    end
     verbs = route.verb.split("|")
     controller, action = route.defaults.values_at(:controller, :action)
     if !controller || !action || !(route.segment_keys & %i[controller action]).empty?
@@ -174,7 +179,7 @@ class RouteReader
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
     verbs.each do |method|
-      row = { method:, path:, target: "#{controller}##{action}", file: FILE, line: }
+      row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
       @routes << row
     end

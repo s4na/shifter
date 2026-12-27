@@ -13,15 +13,24 @@ type Default struct {
 	Symbol bool   `json:"symbol,omitempty"`
 }
 
+// Keep path semantics with the registration across round trips. Older
+// manifests omit the field and must regenerate exactly their original code.
+const (
+	railsFormat   = "rails"
+	railsNoFormat = "rails-no-format"
+	goSegment     = "go"
+)
+
 // Route identifies a dispatch target, not a translation of its implementation.
 // Path uses :name for one segment, *name for a trailing catch-all.
 type Route struct {
-	Method   string             `json:"method"`
-	Path     string             `json:"path"`
-	Target   string             `json:"target"`
-	File     string             `json:"file"`
-	Line     int                `json:"line"`
-	Defaults map[string]Default `json:"defaults,omitempty"`
+	Method    string             `json:"method"`
+	Path      string             `json:"path"`
+	Target    string             `json:"target"`
+	File      string             `json:"file"`
+	Line      int                `json:"line"`
+	Defaults  map[string]Default `json:"defaults,omitempty"`
+	PathStyle string             `json:"path_style,omitempty"`
 }
 
 type Issue struct {
@@ -48,10 +57,15 @@ func portable(r Route) bool {
 	if !verb.MatchString(r.Method) || !strings.HasPrefix(r.Path, "/") || r.Target == "" {
 		return false
 	}
-	if r.Path == "/" {
-		return true
+	switch r.PathStyle {
+	case "", railsFormat, railsNoFormat, goSegment:
+	default:
+		return false
 	}
-	seen := map[string]bool{}
+	if r.Path == "/" {
+		return r.PathStyle != railsFormat
+	}
+	seen := map[string]bool{"format": r.PathStyle == railsFormat}
 	parts := strings.Split(r.Path[1:], "/")
 	for i, part := range parts {
 		if literal.MatchString(part) && part != "." && part != ".." {

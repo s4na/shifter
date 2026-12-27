@@ -28,6 +28,8 @@ module Expressions
 
   def emit(node, target)
     case node
+    when Prism::CaseNode
+      case_expression(node, target)
     when Prism::IfNode, Prism::UnlessNode
       test = value(node.predicate)
       line "if #{'!' if node.is_a?(Prism::UnlessNode)}truth(#{test}) {"
@@ -122,8 +124,10 @@ module Expressions
     when Prism::SymbolNode then "sym(#{quote(node.unescaped)})"
     when Prism::InterpolatedStringNode then interpolate(node)
     when Prism::RegularExpressionNode
-      reject(node, "unsupported regular expression modifiers") unless node.closing == "/"
-      "regex(#{quote(node.unescaped)})"
+      reject(node, "unsupported regular expression modifiers") unless node.closing.match?(%r{\A/[im]*\z})
+      flags = node.closing.delete_prefix("/").tr("m", "s")
+      prefix = flags.empty? ? "" : "(?#{flags})"
+      "regex(#{quote(prefix + node.unescaped)})"
     when Prism::ArrayNode then "array(#{node.elements.map { |entry| value(entry) }.join(",")})"
     when Prism::HashNode, Prism::KeywordHashNode then dictionary(node)
     when Prism::LocalVariableReadNode then local(node)

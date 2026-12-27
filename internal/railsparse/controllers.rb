@@ -44,6 +44,21 @@ class ControllerIndex
     [file, methods, visible, review.first, names]
   end
 
+  # Only a known chain to Base supplies the default template and flash
+  # behavior. API-only and unresolved controllers require manual review.
+  def base_controller?(controller)
+    seen = {}
+    key, _, klass = source(controller)
+    while klass
+      return false if seen[key] || !klass.is_a?(Prism::ClassNode) || !klass.superclass
+      seen[key] = true
+      key, _, klass = source(klass.superclass.slice, key)
+    end
+    key.delete_prefix("::") == "ActionController::Base"
+  rescue Unsupported
+    false
+  end
+
   # Resolve a single static declaration. Reject multiple plausible
   # nesting scopes rather than choosing one by file or definition order.
   def source(reference, owner = "")

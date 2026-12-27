@@ -295,7 +295,9 @@ SHIFTER_FLOWS
     # net/url drops an entire malformed pair and returns the first value.
     # Compare bytes so invalid UTF-8 never turns into a replacement character.
     def query_value(raw, key)
-      raw.b.split("&").each do |pair|
+      raw = raw.b
+      return "".b if raw.count("&") >= 10_000
+      raw.split("&").each do |pair|
         next if pair.empty? || pair.include?(";") || pair.match?(/%(?![0-9A-Fa-f]{2})/)
         name, value = pair.split("=", 2)
         return unescape(value.to_s) if unescape(name) == key.b

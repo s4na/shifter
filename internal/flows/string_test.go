@@ -7,6 +7,7 @@ import(
  "net/http"
  "net/http/httptest"
  "os"
+ "strings"
  "encoding/json"
 )
 func kind(r *http.Request)string{return r.Header.Get("X-Kind")}
@@ -19,7 +20,13 @@ func main(){
  m:=http.NewServeMux()
  m.HandleFunc("GET /choose",route)
  for _,header:=range []string{"ready","other"}{
-  for _,query:=range []string{"","mode","mode=&mode=a+%2B%C3%A9","mode=a+%2B%C3%A9&mode=b","%6Dode=a%20%2b%c3%a9","mode=%ZZ&mode=a+%2B%C3%A9","mode=x;y&mode=a+%2B%C3%A9","mode=a+%2B%FF","mode=a+%2B%C3%A9%"}{
+  for _,query:=range []string{
+    "","mode","mode=&mode=a+%2B%C3%A9","mode=a+%2B%C3%A9&mode=b",
+    "%6Dode=a%20%2b%c3%a9","mode=%ZZ&mode=a+%2B%C3%A9","mode=x;y&mode=a+%2B%C3%A9",
+    "mode=a+%2B%FF","mode=a+%2B%C3%A9%",
+    "mode=a+%2B%C3%A9"+strings.Repeat("&",9999),
+    "mode=a+%2B%C3%A9"+strings.Repeat("&",10000),
+  }{
    r:=httptest.NewRequest("GET","/choose?"+query,nil)
    r.Header.Set("X-Kind",header)
    w:=httptest.NewRecorder()
@@ -31,6 +38,7 @@ func main(){
 `
 
 func TestDirectStringAndQueryGuards(t *testing.T) {
+	t.Setenv("GODEBUG", "")
 	report, replies := scan(t, directText)
 	if len(report.Flows) != 1 || len(report.Issues) != 0 {
 		t.Fatal(report)
@@ -54,7 +62,7 @@ File.foreach("expected.jsonl") do |line|
  kind,raw,code=JSON.parse(line)
  reads=0
  env={"REQUEST_METHOD"=>"GET","HTTP_X_KIND"=>kind,"QUERY_STRING"=>raw}
- abort "query #{raw}" unless app.call(env).first==code && reads==(kind=="ready" ? 1 : 0)
+ abort "query #{raw.bytesize} bytes" unless app.call(env).first==code && reads==(kind=="ready" ? 1 : 0)
 end
 abort "missing result" unless app.call({}).first==501
 abort "invalid result" unless app.call({"HTTP_X_KIND"=>"ready","QUERY_STRING"=>false}).first==501

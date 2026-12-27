@@ -373,7 +373,7 @@ Run the [query test](../internal/flows/string_test.go) from the repository root.
 go test ./internal/flows -run '^TestDirectStringAndQueryGuards$' -count=1
 ```
 
-Expect the test to pass. It compares Go and Rack status codes for 18 GET
+Expect the test to pass. It compares Go and Rack status codes for 22 GET
 requests and checks that early rejection skips the query read.
 
 For a direct comparison with a constant string, use the hook specified
@@ -386,7 +386,10 @@ by the plan. The generated code performs the comparison, including `!=`.
   `->(env, _) { env.fetch("QUERY_STRING") }` only if no earlier code
   changed it. The generated code decodes percent escapes and plus signs,
   skips pairs with invalid escapes or literal semicolons, and compares
-  the first matching value. Missing keys give an empty string.
+  the first matching value. Missing keys give an empty string. With the
+  default settings of Go 1.26 and 1.27, a query with more than 10,000
+  parts also gives an empty string. The limit counts empty parts. Custom
+  `GODEBUG=urlmaxqueryparams` settings are unsupported.
 
 These two hooks take the place of the previous `predicate` for supported
 calls. Returning a boolean or any other non-string value gives 501.

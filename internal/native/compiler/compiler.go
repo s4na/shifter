@@ -15,6 +15,9 @@ import (
 //go:embed declarations.rb
 var declarations string
 
+//go:embed scope.rb
+var scope string
+
 //go:embed compile.rb
 var compiler string
 
@@ -31,7 +34,7 @@ func CompileRoutes(files map[string]string, actions map[string]string) (string, 
 			return "", errors.New("invalid Ruby source encoding")
 		}
 	}
-	reader := emitter.Source() + "\n" + declarations + "\n" + compiler
+	reader := emitter.Source() + "\n" + declarations + "\n" + scope + "\n" + compiler
 	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions})
 	if err != nil {
 		return "", err

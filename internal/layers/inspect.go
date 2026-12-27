@@ -66,7 +66,7 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 			return queries.Generate(direction, r, partial)
 		}}, err
 	case "records":
-		info, err := os.Stat(input)
+		info, err := os.Lstat(input)
 		if err != nil {
 			return Inspection{}, err
 		}
@@ -77,16 +77,21 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 		if err != nil {
 			return Inspection{}, err
 		}
-		var r records.Report
-		if direction == "to-go" {
-			r, err = records.Rails(src)
-		} else {
-			r, err = records.SQLite(src)
-		}
-		return Inspection{r, len(r.Tables), len(r.Issues), "既存のテーブルを読み取るためのコードです。", func(partial bool) (map[string][]byte, error) {
-			return records.Generate(direction, r, partial)
-		}}, err
+		return Records(direction, src)
 	default:
 		return Inspection{}, fmt.Errorf("unknown layer")
 	}
+}
+
+func Records(direction string, src []byte) (Inspection, error) {
+	var err error
+	var r records.Report
+	if direction == "to-go" {
+		r, err = records.Rails(src)
+	} else {
+		r, err = records.SQLite(src)
+	}
+	return Inspection{r, len(r.Tables), len(r.Issues), "既存のテーブルを読み取るためのコードです。", func(partial bool) (map[string][]byte, error) {
+		return records.Generate(direction, r, partial)
+	}}, err
 }

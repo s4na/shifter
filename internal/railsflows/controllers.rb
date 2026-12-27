@@ -28,31 +28,19 @@ class ControllerPlans
     path, action = binding.last.split("#", 2)
     raise Unsupported, "expected a controller action" unless action
     controller = ActiveSupport::Inflector.camelize(path) + "Controller"
-    file, methods, visible = @index.lookup(controller)
+    file, methods, visible, _, definitions = @index.lookup(controller)
     method = methods[action]
     unless method && visible[action] && !method.parameters && method.body
       raise Unsupported, "expected a public action without arguments and with explicit statements"
     end
-    helpers = filter_helpers(methods, file)
     source = [file, method.location.start_offset]
-    @plans[source] ||= ActionSteps.new(file, @replies, helpers).plan(method)
+    @plans[source] ||= begin
+      sites = FilterSites.new(@filters, file, action, methods, definitions)
+      ActionSteps.new(file, @replies, sites).plan(method)
+    end
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error
     issue(route, error.message)
-  end
-
-  # Hints only. A matching filter does not establish where request values
-  # come from or when it is safe to read or mutate application state.
-  def filter_helpers(methods, file)
-    by_name = @filters.select { |f| f["file"] == file }.group_by { |f| f["method"] }
-    by_name.each_with_object({}) do |(name, candidates), result|
-      m = methods[name]
-      next unless m && !m.parameters && m.body.is_a?(Prism::StatementsNode) && m.body.body.one? && candidates.one?
-      call = m.body.body.first
-      next unless call.is_a?(Prism::CallNode) && %i[permit expect].include?(call.name)
-      filter = candidates.first
-      result[name] = filter["name"] if call.location.start_line == filter["line"]
-    end
   end
 end
 

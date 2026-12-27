@@ -63,7 +63,8 @@ class Filters
       raise Unsupported, "expected a direct params receiver"
     end
     list = fields(args)
-    @filters << location.merge(name: unique_name(method), method:, mode:, root:, fields: list).compact
+    @filters << location.merge(column: node.location.start_column + 1,
+                               name: unique_name(method), method:, mode:, root:, fields: list).compact
   rescue Unsupported => e
     @issues << location.merge(reason: e.message)
   end

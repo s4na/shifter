@@ -3,15 +3,15 @@
 class ActionSteps
   include Syntax
 
-  def initialize(file, replies, helpers)
-    @file, @replies, @helpers = file, replies, helpers
+  def initialize(file, replies, filters)
+    @file, @replies, @filters = file, replies, filters
     @hooks, @useful = [], false
   end
 
   def plan(method)
     source = hook("around", method)
     steps = sequence(method.body, true, 0)
-    raise Unsupported, "no reusable branch or terminal response" unless @useful
+    raise Unsupported, "no reusable branch, filter or terminal response" unless @useful
     { source:, hooks: @hooks, steps:, bindings: [] }
   end
 
@@ -137,8 +137,10 @@ class ActionSteps
           !(terminal && node == expr)
         raise Unsupported, "nonterminal or nested response"
       end
-      if local_call?(node) && !node.arguments && (filter = @helpers[node.name.to_s])
+      if (filter = @filters.match(node))
         inputs << { source: at(node), kind: "filter", filter: }
+        @useful = true
+        next :skip_children
       elsif local_call?(node) && node.name == :params
         inputs << { source: at(node), kind: "params" }
       elsif node.receiver && %i[where find find_by find_by! includes first take last order pluck].include?(node.name)
@@ -156,7 +158,7 @@ class ActionSteps
         Prism::ForNode, Prism::YieldNode, Prism::RedoNode, Prism::RetryNode
       raise Unsupported, "control flow inside a manual operation"
     end
-    yield node
+    return if yield(node) == :skip_children
     node.compact_child_nodes.each { |child| walk(child, &block) }
   end
 end

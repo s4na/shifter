@@ -40,7 +40,8 @@ go run ./cmd/shifter native --audit --reject-skipped to-go testdata/native
 
 Expect five routes, an empty list, `complete` set to true and exit 0.
 Place `--production` after `--reject-skipped` if needed. The flag requires
-Rails input and an audit. A skipped class or an incomplete list gives exit
+an audit and [also works with Go input](native-rails.md#check-functions-without-routes).
+For Rails, a skipped class or an incomplete list gives exit
 1 even when `result` is `generated`. That field describes HTTP generation.
 A complete, empty list cannot establish whole application coverage.
 
@@ -63,7 +64,9 @@ alone cannot establish a direct failure or show that the call runs.
 
 For Go, `methods_checked` counts distinct local functions, methods and
 standalone closures found directly in registration expressions, including
-wrappers. A method problem lists the affected registrations in `routes`.
+wrappers. With `--all-functions`, this count also includes the other named
+functions and methods checked in the entry package. A method problem lists
+the affected registrations in `routes` only for direct references.
 One registration can have several problems. A shared failure at the same
 position appears once. The check cannot follow every captured variable,
 helper or startup dependency. When server generation fails, even a handler

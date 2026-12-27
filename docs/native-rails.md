@@ -12,6 +12,35 @@ Use [the dry run](native.md#find-blockers-before-writing-files) with
 and registration problems, including the referenced handler declarations,
 without creating a Rails project.
 
+## Check functions without routes
+
+By default Shifter starts at the selected HTTP factory and follows static
+references. On success, `--audit` reports the counts of named functions
+and methods in the entry package under `declarations`. The `skipped` list
+locates declarations missing from the generated Ruby registrations. This
+can include a separate `main` that hands off to the factory. Each entry gives
+the kind, file number, line and byte column, starting at one. File numbers
+follow the sorted Go files selected for the host build, excluding tests.
+
+`complete` means that the source list matches the compiler index. Check
+`skipped` separately. Put `--reject-skipped` after `--audit` for exit 1 on
+either an incomplete list or any omission, even if HTTP generation succeeds.
+
+To include all functions and methods in the selected package, try this
+from the repository root after [setup](development.md).
+
+```sh
+go run ./cmd/shifter native --audit --reject-skipped --all-functions to-rails testdata/native-go
+```
+
+Expect three routes, three functions, two methods, no omissions and exit 0.
+For a module, place `--package` and the relative entry path after
+`--all-functions`. To write the project, remove `--audit --reject-skipped`
+and append a new output directory. The manifest records `all_functions` as
+`true`. If an additional function cannot be translated, the command exits
+with status 1 before writing the project. The option adds no HTTP routes,
+does not convert every imported package and cannot establish runtime behavior.
+
 ## Try three routes
 
 Start in the repository root with the [development tools](development.md).

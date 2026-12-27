@@ -18,8 +18,13 @@ func HandlerWithWrites(db *sql.DB)(http.Handler,error){
 func writeExec(b *strings.Builder, e endpoint.Spec) {
 	x := e.Exec
 	b.WriteString("if !app.write{w.WriteHeader(http.StatusServiceUnavailable);return}\n")
+	keys := decodeInput(b, x.Input)
 	var args []string
 	for _, binding := range x.Bindings {
+		if binding.Field != "" {
+			args = append(args, keys[binding.Field])
+			continue
+		}
 		args = append(args, fmt.Sprintf("r.PathValue(%q)", binding.Path))
 	}
 	result := "_"

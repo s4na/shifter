@@ -33,7 +33,9 @@ func TestChanges(t *testing.T) {
 	}
 	defer view.Close()
 	var steps [][3]any
-	if err := json.Unmarshal([]byte(os.Getenv("STEPS")), &steps); err != nil {
+	decoder := json.NewDecoder(bytes.NewBufferString(os.Getenv("STEPS")))
+	decoder.UseNumber()
+	if err := decoder.Decode(&steps); err != nil {
 		t.Fatal(err)
 	}
 	var results []map[string]any

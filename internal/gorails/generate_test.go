@@ -63,6 +63,11 @@ func generatedAPI(t *testing.T, fixture string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return writeAPI(t, files)
+}
+
+func writeAPI(t *testing.T, files map[string][]byte) string {
+	t.Helper()
 	dest := t.TempDir()
 	for file, data := range files {
 		name := filepath.Join(dest, file)

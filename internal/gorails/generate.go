@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler"
+	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/factory"
 	"github.com/s4na/shifter/internal/gorails/module"
@@ -19,25 +20,45 @@ import (
 // Generate never executes the Go package. Every registered handler must
 // belong to the same entry point that the generated application invokes.
 func Generate(root string) (map[string][]byte, error) {
-	return generate(root, nil)
+	out, _, err := Build(root, nil, false)
+	return out, err
 }
 
 func GenerateModule(src *module.Module) (map[string][]byte, error) {
-	return generate(src.Entry(), src)
+	out, _, err := Build(src.Entry(), src, false)
+	return out, err
 }
 
-func generate(root string, src *module.Module) (map[string][]byte, error) {
+// Build generates the server and accounts for the same compilation's registrations.
+// Additional roots supply Ruby functions without changing HTTP registrations.
+func Build(root string, src *module.Module, allFunctions bool) (files map[string][]byte, inventory *Inventory, err error) {
+	defer diagnostic.Catch(&err)
 	entry, err := factory.Inspect(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out, err := router.Generate("to-rails", entry.Report, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	code, err := compiler.CompileServer(entry.Files, entry.Setup, src, model.Key{Owner: entry.Owner, Name: entry.Name})
-	if err != nil {
-		return nil, err
+	selected := declarations(entry)
+	roots := []model.Key{{Owner: entry.Owner, Name: entry.Name}}
+	if allFunctions {
+		for _, decl := range selected {
+			if decl.key != roots[0] {
+				roots = append(roots, decl.key)
+			}
+		}
+	}
+	p := model.ParseModule(entry.Files, src, roots...)
+	code, registered := compiler.Emit(p, entry.Setup)
+	coverage := summarize(selected, p.Functions, registered)
+	var option string
+	if allFunctions {
+		if !coverage.Complete || len(coverage.Skipped) != 0 {
+			return nil, nil, fmt.Errorf("incomplete Go function or method translation")
+		}
+		option = `,"all_functions":true`
 	}
 	maps.Copy(out, web.Files())
 	var init strings.Builder
@@ -55,6 +76,6 @@ func generate(root string, src *module.Module) (map[string][]byte, error) {
 	}
 	init.WriteString("  ].freeze\nend\n")
 	out["lib/program.rb"] = []byte(init.String())
-	out["shifter-native.json"] = fmt.Appendf(nil, "{\"format\":\"shifter-native-v1\",\"target\":\"to-rails\",\"routes\":%d}\n", len(entry.Report.Routes))
-	return out, nil
+	out["shifter-native.json"] = fmt.Appendf(nil, "{\"format\":\"shifter-native-v1\",\"target\":\"to-rails\",\"routes\":%d%s}\n", len(entry.Report.Routes), option)
+	return out, coverage, nil
 }

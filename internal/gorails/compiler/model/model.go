@@ -134,7 +134,7 @@ func index(pos *token.FileSet, files []*ast.File, inspect bool) *Program {
 					if len(d.Recv.List) != 1 {
 						p.Reject(d, "invalid receiver list")
 					}
-					k.Owner = receiver(d.Recv.List[0].Type)
+					k.Owner = Receiver(d.Recv.List[0].Type)
 					if k.Owner == "" {
 						p.Reject(d, "invalid receiver")
 					}
@@ -165,12 +165,12 @@ func index(pos *token.FileSet, files []*ast.File, inspect bool) *Program {
 	return p.Isolated()
 }
 
-func receiver(e ast.Expr) string {
+func Receiver(e ast.Expr) string {
 	switch n := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		return n.Name
 	case *ast.StarExpr:
-		return receiver(n.X)
+		return Receiver(n.X)
 	}
 	return ""
 }

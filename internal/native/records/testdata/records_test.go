@@ -42,6 +42,10 @@ func (v *vm) matches(err any, names []string) bool {
 	name, ok := err.(string)
 	return ok && slices.Contains(names, name)
 }
+func (c *frame) asList(x any) (*list, bool) {
+	items, ok := x.(*list)
+	return items, ok
+}
 func (c *frame) send(x any, name string, args []any, b block) any {
 	if override := c.v.readers[name]; override != nil {
 		return override(x.(*object))

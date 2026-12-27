@@ -34,7 +34,7 @@ func TestStrongParameters(t *testing.T) {
 	c := &frame{v: v}
 	missing := c.protect(func() any {
 		return allowed.read("fetch", []any{sym("label")}, nil)
-	}, []string{"ActionController::ParameterMissing"}, func() any { return true })
+	}, rescueClause{[]string{"ActionController::ParameterMissing"}, func() any { return true }})
 	if allowed.read("fetch", []any{sym("label")}, func(args ...any) any { return len(args) }) != 0 {
 		t.Fatal("fetch fallback received the missing key")
 	}
@@ -87,13 +87,13 @@ func TestRubyRescueDispatch(t *testing.T) {
 		d := hash()
 		c.send(d, "freeze", nil, nil)
 		return c.send(d, "[]=", []any{"size", int64(2)}, nil)
-	}, []string{"RuntimeError"}, func() any { return v.active })
+	}, rescueClause{[]string{"RuntimeError"}, func() any { return v.active }})
 	if got != failure("FrozenError") || v.active != "" {
 		t.Fatalf("wrong frozen write handler: %v, active %s", got, v.active)
 	}
 	got = c.protect(func() any {
 		return c.invoke("raise", []any{klass("String")}, nil)
-	}, []string{"TypeError"}, func() any { return v.active })
+	}, rescueClause{[]string{"TypeError"}, func() any { return v.active }})
 	if got != failure("TypeError") {
 		t.Fatalf("raising a non-exception class gave %v", got)
 	}

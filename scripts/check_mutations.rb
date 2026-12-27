@@ -91,6 +91,18 @@ if $PROGRAM_NAME == __FILE__
       before: '"schema.sql": ddl', after: '"schema.sql": nil',
       package: "./cmd/shifter", test: "TestIndependentSchema",
       assertion: /schema_test\.go:\d+: incomplete SQLite schema$/
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/emitter/parameters.rb",
+      before: 'reject(node, "missing keyword") unless (required_keys - keys).empty?', after: "nil",
+      package: "./internal/native/compiler", test: "TestRejectUnsupportedMethodArguments/missing_keyword",
+      assertion: /arguments_test\.go:\d+: expected rejection without partial code/
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/emitter/cases.rb",
+      before: 'reject(node, "unsupported case pattern")', after: "nil",
+      package: "./internal/native", test: "TestRejectCasePatterns",
+      assertion: /case_test\.go:\d+: expected case rejection for "Custom"$/
     )
   ]
   results = mutations.map do |mutation|

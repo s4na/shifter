@@ -40,6 +40,10 @@ func supported(ok bool) {
 }
 
 type failure string
+type rescueClause struct {
+	classes []string
+	body    func() any
+}
 type rescueHandler struct {
 	owner   string
 	classes []string
@@ -228,13 +232,16 @@ func (v *vm) rescuing(err any, handler func() any) any {
 	defer func() { v.active = previous }()
 	return handler()
 }
-func (c *frame) protect(body func() any, names []string, handler func() any) (out any) {
+func (c *frame) protect(body func() any, clauses ...rescueClause) (out any) {
 	defer func() {
 		if err := recover(); err != nil {
-			if !c.v.matches(err, names) {
-				panic(err)
+			for _, clause := range clauses {
+				if c.v.matches(err, clause.classes) {
+					out = c.v.rescuing(err, clause.body)
+					return
+				}
 			}
-			out = c.v.rescuing(err, handler)
+			panic(err)
 		}
 	}()
 	return body()
@@ -245,13 +252,6 @@ func arg(args []any, i int) any {
 	}
 	return args[i]
 }
-func unpack(args []any) []any {
-	if xs, ok := arg(args, 0).(*list); len(args) == 1 && ok {
-		return *xs
-	}
-	return args
-}
-
 func (c *frame) invoke(name string, args []any, b block) any {
 	return c.dispatch(c.self, name, args, b, true)
 }
@@ -273,7 +273,7 @@ func (c *frame) lookup(receiver any, name string) (*frame, definition) {
 	}
 	return nil, definition{}
 }
-func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bool) any {
+func (c *frame) dispatch(recv any, name string, raw []any, b block, implicit bool) any {
 	v := c.v
 	if v.depth >= 512 {
 		raise("SystemStackError")
@@ -284,8 +284,9 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		if !implicit && !def.public && recv != c.self {
 			supported(false)
 		}
-		return def.body(f, args)
+		return def.body(f, raw)
 	}
+	args := positional(raw)
 	if implicit {
 		switch name {
 		case "raise":
@@ -331,7 +332,7 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		if _, ok := v.parents[string(class)]; ok && name == "new" && v.models[string(class)] == nil {
 			obj := &object{name: string(class), attrs: hash()}
 			if f, init := c.lookup(obj, "initialize"); f != nil {
-				init.body(f, args)
+				init.body(f, raw)
 			} else if len(args) != 0 {
 				raise("ArgumentError")
 			}

@@ -50,6 +50,11 @@ func (c *frame) send(x any, name string, args []any, b block) any {
 	return call(x, name, args...)
 }
 
+func (c *frame) asList(x any) (*list, bool) {
+	items, ok := x.(*list)
+	return items, ok
+}
+
 func call(x any, name string, args ...any) any {
 	value, ok := new(frame).primitive(x, name, args, nil)
 	if !ok {
@@ -134,9 +139,17 @@ func TestScalar(t *testing.T) {
 func TestBlockVisitsAppendedElements(t *testing.T) {
 	for _, tc := range []struct{ method, visited, result string }{
 		{"each", "[4,6,8,10]", "[4,6,8,10]"},
+		{"each_with_index", "[4,6,8,10]", "[4,6,8,10]"},
 		{"map", "[4,6,8,10]", "[8,12,16,20]"},
+		{"filter_map", "[4,6,8,10]", "[8,12,16,20]"},
+		{"flat_map", "[4,6,8,10]", "[8,12,16,20]"},
+		{"select", "[4,6,8,10]", "[8]"},
+		{"reject", "[4,6,8,10]", "[4,6,10]"},
 		{"index_by", "[4,6,8,10]", "{\"8\":4,\"12\":6,\"16\":8,\"20\":10}"},
+		{"to_h", "[4,6,8,10]", "{\"4\":8,\"6\":12,\"8\":16,\"10\":20}"},
 		{"any?", "[4,6,8]", "true"},
+		{"all?", "[4,6,8]", "false"},
+		{"none?", "[4,6,8]", "false"},
 		{"sum", "[4,6,8,10]", "56"},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
@@ -147,16 +160,21 @@ func TestBlockVisitsAppendedElements(t *testing.T) {
 				if n < 10 {
 					call(xs, "<<", n+2)
 				}
-				if tc.method == "any?" {
+				switch tc.method {
+				case "any?", "none?", "select", "reject":
 					return n == 8
+				case "all?":
+					return n < 8
+				case "to_h":
+					return array(n, 2*n)
 				}
 				return 2*n
 			})
 			if !ok || jsonText(xs) != "[4,6,8,10]" || jsonText(visited) != tc.visited || jsonText(result) != tc.result {
 				t.Fatalf("list %s, visited %s, result %s", jsonText(xs), jsonText(visited), jsonText(result))
 			}
-			if tc.method == "each" && result != xs {
-				t.Fatal("each must return the same list")
+			if (tc.method == "each" || tc.method == "each_with_index") && result != xs {
+				t.Fatal("must return the same list")
 			}
 		})
 	}
@@ -202,6 +220,9 @@ func TestCollections(t *testing.T) {
 		t.Fatal("append")
 	}
 	c := new(frame)
+	if _, ok := c.primitive(array(array(array(), false)), "to_h", nil, nil); ok {
+		t.Fatal("unsupported hash key")
+	}
 	index, ok := c.primitive(values, "index_by", nil, func(a ...any) any { return a[0] })
 	if !ok || call(index, "fetch", int64(2)) != int64(2) || call(index, "fetch", int64(9), false) != false {
 		t.Fatal("index")

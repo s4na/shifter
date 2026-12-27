@@ -30,6 +30,11 @@ Campfire の Go 版では起動処理などで止まり、117 件すべて未検
 Writebook は順に 20 個、35 個、8 個で、どちらにも全文検索用の仮想テーブルが 1 個ありました。
 それぞれ 2 回生成した SQL が一致しました。SQL の実行や実データの移行は検証していません。
 
+[引数、配列操作、条件分岐と例外処理の対応を広げた版](https://github.com/s4na/shifter/tree/2c1e0d2201cd55fb7a69ba537bf787a874871e3e) で、同じ Rails 入力の診断を繰り返しました。
+Campfire は 309 件から 277 件、Writebook は 111 件から 109 件に指摘が減りました。
+指摘は個々の検査で最初に検出した問題を数えています。解消すると別の問題が見つかる場合もあります。
+未検査の経路数は変わらず、サーバーの一括変換はどちらも完了していません。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

@@ -197,7 +197,7 @@ func TestConnectBeforeBlock(t *testing.T) {
 	entered := false
 	result := c.protect(func() any {
 		return c.send(klass("Net::HTTP"), "start", []any{"127.0.0.1", int64(ln.Addr().(*net.TCPAddr).Port)}, func(...any) any { entered = true; return false })
-	}, []string{"SystemCallError"}, func() any { return true })
+	}, rescueClause{[]string{"SystemCallError"}, func() any { return true }})
 	if entered || result != true {
 		t.Fatal("block ran before connecting")
 	}
@@ -297,7 +297,7 @@ func TestPostTimeout(t *testing.T) {
 				return startSession(t.Context(), site.Listener.Addr().String(), time.Second, 100*time.Millisecond, time.Second, func(args ...any) any {
 					return args[0].(httpSession).post(t.Context(), []any{"/", "hello"})
 				})
-			}, []string{"Timeout::Error"}, func() any { return "handled" })
+			}, rescueClause{[]string{"Timeout::Error"}, func() any { return "handled" }})
 			if result != "handled" {
 				t.Fatal("timeout bypassed rescue")
 			}

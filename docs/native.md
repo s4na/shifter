@@ -110,6 +110,34 @@ once. Generation stops for dynamic includes, cycles, conflicting methods,
 class methods, constants declared inside a concern or concerns that no
 API controller includes.
 
+Methods can mix positional and keyword parameters. Shifter distinguishes
+a final positional hash from named arguments and evaluates defaults only
+for missing values. Use explicit names. It rejects repeated parameter
+names, variable argument lists and keyword expansion in application calls.
+It also rejects custom exception constructors. Method-level `rescue` clauses
+run in order until one matches. A bare clause catches `StandardError`.
+Exception bindings, explicit `begin`, `retry`, `else` and `ensure` are outside
+this subset.
+
+A block can use positional parameters, numbered parameters like `_1` and
+`_2`, or implicit `it` when the installed Ruby and Prism recognize it
+(Ruby 3.4 or later). A block with several parameters can unpack one value
+through `to_ary`. Multiple assignment supports local and instance variables,
+nested groups and a final rest target.
+
+For `case`, use conditions without a subject, or match a subject against
+nil, booleans, integer, string, symbol and regular expression literals or
+built-in scalar and collection classes. Conditions run left to right and
+stop at the first match. Regular expressions use Go syntax with line anchors,
+case folding for `/i` and a dot that matches newlines for `/m`. Escapes,
+Unicode folding and unsupported constructs can still differ from Ruby.
+
+Arrays support `select`, `reject`, `filter_map`, `flat_map`, `each_with_index`,
+`all?`, `none?` and `to_h`. Use an explicit block for indexed iteration.
+The two predicates also work without a block, and `to_h` accepts an array
+of pairs. Keys can be nil, booleans, integers, strings or symbols.
+Enumerator results and pattern arguments to predicates are unsupported.
+
 Local and instance variables accept `||=` and `&&=`. The right side runs
 only when the left side is false or nil for `||=`, or truthy for `&&=`.
 

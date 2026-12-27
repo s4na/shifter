@@ -1,0 +1,115 @@
+package main
+
+import (
+	"regexp"
+	"slices"
+	"unicode/utf8"
+)
+
+// Keep keyword syntax until dispatch selects the actual method. A method
+// that declares no keywords receives the hash as its last positional value.
+type keywordHash struct{ value any }
+
+func positional(args []any) []any {
+	if n := len(args) - 1; n >= 0 {
+		if kw, ok := args[n].(keywordHash); ok {
+			return append(args[:n:n], kw.value)
+		}
+	}
+	return args
+}
+
+func splitKeywords(args []any, required, optional []string) ([]any, map[any]any) {
+	var keywords map[any]any
+	if n := len(args) - 1; n >= 0 {
+		if kw, ok := args[n].(keywordHash); ok {
+			keywords = kw.value.(*dict).Data
+			args = args[:n]
+		}
+	}
+	for _, name := range required {
+		if _, ok := keywords[sym(name)]; !ok {
+			raise("ArgumentError")
+		}
+	}
+	for key := range keywords {
+		name, ok := key.(sym)
+		if !ok || !slices.Contains(required, string(name)) && !slices.Contains(optional, string(name)) {
+			raise("ArgumentError")
+		}
+	}
+	return args, keywords
+}
+
+// The compiler restricts patterns to literals and built-in classes.
+func (c *frame) caseMatch(pattern, subject any) bool {
+	switch p := pattern.(type) {
+	case *regexp.Regexp:
+		if f, _ := c.lookup(subject, "to_str"); f != nil {
+			subject = c.dispatch(subject, "to_str", nil, nil, true)
+			if subject == nil {
+				return false
+			}
+			if _, ok := subject.(string); !ok {
+				raise("TypeError")
+			}
+		}
+		switch s := subject.(type) {
+		case string, sym:
+			text := str(s)
+			if !utf8.ValidString(text) {
+				raise("ArgumentError")
+			}
+			return p.MatchString(text)
+		}
+		return false
+	case string:
+		// String comparison delegates to the other object only when
+		// it advertises a public string conversion, without invoking it.
+		if f, def := c.lookup(subject, "to_str"); f != nil && def.public {
+			return truth(c.dispatch(subject, "==", []any{pattern}, nil, true))
+		}
+		return subject == p
+	case int64:
+		if f, _ := c.lookup(subject, "=="); f != nil {
+			return truth(c.dispatch(subject, "==", []any{pattern}, nil, true))
+		}
+		return c.valueEqual(p, subject, 0)
+	case klass:
+		matched, ok := valueIsA(subject, p)
+		return ok && truth(matched)
+	default:
+		return c.valueEqual(pattern, subject, 0)
+	}
+}
+
+// Ruby asks for an implicit array conversion when one value is
+// destructured. An explicit nil means the value stays a single item.
+func (c *frame) asList(x any) (*list, bool) {
+	if items, ok := x.(*list); ok {
+		return items, true
+	}
+	if relation, ok := x.(*relation); ok {
+		return array((*relation.records())...), true
+	}
+	if f, _ := c.lookup(x, "to_ary"); f != nil {
+		value := c.dispatch(x, "to_ary", nil, nil, true)
+		if value != nil {
+			items, ok := value.(*list)
+			if !ok {
+				raise("TypeError")
+			}
+			return items, true
+		}
+	}
+	return nil, false
+}
+
+func (c *frame) unpack(args []any) []any {
+	if len(args) == 1 {
+		if items, ok := c.asList(args[0]); ok {
+			return *items
+		}
+	}
+	return args
+}

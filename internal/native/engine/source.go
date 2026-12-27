@@ -4,6 +4,7 @@ package engine
 import (
 	_ "embed"
 
+	"github.com/s4na/shifter/internal/native/engine/calls"
 	"github.com/s4na/shifter/internal/native/engine/input"
 )
 
@@ -17,5 +18,11 @@ var web []byte
 var render []byte
 
 func Files() map[string][]byte {
-	return map[string][]byte{"params.go": input.Source, "dispatch.go": dispatch, "web.go": web, "render.go": render}
+	return map[string][]byte{
+		"params.go":   input.Source,
+		"calls.go":    calls.Source,
+		"dispatch.go": dispatch,
+		"web.go":      web,
+		"render.go":   render,
+	}
 }

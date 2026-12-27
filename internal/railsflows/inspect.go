@@ -1,0 +1,62 @@
+// Package railsflows plans the order of partially translated controller actions.
+// Each action has one definition. Route bindings and all hand-written operations
+// must be reviewed explicitly before using a plan.
+package railsflows
+
+import (
+	_ "embed"
+
+	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/railsparse"
+	"github.com/s4na/shifter/internal/responses"
+	"github.com/s4na/shifter/internal/routes"
+)
+
+type Binding [3]string
+
+type Report struct {
+	Flows  []Flow         `json:"flows"`
+	Issues []routes.Issue `json:"issues"`
+}
+
+type Flow struct {
+	Bindings []Binding `json:"bindings"`
+	Source   string    `json:"source"`
+	Hooks    []Hook    `json:"hooks"`
+	Steps    []Step    `json:"steps"`
+}
+
+type Hook struct {
+	Key    string `json:"key"`
+	End    string `json:"end"`
+	Kind   string `json:"kind"`
+	Inputs []Use  `json:"inputs,omitempty"`
+}
+
+// Use marks a call inside a hook. Only filter refers to a known library
+// operation. A read-like method name cannot establish the receiver or SQL.
+type Use struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
+type Step struct {
+	Op      string            `json:"op"`
+	Key     string            `json:"key,omitempty"`
+	Reply   string            `json:"reply,omitempty"`
+	Then    []Step            `json:"then,omitempty"`
+	Else    []Step            `json:"else,omitempty"`
+	Formats map[string][]Step `json:"formats,omitempty"`
+}
+
+//go:embed controllers.rb
+var controllers string
+
+//go:embed steps.rb
+var steps string
+
+func Inspect(files map[string]string, pending []routes.Route, replies responses.RailsReport, filters params.Report) (Report, error) {
+	program := railsparse.WithSyntax(steps, controllers)
+	return railsparse.Analyze[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
+}

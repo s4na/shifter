@@ -3,11 +3,18 @@
 require "json"
 require "prism"
 
-class Unsupported < StandardError; end
+class Unsupported < StandardError
+  attr_reader :node, :reason
+
+  def initialize(node, reason)
+    @node, @reason = node, reason
+    super("line #{node&.location&.start_line || 1}: #{reason}")
+  end
+end
 
 module Syntax
   def reject(node, reason)
-    raise Unsupported, "line #{node&.location&.start_line || 1}: #{reason}"
+    raise Unsupported.new(node, reason)
   end
 
   def statements(node)

@@ -120,8 +120,13 @@ func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b 
 	case "reload":
 		ormCheck(x.persisted && len(args) == 0 && b == nil && x.originalID == ormAttr(x, m.pk))
 		r := &relation{v: c.v, model: m}
-		x.attrs = r.find(x.originalID).attrs
+		row := r.find(x.originalID)
+		x.attrs = row.attrs
 		delete(m.dirty, x)
+		if original := m.dirty[row]; original != nil {
+			m.dirty[x] = original
+			delete(m.dirty, row)
+		}
 		delete(m.loaded, x)
 		return x, true
 	}
@@ -159,9 +164,13 @@ func (r *relation) link(name string) (*modelSpec, string, string, bool) {
 	target := r.v.models[l.target]
 	ormCheck(ok && target != nil)
 	if l.kind == "has_many" {
+		r.v.scalarField(r.model, r.model.pk)
+		r.v.scalarField(target, l.foreign)
 		return target, r.model.pk, l.foreign, true
 	}
 	ormCheck(l.kind == "belongs_to")
+	r.v.scalarField(r.model, l.foreign)
+	r.v.scalarField(target, target.pk)
 	return target, l.foreign, target.pk, false
 }
 

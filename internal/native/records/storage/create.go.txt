@@ -25,7 +25,7 @@ func (r *relation) createSQL(data *dict, pk string) (string, []any, any) {
 	var keys []string
 	values := map[string]any{}
 	if len(data.Keys) > 0 {
-		keys, values = ormAttributes(data)
+		keys, values = r.model.bindings(data)
 	}
 	if id := values[pk]; id != nil {
 		n, integer := id.(int64)
@@ -44,9 +44,7 @@ func (r *relation) createSQL(data *dict, pk string) (string, []any, any) {
 	var args []any
 	var fields, binds []string
 	for _, name := range keys {
-		_, known := r.model.columns[name]
-		ormCheck(known)
-		args = append(args, ormCastText(values[name], r.model.columns[name]))
+		args = append(args, values[name])
 		fields = append(fields, ormQuote(name))
 		binds = append(binds, "?")
 	}

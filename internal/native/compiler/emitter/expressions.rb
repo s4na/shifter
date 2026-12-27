@@ -53,6 +53,13 @@ module Expressions
       slot = local(node)
       emit(node.value, "#{slot} = ")
       line "#{target}#{slot}"
+    when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
+      conditional_write(node, target, local(node))
+    when Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
+      name = instance_name(node)
+      slot = fresh
+      line "#{slot} := c.get(#{name})"
+      conditional_write(node, target, slot, name)
     when Prism::MultiWriteNode
       multiple(node, target)
     when Prism::CallNode
@@ -64,6 +71,19 @@ module Expressions
     else
       line "#{target}#{expression(node)}"
     end
+  end
+
+  def instance_name(node)
+    reject(node, "class instance variable") if @static
+    quote(node.name)
+  end
+
+  def conditional_write(node, target, slot, instance = nil)
+    line "if #{'!' if node.operator == '||='}truth(#{slot}) {"
+    emit(node.value, "#{slot} = ")
+    line "c.set(#{instance}, #{slot})" if instance
+    line "}"
+    line "#{target}#{slot}"
   end
 
   def multiple(node, target)
@@ -131,10 +151,8 @@ module Expressions
     when Prism::ArrayNode then "array(#{node.elements.map { |entry| value(entry) }.join(",")})"
     when Prism::HashNode, Prism::KeywordHashNode then dictionary(node)
     when Prism::LocalVariableReadNode then local(node)
-    when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode
-      reject(node, "class instance variable") if @static
-      return "c.get(#{quote(node.name)})" if node.is_a?(Prism::InstanceVariableReadNode)
-      "c.set(#{quote(node.name)}, #{value(node.value)})"
+    when Prism::InstanceVariableReadNode then "c.get(#{instance_name(node)})"
+    when Prism::InstanceVariableWriteNode then "c.set(#{instance_name(node)}, #{value(node.value)})"
     when Prism::ConstantReadNode, Prism::ConstantPathNode
       path = @context.constant(@owner, node)
       "c.constant(#{quote("::" + path)})"

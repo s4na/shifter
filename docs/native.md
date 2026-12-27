@@ -11,6 +11,28 @@ Use [project](projects.md) to inspect partial coverage.
 
 For original Rails input, put `--production` after `native` to [select production routes](routes.md#select-production-routes).
 
+## Find blockers before writing files
+
+After [setup](development.md), try a dry run from the repository root.
+
+```sh
+go run ./cmd/shifter native --audit to-go testdata/native
+```
+
+Expect JSON with `result` set to `generated`, five routes and exit 0.
+Shifter attempts the normal conversion in memory. A failed conversion gives
+`blocked` and exit 1. Add `--production` after `--audit` for production routes
+or use `--audit to-rails` with a Go package. Keep the report private.
+
+On failure Shifter checks independent declarations where possible.
+`problems` gives the stage and reason. Source positions, when present, count
+files in sorted order, lines and byte columns from one. Files are Ruby files
+under `app/` or the selected Go package files. Route numbers also start at one.
+`blocked_routes` marks direct action failures. `unchecked_routes` lists
+registrations whose actions could not be checked. A broken prerequisite
+can hide other failures. Counts do not cover all runtime dependencies.
+A successful dry run says nothing about builds, tests or behavior.
+
 ## Try five routes
 
 Set up [Go, Ruby, Rails and a C compiler](development.md). Run this example
@@ -88,6 +110,9 @@ once. Generation stops for dynamic includes, cycles, conflicting methods,
 class methods, constants declared inside a concern or concerns that no
 API controller includes.
 
+Local and instance variables accept `||=` and `&&=`. The right side runs
+only when the left side is false or nil for `||=`, or truthy for `&&=`.
+
 For arrays, `items[index]` returns a single value and `items[start, length]`
 returns a shallow copy. Negative starts count from the end. A slice that
 starts at the end is empty. A start outside the array or a negative length
@@ -113,6 +138,31 @@ not translate boot configuration, middleware, initializers, sessions,
 views, background jobs, migrations or deployment settings. Custom
 inflections, nested form fields, parameter wrapping, malformed
 URLs, framework errors and database-specific coercions can differ.
+
+## Translate just the schema
+
+Run this even if the controllers cannot be translated. Shifter reads
+`db/schema.rb` and the optional [inflection rules](routes.md#select-production-routes).
+It writes only `schema.sql` to a new directory. A missing or unsupported
+schema exits with status 1. No SQL runs.
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter schema to-sqlite testdata/native-schema "$out/db"
+```
+
+Expect exit 0 and two table definitions in `$out/db/schema.sql`.
+Use literal `ActiveRecord::Schema` declarations with no version or with
+8.0 through 8.2. For FTS5 virtual tables use simple column names and at
+most one final `tokenize=porter` option. Use an FTS5-enabled SQLite build.
+For the generated Go app add `-tags sqlite_fts5` to both initialization
+and server builds, including `go run`.
+
+SQLite models can read and write ordinary JSON columns with scalar, array
+and object values. Check for duplicate keys and malformed JSON. Avoid
+whole-valued floats at the top level because SQLite can store them as
+integers. JSON columns cannot be used as keys, automatic timestamps,
+predicates, join columns, grouping or sort keys. MySQL JSON is unsupported.
 
 ## Create a disposable SQLite database
 

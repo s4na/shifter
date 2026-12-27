@@ -21,6 +21,15 @@ Campfire の Go 版は、往復には名前付きの表、部分移植には通�
 
 その後の [Shifter](https://github.com/s4na/shifter/tree/674ccd27a24e6bb8467b0c4cca89719db2b9db51) では、同じ版の ONCE のインストーラー配信サーバーを `native to-rails` で変換し、2 経路の処理を生成できました。[Equivalence](https://github.com/s4na/equivalence/tree/ae90e9971240383d6ebaa0daaf8067986c347773) で再生成した 22 ファイルが一致しました。`--audit-gaps` で元ソースと生成コードの経路を別々に読んだところ、経路の過不足は 0 件、未実装の登録は 0 件、実行記録のない経路は 2 件でした。判定は `unknown` です。配信する内容やログの動作が移植前後で一致するかは確認していません。
 
+[診断機能を追加した版](https://github.com/s4na/shifter/tree/da353fe9e902451b22ab79d21ad816b3517f3ffe) で、上の 4 入力を同じ条件で `native --audit` に渡しました。
+Campfire の Rails 版は 180 経路中 1 件、Writebook は 102 経路中 8 件でアクションの変換に失敗しました。
+残りの 179 件と 94 件は継承やモジュールの展開などの前提がそろわず、アクションの検査に進めませんでした。
+Campfire の Go 版では起動処理などで止まり、117 件すべて未検査です。ONCE の配信サーバーは 2 件とも生成できました。
+
+同じ Rails 入力を `schema to-sqlite` で個別に変換すると、Campfire は通常テーブル 19 個、索引 35 個、外部キー 15 個、
+Writebook は順に 20 個、35 個、8 個で、どちらにも全文検索用の仮想テーブルが 1 個ありました。
+それぞれ 2 回生成した SQL が一致しました。SQL の実行や実データの移行は検証していません。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

@@ -246,3 +246,92 @@ func TestFailedUpdateRetainsOtherAssignments(t *testing.T) {
 	c.call(x, "update!", hash("lux", int64(72)))
 	equal(t, c.call(c.call(m, "find", int64(11)), "position"), int64(9))
 }
+
+func jsonFixture(t *testing.T) (*frame, klass) {
+	t.Helper()
+	c := fixture(t)
+	if _, err := c.v.db.Exec(`CREATE TABLE packets (
+		id INTEGER PRIMARY KEY, content json, tags JSON, label TEXT, updated_at DATETIME
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	c.v.model("Packet", "packets", "id")
+	return c, klass("Packet")
+}
+
+func TestJSONBindings(t *testing.T) {
+	c, m := jsonFixture(t)
+	id := int64(7)
+	stored := func(want any) {
+		t.Helper()
+		var value any
+		if err := c.v.db.QueryRow("SELECT content FROM packets WHERE id = 7").Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, value, want)
+	}
+	c.call(m, "insert", hash("id", id, "content", "[1]", "label", "[1]"))
+	stored(`"[1]"`)
+	opts := hash(sym("update_only"), array(sym("content")))
+	c.call(m, "upsert", hash("id", id, "content", array(nil, true, 1.0)), opts)
+	stored(`[null,true,1.0]`)
+	equal(t, c.call(m, "pluck", "content", "label"), array(array(array(nil, true, 1.0), "[1]")))
+	x := c.call(m, "find", id)
+	for _, tc := range []struct{ value, raw any }{
+		{nil, nil}, {false, "false"}, {true, "true"}, {"null", `"null"`}, {"123", `"123"`},
+		{int64(9007199254740993), int64(9007199254740993)}, {0.125, 0.125},
+		{hash("n", array(nil, false, 2.5)), `{"n":[null,false,2.5]}`},
+	} {
+		c.call(x, "update!", hash("content", tc.value))
+		equal(t, c.call(x, "content"), tc.value)
+		stored(tc.raw)
+		equal(t, c.call(c.call(x, "reload"), "content"), tc.value)
+	}
+}
+
+func TestMutableJSONChanges(t *testing.T) {
+	c, m := jsonFixture(t)
+	const past = "2000-01-01 12:00:00"
+	x := c.call(m, "create!", hash("content", hash(sym("x"), true, sym("y"), 1.25), "tags", array(), "updated_at", past))
+	c.call(x, "update!", hash("content", hash("y", 1.25, "x", true)))
+	equal(t, c.call(c.call(x, "reload"), "updated_at"), past)
+	c.record(m, "transaction", nil, func(...any) any {
+		c.call(x, "content").(*dict).Put("x", false)
+		c.call(x, "update!", hash())
+		equal(t, c.call(m, "pluck", "content"), array(hash("x", false, "y", 1.25)))
+		raise("ActiveRecord::Rollback")
+		return nil
+	})
+	equal(t, c.call(m, "pluck", "content"), array(hash("x", true, "y", 1.25)))
+	tags := c.call(x, "tags").(*list)
+	*tags = append(*tags, sym("ready"))
+	c.call(x, "update!", hash())
+	*tags = append(*tags, "stale")
+	equal(t, c.call(x, "tags"), array("ready"))
+	equal(t, c.call(m, "pluck", "content", "tags"), array(array(hash("x", false, "y", 1.25), array("ready"))))
+}
+
+func TestRefusedJSONOperations(t *testing.T) {
+	c, m := jsonFixture(t)
+	x := c.call(m, "create!", hash("content", true))
+	c.v.association("Packet", "room", "belongs_to", "Room", "content", "")
+	for _, f := range []func(){
+		func() { c.call(m, "insert", hash("content", 1.0)) },
+		func() { c.call(x, "update!", hash("label", array())) },
+		func() { c.call(x, "update!", hash("content", -2.0)) },
+		func() { c.call(c.call(m, "where", hash("CONTENT", "true")), "delete_all") },
+		func() { c.call(c.call(m, "group", "content"), "count") },
+		func() { c.call(c.call(m, "order", "content"), "first") },
+		func() { c.call(c.call(m, "joins", "room"), "count") },
+	} {
+		expect(t, dbError, f)
+	}
+	expect(t, "JSON::GeneratorError", func() {
+		c.call(m, "insert", hash("content", hash("x", true, sym("x"), false)))
+	})
+	equal(t, c.call(m, "pluck", "content"), array(true))
+	if _, err := c.v.db.Exec(`UPDATE packets SET content = '{"x":1,"x":2}'`); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "JSON::ParserError", func() { c.call(x, "reload") })
+}

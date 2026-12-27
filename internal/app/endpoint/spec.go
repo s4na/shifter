@@ -12,9 +12,10 @@ type Report struct {
 }
 
 // Spec describes a complete response for a supported request.
-// Kind is list, one, json, text, empty, write or rails_health. Body and Missing are JSON
+// Kind is list, one, json, text, empty, exec, write or rails_health. Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Spec struct {
+	Exec          *Exec        `json:"exec,omitempty"`
 	Write         *Write       `json:"write,omitempty"`
 	Route         routes.Route `json:"route"`
 	Kind          string       `json:"kind"`

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/flows"
+	"github.com/s4na/shifter/internal/flows/rack"
 	"github.com/s4na/shifter/internal/responses"
 )
 
@@ -93,11 +94,7 @@ func TestGeneratedFlowMatchesAuthorizedAndDeniedRequests(t *testing.T) {
 
 func compare(t *testing.T, report flows.Report, replies responses.Report, source, check string) {
 	t.Helper()
-	files, err := flows.Generate(report)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts, err := responses.Generate(replies, true)
+	files, err := rack.Generate(report)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +115,13 @@ func compare(t *testing.T, report flows.Report, replies responses.Report, source
 	write("web.go", []byte(source))
 	write("expected.jsonl", run(t, dir, "go", "run", "web.go"))
 	write("flows/flows.rb", files["flows.rb"])
-	write("responses/responses.rb", parts["responses.rb"])
+	if len(replies.Responses) > 0 {
+		parts, err := responses.Generate(replies, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("responses/responses.rb", parts["responses.rb"])
+	}
 	write("report.json", data)
 	run(t, dir, "ruby", "-e", check)
 }
@@ -180,7 +183,7 @@ func TestInvalidHookOutputCannotFallThrough(t *testing.T) {
 		if approved() { finish(w);return }
 		fallback(w)
 `))
-	files, err := flows.Generate(r)
+	files, err := rack.Generate(r)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ type scope struct {
 	resolve         Resolver
 	views           map[string]Node
 	globals, locals map[string]any
+	assigns         map[string]any
 	stack           []string
 }
 
@@ -40,6 +41,15 @@ func (s scope) run(name string) (any, error) {
 
 func (s scope) eval(n Node) (any, error) {
 	switch n.Op {
+	case "local":
+		if s.assigns != nil {
+			return s.assigns[n.Name], nil
+		}
+		locals, ok := s.globals["local_assigns"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("expected local_assigns map")
+		}
+		return locals[n.Name], nil
 	case "merge":
 		return s.merge(n.Parts)
 	case "if", "unless":
@@ -75,6 +85,8 @@ func (s scope) eval(n Node) (any, error) {
 		return nil, err
 	}
 	switch n.Op {
+	case "not":
+		return !truthy(value), nil
 	case "or", "and", "choice":
 		return s.condition(n, value)
 	case "member", "safe":
@@ -128,6 +140,7 @@ func (s scope) lookup(path []string) (any, error) {
 
 func (s scope) partial(n Node, value any) (any, error) {
 	s.locals = map[string]any{n.Local: value}
+	s.assigns = s.locals
 	return s.run(n.View)
 }
 

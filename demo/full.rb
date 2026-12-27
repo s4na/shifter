@@ -6,8 +6,12 @@ require "tmpdir"
 require_relative "fixtures"
 
 WITH_VIEWS = ARGV.delete("--views")
+RELATED = ARGV.delete("--related")
+abort "Choose one fixture" if RELATED && WITH_VIEWS
+require_relative "related_fixtures" if RELATED
+CASES = RELATED ? RelatedFixtures::CASES : EXPECTED
 ROWS = [[1, "east", 0], [2, "west", 40], [3, "east", nil]].freeze
-REQUIREMENTS = EXPECTED.keys.to_h do |path|
+REQUIREMENTS = CASES.keys.to_h do |path|
   [path, %w[/http/status /http/content_type /http/body]]
 end.merge("rows" => ["sqlite"]).freeze
 
@@ -37,8 +41,8 @@ end
 def observe(source, language, root, dir)
   Dir.mkdir(dir)
   db = File.join(dir, "lamps.sqlite3")
-  prepare(source, db)
-  env = { "SHIFTER_DB" => db, "DEMO_PATHS" => JSON.generate(EXPECTED.keys),
+  RELATED ? RelatedFixtures.prepare(db) : prepare(source, db)
+  env = { "SHIFTER_DB" => db, "DEMO_PATHS" => JSON.generate(CASES.keys),
           "DEMO_HTTP" => File.join(dir, "http.json") }
   env["DEMO_VIEWS"] = root if WITH_VIEWS && root.end_with?("/view_app")
   if language == "go"
@@ -49,7 +53,7 @@ def observe(source, language, root, dir)
 
   responses = JSON.parse(File.read(env.fetch("DEMO_HTTP")))
   media = source == "go" ? "application/json" : "application/json; charset=utf-8"
-  expected = WITH_VIEWS ? VIEW_EXPECTED : EXPECTED
+  expected = WITH_VIEWS ? VIEW_EXPECTED : CASES
   expected.each do |path, (status, body)|
     want = { "status" => status, "content_type" => media, "body" => body }
     got = responses.fetch(path)
@@ -57,8 +61,8 @@ def observe(source, language, root, dir)
 
     abort "#{File.basename(dir)} (#{language}) GET #{path}: #{got.inspect}, expected #{want.inspect}"
   end
-  rows = snapshot(db)
-  abort "#{source} / #{language}: unexpected rows: #{rows.inspect}" unless rows.eql?(ROWS)
+  rows = RELATED ? RelatedFixtures.snapshot(db) : snapshot(db)
+  abort "#{source} / #{language}: unexpected rows: #{rows.inspect}" unless rows.eql?(RELATED ? RelatedFixtures::ROWS : ROWS)
   responses.transform_values { |response| { "http" => response } }.merge("rows" => { "sqlite" => rows })
 end
 
@@ -67,7 +71,7 @@ def compare(dir, left, right, missing: nil)
   File.write(File.join(dir, "right.json"), JSON.generate(right))
   output, status = Open3.capture2("equiv", "traces", "--left", "left.json", "--right", "right.json",
                                  "--requirements", "requirements.json", chdir: dir)
-  want = { "http" => { "match" => EXPECTED.size }, "sqlite" => { "match" => 1 } }
+  want = { "http" => { "match" => CASES.size }, "sqlite" => { "match" => 1 } }
   if missing
     counts = want.fetch(missing)
     counts["unknown"] = 1
@@ -89,7 +93,7 @@ def verify_traces(dir, stages)
   # A requirement comes from the test plan, independent of either recording.
   first, last = stages.first, stages.last
   compare(dir, first.except("rows"), last.except("rows"), missing: "sqlite")
-  path = EXPECTED.keys.first
+  path = CASES.keys.first
   compare(dir, first.merge(path => {}), last.merge(path => {}), missing: "http")
   # A status alone must never stand in for a missing response body.
   incomplete = [first, last].map do |data|
@@ -115,14 +119,14 @@ VIEW_EXPECTED = {
   "/lamps/9" => [404, { "error" => "missing" }]
 }.freeze
 
-abort "Usage: ruby demo/full.rb [--views] [--equiv]" unless ARGV.empty? || ARGV == ["--equiv"]
+abort "Usage: ruby demo/full.rb [--views | --related] [--equiv]" unless ARGV.empty? || ARGV == ["--equiv"]
 ENV.update("GOWORK" => "off", "GOPROXY" => "off", "GOTOOLCHAIN" => "local")
 Dir.mktmpdir do |dir|
   cli = File.join(dir, "shifter")
   system("go", "build", "-o", cli, "./cmd/shifter", chdir: File.dirname(__dir__), exception: true)
-  directions = WITH_VIEWS ? [%w[rails go]] : [%w[rails go], %w[go rails]]
+  directions = WITH_VIEWS || RELATED ? [%w[rails go]] : [%w[rails go], %w[go rails]]
   directions.each do |source, target|
-    original = WITH_VIEWS ? view_app(dir) : File.join(__dir__, source)
+    original = WITH_VIEWS ? view_app(dir) : File.join(__dir__, RELATED ? "related" : source)
     translated = File.join(dir, "to-#{target}")
     restored = File.join(dir, "back-to-#{source}")
     system(cli, "app", "to-#{target}", original, translated, exception: true)
@@ -134,6 +138,6 @@ Dir.mktmpdir do |dir|
     end
     abort "#{source}: recordings differ" unless stages.uniq.one?
     verify_traces(dir, stages) if ARGV == ["--equiv"]
-    puts "#{source} -> #{target} -> #{source}: #{EXPECTED.size} GET cases and SQLite rows passed at all 3 stages"
+    puts "#{source} -> #{target} -> #{source}: #{CASES.size} GET cases and SQLite rows passed at all 3 stages"
   end
 end

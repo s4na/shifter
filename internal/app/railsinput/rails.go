@@ -6,15 +6,13 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/railsinput/catalog"
+	"github.com/s4na/shifter/internal/app/railsinput/read"
 	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 //go:embed declarations.rb
 var declarations string
-
-//go:embed relation.rb
-var relation string
 
 //go:embed record_loader.rb
 var recordLoader string
@@ -25,13 +23,10 @@ var recordWrite string
 //go:embed health.rb
 var health string
 
-//go:embed view_projection.rb
-var viewProjection string
-
 //go:embed actions.rb
 var actions string
 
-var railsActions = railsparse.WithSyntax(railsparse.CallbackSequence(), recordLoader, declarations, relation, recordWrite, health, viewProjection, actions)
+var railsActions = railsparse.WithSyntax(railsparse.CallbackSequence(), recordLoader, declarations, read.Program(), recordWrite, health, actions)
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.
@@ -44,6 +39,10 @@ func readActions(root string, input catalog.Input) (endpoint.Report, error) {
 	// controller.rb covers single-file, non-autoloaded APIs.
 	scan := ruby.Scan{Suffix: ".rb", Optional: true}
 	files, err := scan.Read(dir, "controller.rb", "app/controllers", "app/models")
+	if err != nil {
+		return endpoint.Report{}, err
+	}
+	input.Associations, err = read.Associations(files, input.Records.Tables)
 	if err != nil {
 		return endpoint.Report{}, err
 	}

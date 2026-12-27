@@ -1,17 +1,20 @@
-package flows
+// Package rack generates Rack handlers from reviewed Go control flow plans.
+package rack
 
 import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+
+	"github.com/s4na/shifter/internal/flows"
 )
 
 //go:embed flows.rb.txt
 var template []byte
 
 // Generate produces one project component. No route is registered here.
-func Generate(report Report) (map[string][]byte, error) {
+func Generate(report flows.Report) (map[string][]byte, error) {
 	if len(report.Flows) == 0 {
 		return nil, fmt.Errorf("no handler flows")
 	}

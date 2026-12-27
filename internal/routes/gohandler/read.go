@@ -23,6 +23,8 @@ func Read(root string) (*Package, error) {
 }
 
 type Handler struct {
+	// Extra is a single named third parameter passed by a wrapper.
+	Extra           *ast.Field
 	Body            *ast.BlockStmt
 	Writer, Request types.Object
 	Receiver        types.Object
@@ -62,6 +64,9 @@ func (s *Package) Resolve(x ast.Expr) (Handler, bool) {
 	}
 	if len(fields[0].Names) != 1 || len(fields[1].Names) != 1 {
 		return Handler{}, false
+	}
+	if wrapped && len(fields) == 3 && len(fields[2].Names) == 1 {
+		h.Extra = fields[2]
 	}
 	h.Writer = s.Info.Defs[fields[0].Names[0]]
 	h.Request = s.Info.Defs[fields[1].Names[0]]

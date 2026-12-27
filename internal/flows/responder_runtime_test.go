@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/s4na/shifter/internal/flows"
+	"github.com/s4na/shifter/internal/flows/rack"
 )
 
 func TestOneResponderReceivesOnlyTheCheckedError(t *testing.T) {
 	report, _ := scan(t, guarded)
-	files, err := flows.Generate(report)
+	files, err := rack.Generate(report)
 	if err != nil {
 		t.Fatal(err)
 	}

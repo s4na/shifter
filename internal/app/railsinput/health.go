@@ -8,9 +8,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
-	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 type healthEvidence struct {
@@ -43,7 +43,8 @@ func healthInputs(dir *os.Root, registered []routes.Route, files map[string]stri
 		return info, err
 	}
 	info.Locked = true
-	info.Sources, err = railsparse.Files(dir, files, "app", "config", "lib")
+	scan := ruby.Scan{Suffix: ".rb", Optional: true, Skip: files}
+	info.Sources, err = scan.Read(dir, "app", "config", "lib")
 	if err != nil {
 		return nil, err
 	}

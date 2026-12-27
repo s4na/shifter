@@ -67,7 +67,7 @@ func Rails(root string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	report, err := ruby.Parse[Report]("association analysis", parser, []any{files, schema.Tables})
+	report, err := InspectFiles(files, schema.Tables)
 	if err != nil {
 		return Report{}, err
 	}
@@ -75,4 +75,9 @@ func Rails(root string) (Report, error) {
 		report.Issues = append(report.Issues, Issue{schemaFile, issue.Line, issue.Reason})
 	}
 	return report, nil
+}
+
+// InspectFiles checks one snapshot of model declarations against the supplied schema.
+func InspectFiles(files map[string]string, tables []records.Table) (Report, error) {
+	return ruby.Parse[Report]("association analysis", parser, []any{files, tables})
 }

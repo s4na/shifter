@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"github.com/s4na/shifter/internal/associations"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
@@ -10,9 +11,10 @@ import (
 
 // Input holds the reports inspected before matching a handler to a route.
 type Input struct {
-	Templates *views.Report  `json:"templates,omitempty"`
-	Params    params.Report  `json:"params"`
-	Routes    routes.Report  `json:"routes"`
-	Records   records.Report `json:"records"`
-	Queries   queries.Report `json:"queries"`
+	Associations []associations.Association `json:"associations,omitempty"`
+	Templates    *views.Report              `json:"templates,omitempty"`
+	Params       params.Report              `json:"params"`
+	Routes       routes.Report              `json:"routes"`
+	Records      records.Report             `json:"records"`
+	Queries      queries.Report             `json:"queries"`
 }

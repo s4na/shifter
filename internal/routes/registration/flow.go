@@ -1,3 +1,4 @@
+// Package registration walks Go route registrations in startup order.
 package registration
 
 import (
@@ -5,7 +6,22 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+
+	"github.com/s4na/shifter/internal/routes/registration/internal/reachability"
 )
+
+// Plan can be walked repeatedly while its syntax and type information
+// remain unchanged. Every walk uses its own bindings and expansion budget.
+type Plan struct {
+	graph *reachability.Graph
+	info  *types.Info
+}
+
+// Analyze indexes registration calls using Defs, Uses, Types and InitOrder.
+// The caller may leave external dependencies unresolved.
+func Analyze(files []*ast.File, info *types.Info) *Plan {
+	return &Plan{graph: reachability.Analyze(files, info), info: info}
+}
 
 const expansionLimit = 100_000
 
@@ -36,25 +52,25 @@ func (p *Plan) Walk(visit func(Site), issue func(ast.Node, string)) {
 		active:    map[*ast.FuncDecl]bool{},
 		receivers: map[types.Object]string{},
 	}
-	for _, d := range p.diagnostics {
+	for _, d := range p.graph.Diagnostics {
 		issue(d.Node, d.Reason)
 	}
 	// Startup calls retain their individual arguments and receiver, even
 	// if another caller reaches the same helper only conditionally.
-	for _, call := range p.initializers {
+	for _, call := range p.graph.Initializers {
 		if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
 			g.invokeLiteral(lit, call, nil)
-		} else if fn := g.plan.helper(call); fn != nil {
+		} else if fn := g.plan.graph.Helper(call); fn != nil {
 			g.invoke(fn, call, nil)
 		}
 	}
-	for i, fn := range p.roots {
+	for i, fn := range p.graph.Roots {
 		if i == 1 {
 			g.issue(fn, "independent registration functions; order between them is unknown")
 		}
 		g.walk(fn, nil)
 	}
-	for _, fn := range p.candidates {
+	for _, fn := range p.graph.Candidates {
 		if _, seen := g.active[fn]; !seen {
 			g.issue(fn, "unresolved registration call chain")
 		}
@@ -66,7 +82,7 @@ func (p *Plan) Walk(visit func(Site), issue func(ast.Node, string)) {
 func (g *walker) canRegister(lit *ast.FuncLit) bool {
 	found := false
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok && g.plan.reaches(c) {
+		if c, ok := n.(*ast.CallExpr); ok && g.plan.graph.Reaches(c) {
 			found = true
 		}
 		return !found
@@ -100,7 +116,7 @@ func (g *walker) checkExits(body *ast.BlockStmt) {
 				exit = n
 			}
 			lit, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
-			if exit != nil && n.Pos() > exit.End() && (g.plan.reaches(n) || immediate && g.canRegister(lit)) {
+			if exit != nil && n.Pos() > exit.End() && (g.plan.graph.Reaches(n) || immediate && g.canRegister(lit)) {
 				g.issue(exit, "early exit can skip subsequent registrations in this function")
 				warned = true
 			}
@@ -186,8 +202,8 @@ func (g *walker) block(block *ast.BlockStmt, env bindings) {
 // registration in one of its arguments remains an unsupported expression.
 func (g *walker) dispatch(call *ast.CallExpr, env bindings) bool {
 	lit, _ := ast.Unparen(call.Fun).(*ast.FuncLit)
-	fn := g.plan.helper(call)
-	direct := isCall(call)
+	fn := g.plan.graph.Helper(call)
+	direct := reachability.IsRegistration(call)
 	if lit == nil && fn == nil && !direct {
 		return false
 	}
@@ -215,7 +231,7 @@ func (g *walker) bindValues(s *ast.AssignStmt, env bindings) {
 			continue
 		}
 		obj := g.plan.info.Defs[id]
-		if obj == nil || g.plan.writes[obj] {
+		if obj == nil || g.plan.graph.Written(obj) {
 			continue
 		}
 		if str, ok := literal(g.plan.info, s.Rhs[i], env); ok {
@@ -226,7 +242,7 @@ func (g *walker) bindValues(s *ast.AssignStmt, env bindings) {
 
 func (g *walker) unsupported(node ast.Node) {
 	ast.Inspect(node, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok && g.plan.reaches(c) {
+		if c, ok := n.(*ast.CallExpr); ok && g.plan.graph.Reaches(c) {
 			g.issue(c, "registration in an unsupported control flow or expression")
 		}
 		return true
@@ -289,7 +305,7 @@ func (g *walker) arguments(sig *types.Signature, c *ast.CallExpr, env bindings) 
 		}
 		arg := sig.Params().At(i)
 		g.receivers[arg] = g.receiver(x)
-		if v, ok := literal(g.plan.info, x, env); ok && !g.plan.writes[arg] {
+		if v, ok := literal(g.plan.info, x, env); ok && !g.plan.graph.Written(arg) {
 			args[arg] = v
 		}
 	}
@@ -310,7 +326,7 @@ func (g *walker) expand(r *ast.RangeStmt, env bindings) bool {
 		return false
 	}
 	id, ok := r.Value.(*ast.Ident)
-	if !ok || g.plan.info.Defs[id] == nil || g.plan.writes[g.plan.info.Defs[id]] {
+	if !ok || g.plan.info.Defs[id] == nil || g.plan.graph.Written(g.plan.info.Defs[id]) {
 		return false
 	}
 	// A conditional exit can skip some or all of the registrations.
@@ -358,6 +374,6 @@ func (g *walker) register(c *ast.CallExpr, env bindings) {
 	g.visit(Site{
 		Node: c, Handler: c.Args[1], Pattern: pattern,
 		Router:      g.receiver(ast.Unparen(c.Fun).(*ast.SelectorExpr).X),
-		LocalMethod: g.plan.resolved(c),
+		LocalMethod: g.plan.graph.Resolved(c),
 	})
 }

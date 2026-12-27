@@ -10,6 +10,11 @@ type keyIndex map[string]map[string]bool
 func (index keyIndex) outputKeys(node Node) (map[string]bool, bool) {
 	keys := map[string]bool{}
 	switch node.Op {
+	case "bind":
+		if node.Item == nil {
+			return nil, false
+		}
+		return index.outputKeys(*node.Item)
 	case "object":
 		for key := range node.Fields {
 			keys[key] = true
@@ -17,6 +22,14 @@ func (index keyIndex) outputKeys(node Node) (map[string]bool, bool) {
 	case "partial":
 		fields := index[node.View]
 		return fields, fields != nil
+	case "select_partial":
+		for _, branch := range node.Fields {
+			possible, ok := index.outputKeys(branch)
+			if !ok {
+				return nil, false
+			}
+			maps.Copy(keys, possible)
+		}
 	case "if", "unless":
 		for _, branch := range []*Node{node.Item, node.Fallback} {
 			if branch == nil {

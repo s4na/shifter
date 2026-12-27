@@ -57,17 +57,7 @@ func (s scope) eval(n Node) (any, error) {
 	case "helper":
 		return s.helper(n)
 	case "object":
-		out := map[string]any{}
-		for _, name := range slices.Sorted(maps.Keys(n.Fields)) {
-			value, err := s.eval(n.Fields[name])
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
-			}
-			if _, skip := value.(omitted); !skip {
-				out[name] = value
-			}
-		}
-		return object(out), nil
+		return s.object(n)
 	case "literal":
 		if !json.Valid(n.Literal) {
 			return nil, fmt.Errorf("invalid literal")
@@ -85,6 +75,19 @@ func (s scope) eval(n Node) (any, error) {
 		return nil, err
 	}
 	switch n.Op {
+	case "bind":
+		if n.Item == nil {
+			return nil, fmt.Errorf("missing local body")
+		}
+		return s.withLocal(n.Name, value).eval(*n.Item)
+	case "suffix":
+		text, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("expected string for interpolation")
+		}
+		return text + n.Name, nil
+	case "select_partial":
+		return s.selectPartial(n, value)
 	case "list_or_empty":
 		if !truthy(value) {
 			return []any{}, nil
@@ -124,6 +127,20 @@ func (s scope) eval(n Node) (any, error) {
 	return s.array(n, value)
 }
 
+func (s scope) object(n Node) (any, error) {
+	out := map[string]any{}
+	for _, name := range slices.Sorted(maps.Keys(n.Fields)) {
+		value, err := s.eval(n.Fields[name])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if _, skip := value.(omitted); !skip {
+			out[name] = value
+		}
+	}
+	return object(out), nil
+}
+
 func (s scope) lookup(path []string) (any, error) {
 	if len(path) == 0 || path[0] == "" {
 		return nil, fmt.Errorf("missing value path")
@@ -143,6 +160,14 @@ func (s scope) lookup(path []string) (any, error) {
 		}
 	}
 	return value, nil
+}
+
+func (s scope) withLocal(key string, value any) scope {
+	locals := map[string]any{}
+	maps.Copy(locals, s.locals)
+	locals[key] = value
+	s.locals = locals
+	return s
 }
 
 func (s scope) partial(n Node, value any) (any, error) {
@@ -167,10 +192,7 @@ func (s scope) array(n Node, value any) (any, error) {
 			if n.Item == nil {
 				return nil, fmt.Errorf("missing array item")
 			}
-			child := s
-			child.locals = maps.Clone(s.locals)
-			child.locals[n.Local] = row
-			item, err = child.eval(*n.Item)
+			item, err = s.withLocal(n.Local, row).eval(*n.Item)
 		} else {
 			item, err = s.partial(n, row)
 		}

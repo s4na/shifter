@@ -10,7 +10,7 @@ require "tmpdir"
 
 ActionView::Template.register_template_handler(:jbuilder, JbuilderHandler)
 
-Tile = Struct.new(:id, :label, :badge, :rank, :owner) do
+Tile = Struct.new(:id, :label, :badge, :rank, :owner, :style) do
   def visible_to?(viewer) = owner == viewer
 end
 Badge = Struct.new(:name)
@@ -26,8 +26,8 @@ class Gallery < ActionView::Base.with_empty_template_cache
 end
 
 ROOT = File.join(__dir__, "views")
-TILES = [Tile.new(1, "Café ⚡", Badge.new("new"), 0, 7),
-         Tile.new(9_007_199_254_740_993, "Dusk", nil, nil, 4)].freeze
+TILES = [Tile.new(1, "Café ⚡", Badge.new("new"), 0, 7, "day"),
+         Tile.new(9_007_199_254_740_993, "Dusk", nil, nil, 4, "night")].freeze
 
 def samples
   cases = []

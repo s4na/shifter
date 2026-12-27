@@ -22,6 +22,11 @@ func main() {
 	for _, tc := range cases {
 		result, err := views.RenderWith(tc.View, tc.Inputs, func(call views.Call) (any, error) {
 			switch call.Name {
+			case "partial!":
+				key := call.Arguments[0]
+				view := call.Keywords["view"]
+				return key == "day" && view == "tiles/day/_tag.json.jbuilder" ||
+					key == "night" && view == "tiles/night/_tag.json.jbuilder", nil
 			case "first":
 				rows := call.Receiver.([]any)
 				if call.Arguments[0] != json.Number("1") {

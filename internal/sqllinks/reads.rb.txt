@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+# No route or database connection is installed. Implement the database
+# wrapper and bind order explicitly inside the authorized handler.
+require "json"
+require_relative "../queries/shifted_queries"
+
+module ShiftedReads
+  class NoRows < StandardError; end
+  PLANS = JSON.parse(<<'SHIFTER_READS', freeze: true).to_h { |p| [[p.fetch("binding"), p.fetch("hook")], p] }.freeze
+READ_DATA
+SHIFTER_READS
+  private_constant :PLANS
+
+  def self.hook(binding, key, &receiver)
+    plan = PLANS[[binding, key]]
+    return unless plan && receiver
+
+    lambda do |env, state|
+      operation = Read.new(plan)
+      result = operation.run(env, state, receiver)
+      state[plan.fetch("hook")] = result if result
+      result
+    end
+  end
+
+  class Read
+    def initialize(plan)
+      @plan = plan
+      @called = false
+    end
+
+    def run(env, state, receiver)
+      @active = true
+      row = receiver.call(env, state, method(:fetch))
+      return unless @called
+      return pair(nil, NoRows.new) if row.nil?
+      unless row.is_a?(Array) && row.length == 1 && valid?(@plan.fetch("type"), row.first)
+        return pair(nil, TypeError.new("expected one matching scalar"))
+      end
+      pair(row.first, nil)
+    rescue ActiveRecord::ConnectionNotEstablished
+      nil
+    rescue ActiveRecord::ActiveRecordError => error
+      raise unless @called
+      pair(nil, error)
+    ensure
+      @active = false
+    end
+
+    private
+
+    def fetch(*args)
+      raise ArgumentError, "read unavailable" unless @active && !@called
+      types = @plan.fetch("types")
+      unless args.size == types.size && types.zip(args).all? { |type, value| valid?(type, value) }
+        raise ArgumentError, "wrong SQL arguments"
+      end
+      @called = true
+      ShiftedQueries.fetch(@plan.fetch("query"), *args)
+    end
+
+    def valid?(type, value)
+      case type
+      when "string" then value.is_a?(String) && value.encoding == Encoding::UTF_8 && value.valid_encoding?
+      when "int64" then value.is_a?(Integer) && value.between?(-(2**63), 2**63 - 1)
+      end
+    end
+
+    def pair(value, error)
+      value = (@plan.fetch("type") == "string" ? "" : 0) if error
+      {@plan.fetch("result") => value, @plan.fetch("error") => error}
+    end
+  end
+  private_constant :Read
+end

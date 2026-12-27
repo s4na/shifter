@@ -11,6 +11,7 @@ import (
  "net/http"
  "net/http/httptest"
  "os"
+ "strings"
 )
 type actor struct{ role string }
 func outer(next func(http.ResponseWriter,*http.Request,actor)) http.HandlerFunc{
@@ -33,13 +34,16 @@ func allowed(w http.ResponseWriter, a actor) bool {
 func save(w http.ResponseWriter,r *http.Request,a actor){
  if !inspect(w,r){return}
  if !allowed(w,a){return}
- w.WriteHeader(204)
+ if r.Method=="POST"{http.Redirect(w,r,"/done",303);return}
+ if r.Method=="PATCH"{w.WriteHeader(204);return}
+ w.Write([]byte("complete"))
 }
 func main(){
  m:=http.NewServeMux()
  m.HandleFunc("POST /save",outer(save))
  m.HandleFunc("PATCH /save",outer(save))
- for _,method:=range []string{"POST","PATCH"}{
+ m.HandleFunc("GET /save",outer(save))
+ for _,method:=range []string{"POST","PATCH","GET","HEAD"}{
   for _,role:=range []string{"","editor","reader"}{
    for _,ready:=range []string{"","yes"}{
     r:=httptest.NewRequest(method,"/save",nil)
@@ -47,7 +51,11 @@ func main(){
     r.Header.Set("X-Ready",ready)
     w:=httptest.NewRecorder()
     m.ServeHTTP(w,r)
-    json.NewEncoder(os.Stdout).Encode([]any{method,role,ready,w.Code})
+    headers:=map[string]string{}
+    for k,v:=range w.Result().Header{headers[strings.ToLower(k)]=v[0]}
+    body:=w.Body.String()
+    if method=="HEAD"{body=""}
+    json.NewEncoder(os.Stdout).Encode([]any{method,role,ready,w.Code,headers,body})
    }
   }
  }
@@ -56,11 +64,11 @@ func main(){
 
 func TestEarlyReturnMatchesAuthorizedAndDeniedRequests(t *testing.T) {
 	r, replies := scan(t, early)
-	if len(r.Flows) != 2 || len(r.Issues) != 0 {
+	if len(r.Flows) != 3 || len(r.Issues) != 0 {
 		t.Fatal(r)
 	}
 	for _, f := range r.Flows {
-		if len(f.Hooks) != 6 || f.Wrapper == "" {
+		if len(f.Hooks) != 5 || f.Wrapper == "" || len(f.Replies) != 3 {
 			t.Fatal(f)
 		}
 		for _, n := range []int{1, 3} {
@@ -87,7 +95,7 @@ func TestOnlyDirectChecksCanSupplyTheWholeRefusal(t *testing.T) {
 	} {
 		src := strings.Replace(early, "if !allowed(w,a){return}", change, 1)
 		r, _ := scan(t, src)
-		if len(r.Flows) != 2 {
+		if len(r.Flows) != 3 {
 			t.Fatal(change, r)
 		}
 		for _, f := range r.Flows {
@@ -106,7 +114,7 @@ plans = JSON.parse(File.read("report.json")).fetch("flows")
 events = []
 hooks_for = lambda do |flow|
   binding = flow.fetch("binding")
-  wrapper, first, _, second, _, finish = flow.fetch("hooks").map { |h| h.fetch("key") }
+  wrapper, first, _, second = flow.fetch("hooks").map { |h| h.fetch("key") }
   {
     wrapper => lambda do |env,state,inner|
       events << :outer
@@ -123,8 +131,7 @@ hooks_for = lambda do |flow|
       events << :policy
       abort "actor" unless actor == state.fetch(:actor)
       actor == "editor" ? true : [403,{},[]]
-    end,
-    finish => ->(env,state) {events << :save; [204,{},[]]}
+    end
   }
 end
 apps=plans.to_h do |plan|
@@ -132,17 +139,18 @@ apps=plans.to_h do |plan|
   [binding.first,ShiftedFlows.bind(binding,hooks_for.call(plan))]
 end
 File.foreach("expected.jsonl") do |line|
-  method,role,ready,status=JSON.parse(line)
+  method,role,ready,status,headers,body=JSON.parse(line)
   events.clear
-  result=apps.fetch(method).call({"role"=>role,"ready"=>ready})
-  order=[:outer,:ready,:policy,:save].take({401=>1,409=>2,403=>3,204=>4}.fetch(status))
-  abort "status or order" unless result.first==status && events==order
+  app=apps.fetch(method=="HEAD" ? "GET" : method)
+  code,fields,chunks=app.call({"REQUEST_METHOD"=>method,"role"=>role,"ready"=>ready})
+  order=[:outer,:ready,:policy].take({401=>1,409=>2}.fetch(status,3))
+  abort "response or order" unless [code,fields,chunks.join]==[status,headers,body] && events==order
 end
 flow=plans.first
 binding=flow.fetch("binding")
 hooks=hooks_for.call(flow)
 outer,first,ret,second=flow.fetch("hooks").map{|h|h.fetch("key")}
-env={"role"=>"editor","ready"=>"yes"}
+env={"REQUEST_METHOD"=>binding.first,"role"=>"editor","ready"=>"yes"}
 abort "missing callback" if ShiftedFlows.check(binding,first)
 abort "required extra" if ShiftedFlows.check(binding,second){true}
 abort "unexpected extra" if ShiftedFlows.check(binding,first,argument: :actor){true}

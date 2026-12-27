@@ -137,9 +137,11 @@ to continue and supply the complete refusal. Run the
 go test -count=1 -run '^TestEarlyReturnMatchesAuthorizedAndDeniedRequests$' ./internal/flows
 ```
 
-Expect a passing test. It compares Go and Rack status codes for 12 POST
-and PATCH requests and checks the order of calls. The test headers
-simulate a signed-in user and a request check.
+Expect a passing test. It compares Go and Rack status codes, headers
+and bodies for 24 GET, HEAD, POST and PATCH requests and checks the
+order of calls. The test headers simulate a signed-in user and a
+request check. After both checks pass, the generated code chooses
+a redirect, a status or a text response. No hook supplies that reply.
 
 1. Find a `predicate` hook with a `check`. Review the local function or
    method at `check.declaration`. Port all checks, headers and effects.
@@ -160,8 +162,9 @@ simulate a signed-in user and a request check.
    handler before any hook runs.
 
 If you need another response form, bind both original hooks individually.
-For example, an earlier write can make a later response manual even when
-a check succeeds. Review how the helper uses the writer on both paths.
+A [fixed reply](responses.md#what-carries-over) can follow a check that
+uses the writer only on refusal. Other writes may still require a manual
+response. Review how the helper uses the writer on both paths.
 
 ## Share one error response
 

@@ -63,8 +63,14 @@ func (s *scanner) branch(b *ast.IfStmt, h gohandler.Handler, p prefix) (prefix, 
 	if b.Init != nil {
 		s.advance(&p, b.Init, h)
 	}
+	before := p
 	p.unknown = p.unknown || s.usesWriter(b.Cond, h)
 	left, stops := s.block(b.Body, h, p)
+	// Keep a diagnostic on the refusal. Only the successful path can
+	// reuse the original writer state, including any earlier headers.
+	if stops && !before.unknown && p.unknown && s.writesOnlyOnRefusal(h, b) {
+		return before, false
+	}
 	right, ends := p, false
 	switch other := b.Else.(type) {
 	case *ast.BlockStmt:

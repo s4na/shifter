@@ -57,6 +57,8 @@ module RouteImpact
         node = nodes.pop
         if node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
           calls[node.name.to_s] = true
+        elsif %i[index_or_write_node index_and_write_node].include?(node.type) && node.receiver.is_a?(Prism::SelfNode)
+          calls["[]"] = calls["[]="] = true
         end
         next if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         nodes.concat(node.compact_child_nodes)

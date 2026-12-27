@@ -2,7 +2,7 @@
 # declaration boundaries and leave dependent phases explicitly unchecked.
 class Inspector < APICompiler
   include RouteImpact
-  def inspect_files(files, actions)
+  def inspect_files(files, actions, scope_only)
     initialize_index(true)
     @issues, @unchecked, @locations = {}, {}, {}.compare_by_identity
     @failed_methods, @failed_classes, @pending = {}, {}, []
@@ -25,6 +25,8 @@ class Inspector < APICompiler
     @types.each_key { |owner| check("parent", @types[owner]) { resolve_parent(owner) } }
     valid = @types.keys.select { |owner| check("parent", @types[owner]) { lineage(owner) } }
     @unchecked["inheritance"] = @types.keys - valid if valid.length < @types.length
+    scope = framework_scope(valid)
+    return {framework: scope} if scope_only
     check("record") { identify_abstract_records }
     inspect_framework(valid)
     # A missing parent can invalidate include expansion across the full graph.
@@ -39,7 +41,7 @@ class Inspector < APICompiler
     blocked = inspect_actions(actions, expanded, valid)
     @unchecked["actions"] = @pending unless @pending.empty?
     {
-      files: files.size, types: @types.size, methods_checked: checked,
+      framework: scope, files: files.size, types: @types.size, methods_checked: checked,
       blocked: blocked, pending: @pending, unchecked: @unchecked.transform_values(&:size),
       problems: @issues.sort_by { |key, _| key }.map(&:last)
     }
@@ -75,6 +77,22 @@ class Inspector < APICompiler
     result = visible
     check("member", node) { result = super }
     result
+  end
+
+  # Count declarations before the compiler prunes framework-owned classes.
+  # A partial parse can still identify known exclusions, never prove absence.
+  KINDS = {"ActiveJob::Base" => "job", "ActionMailer::Base" => "mailer",
+           "ActionCable::Channel::Base" => "channel", "ActionCable::Connection::Base" => "connection"}.freeze
+
+  def framework_scope(valid)
+    skipped = valid.filter_map do |owner|
+      base = lineage(owner).last
+      next unless FRAMEWORK.include?(base)
+      node = @types.fetch(owner)
+      {kind: KINDS.fetch(base), file: @locations.fetch(node), line: node.location.start_line,
+       column: node.location.start_column + 1, methods: statements(node.body).count { |m| m.is_a?(Prism::DefNode) }}
+    end
+    {complete: @issues.empty? && @unchecked.empty?, skipped: skipped}
   end
 
   def inspect_framework(valid)
@@ -150,8 +168,8 @@ class Inspector < APICompiler
   end
 end
 
-files, actions, rules, views = JSON.parse(STDIN.read)
+files, actions, rules, views, scope_only = JSON.parse(STDIN.read)
 StaticInflections.read(rules) unless rules.empty?
 inspector = Inspector.new
 inspector.available_views = views
-puts JSON.generate(inspector.inspect_files(files, actions))
+puts JSON.generate(inspector.inspect_files(files, actions, scope_only))

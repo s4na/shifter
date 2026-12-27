@@ -128,6 +128,15 @@ func TestInlineReadInSQLOrder(t *testing.T) {
   reject.call { prepare.call(env,state,{2=>4}) }
   reject.call { prepare.call(request.call("7","3x"),state) }
   reject.call { prepare.call(request.call("7","9223372036854775808"),state) }
+  ActiveRecord::Base.establish_connection(adapter:"sqlite3",database:":memory:")
+  db=ActiveRecord::Base.connection
+  db.execute("CREATE TABLE goods(id INTEGER,area INTEGER,title TEXT)")
+  db.execute("INSERT INTO goods VALUES (7,-3,'Pine')")
+  read_record=ShiftedReads.record(binding,key) do |env,state,lookup|
+    lookup.call(*prepare.call(env,state))
+  end
+  abort "wrong record" unless read_record.call(env,state)=={"item"=>{"Title"=>"Pine"},"err"=>nil}
+  abort "later hooks" unless state.fetch(key).fetch("item").fetch("Title")=="Pine"
  `)
 }
 

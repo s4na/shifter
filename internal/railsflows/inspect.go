@@ -20,6 +20,9 @@ var controllers string
 //go:embed views.rb
 var viewSites string
 
+//go:embed bodies.rb
+var bodySites string
+
 //go:embed steps.rb
 var steps string
 
@@ -37,6 +40,6 @@ func Inspect(files map[string]string, pending []routes.Route, replies railsrespo
 }
 
 func InspectWithViews(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report, names []string) (program.Report, error) {
-	reader := railsparse.WithControllers(filterSites, pathSites, viewSites, rescueClauses, steps, controllers)
+	reader := railsparse.WithControllers(filterSites, pathSites, viewSites, bodySites, rescueClauses, steps, controllers)
 	return ruby.Parse[program.Report]("Rails flow analysis", reader, []any{files, pending, replies.Responses, filters.Filters, names})
 }

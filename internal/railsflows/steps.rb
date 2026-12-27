@@ -2,16 +2,18 @@
 # manual operation. A nonterminal render in Rails does not exit the method.
 class ActionSteps
   include Syntax
+  include DynamicBodies
 
   def initialize(file, replies, filters, paths, views)
     @views = views
     @format = nil
-    @negotiated = @review_media = false
+    @negotiated = false
     @file, @replies, @filters, @paths = file, replies, filters, paths
     @hooks, @useful = [], false
   end
 
-  def plan(method)
+  def plan(method, manual_reply:)
+    @review_media = manual_reply
     source = hook("around", method)
     clauses = RescueClauses.new(method.body)
     steps = normal_steps(method, clauses.body)
@@ -20,7 +22,7 @@ class ActionSteps
     end
     # A media type selected before an exception can change even a literal
     # rescue response. In that case leave every rescue reply to the caller.
-    @review_media = @negotiated
+    @review_media ||= @negotiated
     rescues = clauses.compile do |clause, classes, variable|
       { source: at(clause), classes:, variable:, steps: sequence(clause.statements, true, 0) }.compact
     end
@@ -42,7 +44,7 @@ class ActionSteps
 
   def view_step(node, candidate)
     @useful = true
-    key = hook("finish", node, "view", [], candidate)
+    key = hook("finish", node, "view", view: candidate)
     { op: "finish", key: }
   end
 
@@ -50,10 +52,10 @@ class ActionSteps
     "#{@file}:#{node.location.start_line}:#{node.location.start_column + 1}"
   end
 
-  def hook(kind, node, suffix = nil, inputs = [], view = nil)
+  def hook(kind, node, suffix = nil, inputs = [], view: nil, body: nil)
     key = [at(node), suffix].compact.join(":")
     ending = "#{@file}:#{node.location.end_line}:#{node.location.end_column + 1}"
-    @hooks << { key:, end: ending, kind:, inputs:, view: }.compact
+    @hooks << { key:, end: ending, kind:, inputs:, view:, body: }.compact
     key
   end
 
@@ -165,7 +167,9 @@ class ActionSteps
       return view_step(node, candidate)
     end
     inputs = expr ? inspect_expression(expr, kind == "finish") : []
-    { op: kind, key: hook(kind, node, nil, inputs) }
+    body = dynamic_body(expr) if !@review_media && kind == "finish"
+    @useful = true if body
+    { op: kind, key: hook(kind, node, nil, inputs, body:) }
   end
 
   def inspect_expression(expr, terminal = false)

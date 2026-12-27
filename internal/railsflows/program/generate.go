@@ -14,6 +14,9 @@ import (
 //go:embed views.go.txt
 var viewRuntime []byte
 
+//go:embed bodies.go.txt
+var bodyRuntime []byte
+
 //go:embed flows.go.txt
 var runtime string
 
@@ -21,11 +24,30 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters, Paths, Views, Rescues bool
-	Data                                    string
+	Replies, Filters, Paths, Views, Bodies, Rescues bool
+	Data                                            string
 }
 
 func (l libraries) Inputs() bool { return l.Filters || l.Paths }
+
+func (l *libraries) response(h Hook) error {
+	canSend := func(status int) bool {
+		return h.Kind == "finish" && status >= 200 && status <= 599 && status != 204 && status != 205 && status != 304
+	}
+	if v := h.View; v != nil {
+		if !canSend(v.Status) || len(h.Inputs) != 0 || !strings.HasSuffix(v.Name, ".json.jbuilder") {
+			return fmt.Errorf("invalid view response")
+		}
+		l.Views = true
+	}
+	if b := h.Body; b != nil {
+		if !canSend(b.Status) || b.Source == "" || (b.Kind != "json" && b.Kind != "plain") || h.View != nil {
+			return fmt.Errorf("invalid dynamic response")
+		}
+		l.Bodies = true
+	}
+	return nil
+}
 
 func (l *libraries) inputs(uses []Use, bindings []Binding) error {
 	sites := map[string]bool{}
@@ -69,6 +91,9 @@ func (report Report) Generate() (map[string][]byte, error) {
 		if len(f.Bindings) == 0 || f.Source == "" || len(f.Hooks) == 0 || f.Hooks[0].Key != f.Source || f.Hooks[0].Kind != "around" {
 			return nil, fmt.Errorf("expected a binding and a required action wrapper")
 		}
+		if f.Hooks[0].View != nil || f.Hooks[0].Body != nil {
+			return nil, fmt.Errorf("unexpected response on action wrapper")
+		}
 		for _, b := range f.Bindings {
 			if b[0] == "" || b[1] == "" || b[2] == "" || bindings[b] {
 				return nil, fmt.Errorf("missing or ambiguous action binding")
@@ -81,11 +106,8 @@ func (report Report) Generate() (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
-			if v := h.View; v != nil {
-				if h.Kind != "finish" || len(h.Inputs) != 0 || !strings.HasSuffix(v.Name, ".json.jbuilder") || v.Status < 200 || v.Status > 599 || v.Status == 204 || v.Status == 205 || v.Status == 304 {
-					return nil, fmt.Errorf("invalid view response")
-				}
-				output.Views = true
+			if err := output.response(h); err != nil {
+				return nil, err
 			}
 			if err := output.inputs(h.Inputs, f.Bindings); err != nil {
 				return nil, err
@@ -114,6 +136,9 @@ func (report Report) Generate() (map[string][]byte, error) {
 	files := map[string][]byte{"flows.go": code}
 	if output.Views {
 		files["views.go"] = viewRuntime
+	}
+	if output.Bodies {
+		files["bodies.go"] = bodyRuntime
 	}
 	return files, nil
 }

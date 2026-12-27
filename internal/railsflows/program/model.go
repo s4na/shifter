@@ -34,8 +34,17 @@ type View struct {
 	Implicit bool   `json:"implicit,omitempty"`
 }
 
+// Body marks a terminal render with a dynamic value at Source. It carries
+// the response format and status without copying the source expression.
+type Body struct {
+	Kind   string `json:"kind"`
+	Status int    `json:"status"`
+	Source string `json:"source"`
+}
+
 type Hook struct {
 	View   *View  `json:"view,omitempty"`
+	Body   *Body  `json:"body,omitempty"`
 	Key    string `json:"key"`
 	End    string `json:"end"`
 	Kind   string `json:"kind"`

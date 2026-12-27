@@ -29,12 +29,6 @@ func (site *viewSite) bind(fn ViewHook) Hook {
 		if err != nil {
 			return Outcome{Stop: unavailable}
 		}
-		return Outcome{Stop: func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(site.Status)
-			if r.Method != http.MethodHead {
-				_, _ = w.Write(body)
-			}
-		}}
+		return rendered(site.Status, "application/json", body)
 	}
 }

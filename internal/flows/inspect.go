@@ -105,7 +105,7 @@ func reviewed(replies responses.Report) map[string]bool {
 	}
 	out := map[string]bool{}
 	for _, r := range replies.Responses {
-		if !blocked[line{r.File, r.Line}] {
+		if r.Kind != "json_body" && !blocked[line{r.File, r.Line}] {
 			out[r.Key] = true
 		}
 	}

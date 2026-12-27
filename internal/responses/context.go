@@ -17,7 +17,7 @@ type prefix struct {
 }
 
 func (p prefix) apply(r *Response) bool {
-	if p.unknown || p.status != 0 && r.Kind != "text" {
+	if p.unknown || p.status != 0 && r.Kind != "text" && r.Kind != "json_object" {
 		return false
 	}
 	if p.status != 0 {

@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/types"
 
+	"github.com/s4na/shifter/internal/gojson"
 	"github.com/s4na/shifter/internal/routes/gohandler"
 )
 
@@ -67,6 +68,14 @@ func (s *scanner) response(stmt ast.Stmt, h gohandler.Handler) (Response, bool) 
 				return Response{}, true
 			}
 			return s.withValue("text", 200, data.Args[0])
+		}
+	}
+	if sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Encode" && len(args) == 1 {
+		enc, ok := ast.Unparen(sel.X).(*ast.CallExpr)
+		if ok && !enc.Ellipsis.IsValid() && len(enc.Args) == 1 && s.Symbol(enc.Fun, "encoding/json", "NewEncoder") && s.Same(enc.Args[0], h.Writer) {
+			if obj := gojson.Inspect(&s.Info, args[0]); obj != nil {
+				return Response{Kind: "json_object", Status: 200, JSONObject: obj}, true
+			}
 		}
 	}
 	if len(args) < 2 || !s.Same(args[0], h.Writer) {

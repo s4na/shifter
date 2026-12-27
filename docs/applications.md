@@ -292,6 +292,30 @@ opens SQLite read-only and binds the captured path values.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
 
+## Return a Go struct as JSON
+
+Pass a fully initialized anonymous struct to `json.NewEncoder(w).Encode`.
+Use exported fields with constant strings, integers or booleans. One string
+field may call `time.Now().UTC().Format(time.RFC3339)`. Both generated
+servers read the clock on each request. The report lists fields in declaration
+order under `json_object` and marks the clock with `utc: true`.
+
+Use simple JSON names made of ASCII letters, digits, underscores, periods
+and hyphens. Skipping a field with `-`, duplicate names, tag options,
+embedded fields and named struct types need manual review. Request handling
+before the response, including custom format negotiation, must still be
+supported for the whole handler to be translated.
+
+With the [development environment](development.md), run the
+[example](../internal/app/json_object_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestGoJSONObjectRoundTrip$' ./internal/app
+```
+
+Expect `ok`. The test holds the clock fixed and compares the status,
+media type and exact body for two requests in Go, Rails and restored Go.
+
 ## Register the same local Go handler on several routes
 
 Use `:=` to assign a function literal to a local variable. You can pass

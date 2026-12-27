@@ -74,7 +74,7 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 			database = true
 			writeRailsRead(&code, e, goOrigin)
 		default:
-			staticReply(&code, e, goOrigin)
+			simpleReply(&code, e, goOrigin)
 		}
 		code.WriteString("  end\n\n")
 	}
@@ -189,7 +189,15 @@ func bindEmpty(bindings *strings.Builder, i int, e endpoint.Spec) {
 	fmt.Fprintf(bindings, "  \"endpoint%d\" => ->(_env) { [%d, %s, []] },\n", i, e.Status, header)
 }
 
-func staticReply(code *strings.Builder, e endpoint.Spec, goOrigin bool) {
+func simpleReply(code *strings.Builder, e endpoint.Spec, goOrigin bool) {
+	if e.Kind == endpoint.GoJSONObject {
+		parts := e.JSONObject.Chunks()
+		for i, part := range parts {
+			parts[i] = rubyQuote(part)
+		}
+		fmt.Fprintf(code, "    reply(%d, %s, %s)\n", e.Status, rubyQuote(e.MediaType()), strings.Join(parts, ` + Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ") + `))
+		return
+	}
 	body := ""
 	if e.Kind == "text" {
 		body = e.Body.(string)

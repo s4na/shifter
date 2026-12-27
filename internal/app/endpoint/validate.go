@@ -21,6 +21,9 @@ func (e Spec) Validate() error {
 			return fmt.Errorf("expected missing parent response")
 		}
 	}
+	if e.Kind != GoJSONObject && e.JSONObject != nil {
+		return fmt.Errorf("unexpected Go JSON object")
+	}
 	if e.Write != nil && e.Kind != "write" {
 		return fmt.Errorf("unexpected write mapping")
 	}
@@ -40,6 +43,12 @@ func (e Spec) Validate() error {
 		return validateHealth(e)
 	case "write":
 		return validateWrite(e)
+	case GoJSONObject:
+		if !e.JSONObject.Valid() || e.Status == 204 || e.Status == 205 || e.Status == 304 ||
+			e.ContentType == "" || e.Body != nil || e.SQL != "" || len(e.Fields)+len(e.Args) != 0 ||
+			e.Missing != nil || e.MissingStatus != 0 || e.Failure != nil || e.FailureStatus != 0 {
+			return fmt.Errorf("invalid Go JSON object")
+		}
 	case "json", "empty":
 	case "text":
 		if _, ok := e.Body.(string); !ok {

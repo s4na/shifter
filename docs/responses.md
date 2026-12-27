@@ -97,7 +97,7 @@ the message before returning the handler.
 
 ## Reuse a Go reply in Rack
 
-Use `responses to-rails` to turn a fixed reply into a Rack callable you can
+Use `responses to-rails` to turn a supported reply into a Rack callable you can
 invoke after access checks. Shifter does not attach it to a route.
 
 ### Try two replies
@@ -168,6 +168,28 @@ A new directory contains the report in `responses.json` and the standalone
 `responses.rb` library. Test both allowed and denied requests before linking
 your handler to [a route](routes.md) or [a project](projects.md).
 
+### Reuse a JSON body
+
+For [anonymous Go structs](applications.md#return-a-go-struct-as-json),
+the report distinguishes two cases. Both preserve the order of fields
+and the final newline. A supported UTC timestamp is read on every call.
+
+- `json_object` exposes a Rack callable through `ShiftedResponses.fetch(key)`.
+- `json_body` means an earlier use of the writer may have changed the
+  response. The report uses `status: 0` for an unknown status. This is
+  never sent to a client. After reviewing `issues`, use `--partial` and
+  call `ShiftedResponses.json_body(key)` to get only the bytes produced
+  by the encoder. Supply the original conditions, earlier writes, HTTP
+  status, headers and HEAD behavior yourself. `fetch` raises `KeyError`
+  and generated flows never select this body automatically.
+
+Try the [example](../internal/responses/json_object_test.go) from the
+repository root. It needs Go and Ruby. Expect `ok`.
+
+```sh
+go test -count=1 -run '^TestJSONObjectAndUnresolvedWriter$' ./internal/responses
+```
+
 ### What carries over
 
 Shifter scans local HTTP handlers in ordinary Go registrations, including
@@ -200,5 +222,5 @@ to supply both.
 Review the whole handler even when there are no issues. The scan cannot
 tell which branches run or prove that nothing else wrote to the response.
 Keep authentication, authorization, cookies, other headers, database
-operations and middleware in your code. Dynamic replies, streams, route
+operations and middleware in your code. Other dynamic replies, streams, route
 tables and reverse translation are outside this command’s scope.

@@ -31,6 +31,18 @@ func valid(r Response) bool {
 			return false
 		}
 	}
+	if r.JSONObject != nil {
+		if !r.JSONObject.Valid() || r.Value != "" {
+			return false
+		}
+		switch r.Kind {
+		case "json_object":
+			return r.Status >= 200 && r.Status <= 599 && r.Status != 204 && r.Status != 205 && r.Status != 304
+		case "json_body":
+			return r.Status == 0 && r.ContentType == ""
+		}
+		return false
+	}
 	switch r.Kind {
 	case "status":
 		return r.Status >= 200 && r.Status <= 599 && r.Value == ""
@@ -62,14 +74,21 @@ func Generate(report Report, partial bool) (map[string][]byte, error) {
 	if len(report.Issues) != 0 && !partial {
 		return nil, fmt.Errorf("未対応の箇所が %d 件あります。出力先を省略して内容を確認してください", len(report.Issues))
 	}
-	data := map[string]map[string][]any{}
+	data := map[string]map[string]any{}
 	for _, r := range report.Responses {
 		if !valid(r) || data[r.Key] != nil {
 			return nil, fmt.Errorf("応答の内容または宣言位置が不正です")
 		}
-		byMethod := map[string][]any{}
-		for _, method := range []string{"GET", "HEAD", "POST"} {
-			byMethod[method] = render(r, method)
+		byMethod := map[string]any{}
+		if r.JSONObject != nil {
+			byMethod["OBJECT"] = r.JSONObject.Chunks()
+		}
+		if r.Kind != "json_body" {
+			for _, method := range []string{"GET", "HEAD", "POST"} {
+				byMethod[method] = render(r, method)
+			}
+		} else if !partial {
+			return nil, fmt.Errorf("JSON の本文だけを生成するには --partial が必要です")
 		}
 		data[r.Key] = byMethod
 	}
@@ -97,6 +116,11 @@ func render(r Response, method string) []any {
 		w.Header().Set("Content-Type", r.ContentType)
 	}
 	switch r.Kind {
+	case "json_object":
+		if r.ContentType == "" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		w.WriteHeader(r.Status)
 	case "text":
 		if r.ContentType == "" && r.Value != "" {
 			w.Header().Set("Content-Type", http.DetectContentType([]byte(r.Value)))

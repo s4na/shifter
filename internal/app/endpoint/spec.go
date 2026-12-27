@@ -2,6 +2,7 @@
 package endpoint
 
 import (
+	"github.com/s4na/shifter/internal/gojson"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/routes"
 )
@@ -11,10 +12,14 @@ type Report struct {
 	Issues    []routes.Issue `json:"issues"`
 }
 
+const GoJSONObject = "go_json_object"
+
 // Spec describes a complete response for a supported request.
-// Kind is list, one, json, text, empty, exec, write or rails_health. Body and Missing are JSON
+// Kind is list, one, json, text, empty, exec, write, go_json_object, rails_redirect or rails_health.
+// Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Spec struct {
+	JSONObject gojson.Object `json:"json_object,omitempty"`
 	// ParentTable requires a separate primary key lookup before a collection read.
 	// The first SQL argument also supplies that key.
 	ParentTable   string       `json:"parent_table,omitempty"`

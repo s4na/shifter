@@ -13,6 +13,7 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goinput/binding"
+	"github.com/s4na/shifter/internal/gojson"
 )
 
 // Restrict response values to ordinary JSON data. User-defined types can
@@ -262,11 +263,19 @@ func JSON(u *binding.Package, body []ast.Stmt, w types.Object) (JSONResponse, bo
 	return out, value != nil
 }
 
-// Static returns a full response only when all its values are constant.
-func Static(u *binding.Package, h binding.Handler) *endpoint.Spec {
+// Standalone recognizes a complete response without a database call.
+func Standalone(u *binding.Package, h binding.Handler) *endpoint.Spec {
 	ep := &endpoint.Spec{Route: h.Route}
 	body, w := h.Body.List, h.Writer
 	if reply, ok := JSON(u, body, w); ok {
+		if object := gojson.Inspect(&u.Info, reply.Value); object != nil {
+			if reply.Status == 205 {
+				return nil
+			}
+			ep.Kind, ep.Status, ep.JSONObject = endpoint.GoJSONObject, reply.Status, object
+			ep.ContentType = reply.MediaType("text/plain; charset=utf-8")
+			return ep
+		}
 		value, ok := Literal(u, reply.Value)
 		if !ok {
 			return nil

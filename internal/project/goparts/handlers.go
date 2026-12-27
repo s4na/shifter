@@ -5,6 +5,7 @@ package goparts
 import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/flows"
+	"github.com/s4na/shifter/internal/flows/rack"
 	"github.com/s4na/shifter/internal/layers"
 	"github.com/s4na/shifter/internal/project/godata"
 	"github.com/s4na/shifter/internal/responses"
@@ -58,7 +59,7 @@ func Handlers(root string, plan app.Plan, sqlRoot string, existing map[string]la
 		Count:  len(report.Flows),
 		Issues: len(report.Issues),
 		Generate: func(bool) (map[string][]byte, error) {
-			return flows.Generate(report)
+			return rack.Generate(report)
 		},
 	}
 	return parts, nil

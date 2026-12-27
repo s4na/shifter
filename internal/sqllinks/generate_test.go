@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/s4na/shifter/internal/flows"
+	"github.com/s4na/shifter/internal/flows/rack"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/sqllinks"
@@ -28,7 +28,7 @@ func TestAuthorizedReadChecksTheActualSQLiteResult(t *testing.T) {
 	}
 	save("queries")(queries.Generate("to-rails", p.queries, false))
 	save("responses")(responses.Generate(p.replies, true))
-	save("flows")(flows.Generate(p.plans))
+	save("flows")(rack.Generate(p.plans))
 	save("sql_links")(sqllinks.Generate(p.links))
 	manifest, err := json.Marshal(p.plans.Flows[0])
 	if err != nil {

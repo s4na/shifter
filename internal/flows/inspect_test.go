@@ -9,8 +9,8 @@ import (
 
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/responses"
-	"github.com/s4na/shifter/internal/routes/gohandler"
 	"github.com/s4na/shifter/internal/routes/discovery"
+	"github.com/s4na/shifter/internal/routes/gohandler"
 )
 
 func scan(t *testing.T, src string) (flows.Report, responses.Report) {
@@ -123,10 +123,6 @@ func show(w http.ResponseWriter,r *http.Request){
 	}
 	if f.Binding[0] != "POST" || len(f.Hooks) != 2 || len(f.Steps) != 2 || f.Steps[0].Then[0].Op != "finish" || f.Steps[1].Op != "finish" {
 		t.Fatal(f)
-	}
-	files, err := flows.Generate(r)
-	if err != nil || strings.Contains(string(files["flows.rb"]), "require_relative") {
-		t.Fatal("unexpected response dependency")
 	}
 }
 

@@ -26,7 +26,7 @@ class APICompiler
   def compile(files, actions)
     @types, @parents, @methods, @values, @filters, @accessors = {}, {}, {}, {}, {}, {}
     @registrations, @enclosing, @links = [], {}, {}
-    @scoped, @omitted = !actions.nil?, {}
+    @scoped, @omitted, @abstract = !actions.nil?, {}, {}
     files.sort.each do |_, source|
       parsed = Prism.parse(source)
       reject(nil, "invalid Ruby source") unless parsed.success? && parsed.source.source.encoding == Encoding::UTF_8
@@ -34,11 +34,12 @@ class APICompiler
     end
     @types.each_key { |owner| resolve_parent(owner) }
     isolate_framework if @scoped
+    identify_abstract_records if @scoped
     @types.each_key do |owner|
       reject(@types[owner], "record inheritance is unsupported") if model?(@parents[owner])
     end
     @instance_methods = @methods.keys.reject { |_, static, _| static }.map(&:last)
-    @records = @parents.value?(RECORD)
+    @records = @types.keys.any? { |owner| model?(owner) }
     order = (@types.keys - @omitted.keys).sort_by { |owner| lineage(owner).size }
     order.each { |owner| register("define", owner, quote(@parents.fetch(owner))) }
     order.each { |owner| install(owner, statements(@types[owner].body)) }
@@ -266,7 +267,7 @@ class APICompiler
   end
 
   def model?(owner)
-    @types.key?(owner) && lineage(owner).last == RECORD
+    @types.key?(owner) && !@abstract.key?(owner) && lineage(owner).last == RECORD
   end
 
   def controller?(owner)

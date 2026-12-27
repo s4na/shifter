@@ -36,6 +36,7 @@ module APIScope
   end
 
   def check_boundary(node, path)
+    reject(node, "abstract record outside inheritance") if @abstract.key?(path)
     return if @omitted.empty?
     until path.empty?
       reject(node, "reference outside the API") if @omitted.key?(path)

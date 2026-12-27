@@ -77,15 +77,48 @@ type vm struct {
 func runtimeFor(db *sql.DB, dialect string, r *http.Request) *vm {
 	v := &vm{
 		db: db, dialect: dialect, ctx: r.Context(), req: r, headers: make(http.Header),
-		models: map[string]*modelSpec{}, parents: map[string]string{}, methods: map[key]definition{},
+		models: map[string]*modelSpec{}, parents: exceptionParents(), methods: map[key]definition{},
 		constants: map[string]func(*frame) any{}, values: map[string]any{}, loading: map[string]bool{},
 		attributes: map[key]any{}, callbacks: map[string][]callback{}, handlers: map[string][]rescueHandler{},
 	}
-	v.parents["ActiveRecord::Rollback"] = "ActiveRecord::ActiveRecordError"
-	v.parents["ActionController::ParameterMissing"] = "KeyError"
-	v.parents["JSON::NestingError"] = "JSON::ParserError"
 	install(v)
 	return v
+}
+
+// Application exceptions extend this request-local hierarchy. Rescue follows
+// actual parents, including exceptions outside StandardError, never a prefix.
+func exceptionParents() map[string]string {
+	return map[string]string{
+		"StandardError":                      "Exception",
+		"SystemStackError":                   "Exception",
+		"RuntimeError":                       "StandardError",
+		"FrozenError":                        "RuntimeError",
+		"Timeout::Error":                     "RuntimeError",
+		"ArgumentError":                      "StandardError",
+		"IOError":                            "StandardError",
+		"NameError":                          "StandardError",
+		"RangeError":                         "StandardError",
+		"RegexpError":                        "StandardError",
+		"SocketError":                        "StandardError",
+		"SystemCallError":                    "StandardError",
+		"TypeError":                          "StandardError",
+		"ZeroDivisionError":                  "StandardError",
+		"IndexError":                         "StandardError",
+		"KeyError":                           "IndexError",
+		"ActionController::ParameterMissing": "KeyError",
+		"ActionDispatch::Http::Parameters::ParseError": "StandardError",
+		"ActiveModel::ForbiddenAttributesError":        "StandardError",
+		"ActiveRecord::ActiveRecordError":              "StandardError",
+		"ActiveRecord::Rollback":                       "ActiveRecord::ActiveRecordError",
+		"ActiveRecord::RecordNotFound":                 "ActiveRecord::ActiveRecordError",
+		"JSON::JSONError":                              "StandardError",
+		"JSON::NestingError":                           "JSON::ParserError",
+		"JSON::ParserError":                            "JSON::JSONError",
+		"JSON::GeneratorError":                         "JSON::JSONError",
+		"Net::HTTPBadResponse":                         "StandardError",
+		"Mysql2::Error":                                "StandardError",
+		"Redis::BaseError":                             "StandardError",
+	}
 }
 
 func (v *vm) define(name, parent string) { v.parents[name] = parent }
@@ -183,12 +216,8 @@ func (v *vm) matches(err any, names []string) bool {
 		return false
 	}
 	for _, owner := range v.lineage(string(e)) {
-		for _, name := range names {
-			if owner == name || name == "StandardError" || name == "Exception" ||
-				name == "ActiveRecord::ActiveRecordError" && strings.HasPrefix(owner, "ActiveRecord::") ||
-				name == "Redis::BaseError" && strings.HasPrefix(owner, "Redis::") {
-				return true
-			}
+		if slices.Contains(names, owner) {
+			return true
 		}
 	}
 	return false
@@ -264,10 +293,13 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 				panic(v.active)
 			}
 			if class, ok := arg(args, 0).(klass); ok {
+				if !slices.Contains(v.lineage(string(class)), "Exception") {
+					raise("TypeError")
+				}
 				raise(string(class))
 			}
 			if instance, ok := arg(args, 0).(*object); ok {
-				if !slices.Contains(v.lineage(instance.name), "StandardError") {
+				if !slices.Contains(v.lineage(instance.name), "Exception") {
 					raise("TypeError")
 				}
 				raise(instance.name)

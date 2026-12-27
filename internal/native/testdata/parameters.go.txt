@@ -45,3 +45,72 @@ func TestStrongParameters(t *testing.T) {
 		t.Fatal("unexpected permitted keys")
 	}
 }
+
+func TestRubyRescueHierarchy(t *testing.T) {
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	v.define("Unready", "StandardError")
+	v.define("StillLoading", "Unready")
+	for _, tc := range []struct {
+		err     failure
+		handler string
+		want    bool
+	}{
+		{"Timeout::Error", "RuntimeError", true},
+		{"SystemStackError", "Exception", true},
+		{"SystemStackError", "StandardError", false},
+		{"ActionController::ParameterMissing", "IndexError", true},
+		{"ActionController::ParameterMissing", "RuntimeError", false},
+		{"JSON::NestingError", "JSON::ParserError", true},
+		{"JSON::GeneratorError", "JSON::ParserError", false},
+		{"JSON::NestingError", "StandardError", true},
+		{"ActiveRecord::RecordNotFound", "ActiveRecord::ActiveRecordError", true},
+		{"ActiveRecord::Rollback", "StandardError", true},
+		{"ActiveRecord::Unrelated", "ActiveRecord::ActiveRecordError", false},
+		{"Redis::Unrelated", "Redis::BaseError", false},
+		{"StillLoading", "Unready", true},
+		{"StillLoading", "StandardError", true},
+		{"StillLoading", "RuntimeError", false},
+	} {
+		if got := v.matches(tc.err, []string{tc.handler}); got != tc.want {
+			t.Errorf("rescue %s for %s = %t, want %t", tc.handler, tc.err, got, tc.want)
+		}
+	}
+	if v.matches("unsupported operation", []string{"Exception"}) {
+		t.Fatal("an internal panic reached a Ruby handler")
+	}
+}
+
+func TestRubyRescueDispatch(t *testing.T) {
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	c := &frame{v: v}
+	got := c.protect(func() any {
+		d := hash()
+		c.send(d, "freeze", nil, nil)
+		return c.send(d, "[]=", []any{"size", int64(2)}, nil)
+	}, []string{"RuntimeError"}, func() any { return v.active })
+	if got != failure("FrozenError") || v.active != "" {
+		t.Fatalf("wrong frozen write handler: %v, active %s", got, v.active)
+	}
+	got = c.protect(func() any {
+		return c.invoke("raise", []any{klass("String")}, nil)
+	}, []string{"TypeError"}, func() any { return v.active })
+	if got != failure("TypeError") {
+		t.Fatalf("raising a non-exception class gave %v", got)
+	}
+
+	v.define("ProbeController", "ActionController::API")
+	v.method("ProbeController", "probe", false, true, func(f *frame, _ []any) any {
+		f.v.depth = 512
+		return f.invoke("overflow", nil, nil)
+	})
+	v.rescue("ProbeController", []string{"Exception"}, func(f *frame) any {
+		return f.v.head([]any{sym("bad_request")})
+	})
+	v.rescue("ProbeController", []string{"StandardError"}, func(f *frame) any {
+		return f.v.head([]any{sym("ok")})
+	})
+	v.execute(binding{owner: "ProbeController", action: "probe"})
+	if v.status != 400 {
+		t.Fatalf("stack error should pass StandardError and reach Exception: %d", v.status)
+	}
+}

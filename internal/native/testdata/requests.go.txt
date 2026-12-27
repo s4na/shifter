@@ -274,3 +274,27 @@ func TestPostTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestVirtualHost(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s %s %s", r.Host, r.UserAgent(), r.Header.Get("Accept"))
+	}))
+	defer site.Close()
+	address := site.Listener.Addr().String()
+	t.Setenv("SHIFTER_NETWORK", address)
+	c := &frame{v: runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))}
+	for _, tc := range []struct {
+		headers *dict
+		want    string
+	}{
+		{hash(), address + " Ruby */*"},
+		{hash("hOsT", "tenant.example:8080", "user-agent", "sample", "Accept", "text/plain"), "tenant.example:8080 sample text/plain"},
+	} {
+		result := c.send(klass("Net::HTTP"), "start", []any{"127.0.0.1", int64(site.Listener.Addr().(*net.TCPAddr).Port)}, func(args ...any) any {
+			return args[0].(httpSession).post(t.Context(), []any{"/", "k=v", tc.headers})
+		})
+		if result.(httpReply).body != tc.want {
+			t.Fatalf("incorrect virtual host or headers: %v", result)
+		}
+	}
+}

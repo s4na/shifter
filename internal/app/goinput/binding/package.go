@@ -94,14 +94,15 @@ func Load(root string) (*Package, error) {
 		if fn.Body == nil || referenced[obj] {
 			continue
 		}
-		for _, call := range u.registrations(fn) {
+		for _, entry := range u.registrations(fn) {
+			call := entry.call
 			pattern, ok := u.pattern(call.Args[0])
 			if !ok {
 				continue
 			}
 			p := u.Pos.PositionFor(call.Pos(), false)
 			key := site{p.Filename, p.Line, pattern}
-			sites[key] = append(sites[key], call.Args[1])
+			sites[key] = append(sites[key], entry.handler)
 		}
 	}
 	u.sites = sites
@@ -160,10 +161,16 @@ func (u *Package) pattern(e ast.Expr) (string, bool) {
 	return "", false
 }
 
+type registration struct {
+	call    *ast.CallExpr
+	handler ast.Expr
+}
+
 // The registration function is part of the behavior. Do not strip a guard,
 // custom router, middleware or a second setup step to obtain a bare handler.
-func (u *Package) registrations(fn *ast.FuncDecl) []*ast.CallExpr {
-	var calls []*ast.CallExpr
+func (u *Package) registrations(fn *ast.FuncDecl) []registration {
+	var calls []registration
+	locals := map[types.Object]*ast.FuncLit{}
 	var mux types.Object
 	for _, field := range fn.Type.Params.List {
 		if u.Pointer(field.Type, "net/http", "ServeMux") && len(field.Names) == 1 {
@@ -175,18 +182,24 @@ func (u *Package) registrations(fn *ast.FuncDecl) []*ast.CallExpr {
 	}
 	body := fn.Body.List
 	for i, s := range body {
-		if i == 0 && mux == nil {
-			if a := Assign(s, token.DEFINE, 1); a != nil {
-				c := Call(a.Rhs[0], 0)
-				if c == nil || !u.Symbol(c.Fun, "net/http", "NewServeMux") {
+		if a := Assign(s, token.DEFINE, 1); a != nil {
+			if lit, ok := ast.Unparen(a.Rhs[0]).(*ast.FuncLit); ok {
+				id, ok := a.Lhs[0].(*ast.Ident)
+				if !ok || id.Name == "_" || u.Info.Defs[id] == nil {
 					return nil
 				}
-				mux = u.Object(a.Lhs[0])
-				if mux == nil {
-					return nil
-				}
+				locals[u.Info.Defs[id]] = lit
 				continue
 			}
+			c := Call(a.Rhs[0], 0)
+			if len(calls) > 0 || mux != nil || c == nil || !u.Symbol(c.Fun, "net/http", "NewServeMux") {
+				return nil
+			}
+			mux = u.Object(a.Lhs[0])
+			if mux == nil {
+				return nil
+			}
+			continue
 		}
 		if ret, ok := s.(*ast.ReturnStmt); ok && i == len(body)-1 && len(ret.Results) == 1 && u.Same(ret.Results[0], mux) {
 			continue
@@ -205,7 +218,10 @@ func (u *Package) registrations(fn *ast.FuncDecl) []*ast.CallExpr {
 		if !u.Same(sel.X, mux) && (mux != nil || u.defaultMuxUsed || !u.Imported(sel.X, "net/http")) {
 			return nil
 		}
-		calls = append(calls, c)
+		calls = append(calls, registration{c, c.Args[1]})
+	}
+	if len(locals) > 0 && !u.bindLocals(fn.Body, calls, locals) {
+		return nil
 	}
 	return calls
 }
@@ -245,4 +261,41 @@ func (u *Package) handler(e ast.Expr) declaration {
 		return declaration{decl.Type, decl.Body}
 	}
 	return declaration{}
+}
+
+// Resolve only a local function literal used directly by HandleFunc.
+// Check the entire function, including closures that could reassign,
+// alias or wrap the variable between registrations.
+func (u *Package) bindLocals(body *ast.BlockStmt, calls []registration, locals map[types.Object]*ast.FuncLit) bool {
+	allowed := map[*ast.Ident]bool{}
+	used := map[types.Object]bool{}
+	for i, entry := range calls {
+		id, ok := ast.Unparen(entry.handler).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := u.Info.Uses[id]
+		lit := locals[obj]
+		if lit == nil {
+			continue
+		}
+		sel, ok := ast.Unparen(entry.call.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "HandleFunc" {
+			return false
+		}
+		calls[i].handler = lit
+		allowed[id] = true
+		used[obj] = true
+	}
+	if len(used) != len(locals) {
+		return false
+	}
+	valid := true
+	ast.Inspect(body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && locals[u.Info.Uses[id]] != nil && !allowed[id] {
+			valid = false
+		}
+		return valid
+	})
+	return valid
 }

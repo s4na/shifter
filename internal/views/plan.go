@@ -25,6 +25,9 @@ type Issue struct {
 // Node is a JSON projection. References are lookups on data supplied by
 // the caller. The renderer cannot load files, execute Ruby or send requests.
 type Node struct {
+	Source   *Node               `json:"source,omitempty"`
+	Operands []Node              `json:"operands,omitempty"`
+	Named    map[string]Node     `json:"named,omitempty"`
 	Name     string              `json:"name,omitempty"`
 	Args     [][]string          `json:"args,omitempty"`
 	Keywords map[string][]string `json:"keywords,omitempty"`

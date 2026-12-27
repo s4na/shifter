@@ -65,8 +65,7 @@ db = ActiveRecord::Base.connection
 db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, area INTEGER, title TEXT)")
 binding = ["GET", "/sample/:slot", "preview(s.show)"]
 key = "web.go:18:5"
-args = ShiftedArguments.prepare(binding, "web.go:18:19", "db.go:9:12")
-abort "check SQL positions" unless args
+supply = {2 => ->(env, state) { state.fetch(:area) }}
 hooks = {
   "web.go:23:40" => lambda do |env, state, inner|
     next [403, {}, []] unless env["HTTP_X_PREVIEW"] == "yes"
@@ -74,8 +73,8 @@ hooks = {
     inner.call
   end,
   "web.go:16:5" => ShiftedPaths.hook(binding, "web.go:16:16"),
-  key => ShiftedReads.hook(binding, key) do |env, state, lookup|
-    lookup.call(*args.call(env, state, 2 => state.fetch(:area)))
+  key => ShiftedArguments.read(binding, "web.go:18:19", "db.go:9:12", provide: supply) do |env, state, lookup|
+    lookup.call
   end,
   "web.go:20:5" => lambda do |env, state|
     [200, {"content-type" => "text/plain; charset=utf-8"}, [state.fetch(key).fetch("title")]]
@@ -174,6 +173,29 @@ The second needs the area supplied by the access check.
 Missing or invalid path values, extra or missing positions and parse
 errors raise exceptions before the arguments are returned. If the Go
 code intentionally ignores an error, implement that behavior by hand.
+
+## Connect the arguments and the read together
+
+If the plan has `read`, use `ShiftedArguments.read` as in the example
+above. One query must match one hook, and the path input types must
+match the arguments. Writes are excluded. The result and error follow
+the corresponding read hook.
+
+1. Pass the reviewed `binding`, `call` and `statement` and bind the returned
+   function under that plan's `hook`. If a local supplies a saved input,
+   bind its [path hook](path-inputs.md) at the original position too.
+2. In `provide:`, map only SQL positions without a `path` to functions of
+   `env` and `state`. Use values established by your access checks. For
+   inline form or extra path reads, pass a path resolver Proc as `resolve:`.
+   These functions run in Go argument order. Keep them free of side effects.
+3. For custom columns, supply `scanners:` as in the record example below.
+   Implement database selection and wrapper behavior in the block.
+   Call `lookup.call` once with no arguments. It uses the values in SQL order.
+
+A missing required function or block leaves the hook unbound and the
+flow returns 501 before starting. Missing path data, failed parses and
+type mismatches stop with 501 before the database block. Any earlier
+Go branch checking a parse error still runs first.
 
 ## Follow a returned row
 

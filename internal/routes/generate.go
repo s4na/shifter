@@ -22,7 +22,13 @@ var goRouter = template.Must(template.New("router").Parse(goRouterSource))
 var goDefaults string
 
 //go:embed router.rb.txt
-var railsRouter []byte
+var railsRouterSource string
+
+var railsRouter = template.Must(template.New("routes").Parse(railsRouterSource))
+
+type routerFeatures struct {
+	Styles, Actions, Prefixes bool
+}
 
 func Inspect(direction, root string) (Report, error) {
 	if direction != "to-go" && direction != "to-rails" {
@@ -79,7 +85,11 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 		}
 		files["router.go"] = fmt.Appendf(code, "// routes.json SHA-256: %x\n", digest)
 	case "to-rails":
-		files["config/routes.rb"] = fmt.Appendf(railsSource(report.Routes), "# routes.json SHA-256: %x\n", digest)
+		code, err := railsSource(report.Routes)
+		if err != nil {
+			return nil, err
+		}
+		files["config/routes.rb"] = fmt.Appendf(code, "# routes.json SHA-256: %x\n", digest)
 	default:
 		return nil, fmt.Errorf("unknown direction")
 	}
@@ -91,12 +101,13 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 func emitGoRoutes(routes []Route) ([]byte, error) {
 	var out strings.Builder
 	var useDefaults bool
-	useStyles := slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" })
+	options := routerFeatures{Styles: slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" })}
 	for _, r := range routes {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
-			if strings.HasPrefix(p, ":") {
-				parts[i] = "{" + p[1:] + "}"
+			if prefix, key, found := strings.Cut(p, ":"); found {
+				options.Prefixes = options.Prefixes || prefix != ""
+				parts[i] = prefix + "{" + key + "}"
 			} else if strings.HasPrefix(p, "*") {
 				parts[i] = "{" + p[1:] + "...}"
 			}
@@ -105,8 +116,13 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 			parts[1] = "{$}"
 		}
 		pattern := r.Method + " " + strings.Join(parts, "/")
-		handler := fmt.Sprintf("bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d})",
-			r.Method, r.Path, r.Target, r.File, r.Line)
+		extra := ""
+		if r.Action != "" {
+			options.Actions = true
+			extra = fmt.Sprintf(",Action:%q", r.Action)
+		}
+		handler := fmt.Sprintf("bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d%s})",
+			r.Method, r.Path, r.Target, r.File, r.Line, extra)
 		if len(r.Defaults) > 0 {
 			useDefaults = true
 			values := make(map[string]string)
@@ -115,7 +131,7 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 			}
 			handler = fmt.Sprintf("withDefaults(%s, %#v)", handler, values)
 		}
-		if useStyles {
+		if options.Styles {
 			fmt.Fprintf(&out, "mux.style = %q\n", r.PathStyle)
 		}
 		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
@@ -123,7 +139,7 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 	// Preserve the literal two-argument Handle calls used in route inventories.
 	// Bind the style immediately before each call, in declaration order.
 	var buf bytes.Buffer
-	if err := goRouter.Execute(&buf, useStyles); err != nil {
+	if err := goRouter.Execute(&buf, options); err != nil {
 		return nil, err
 	}
 	source := buf.String()
@@ -140,18 +156,25 @@ func rubyString(s string) string {
 	return strings.ReplaceAll(string(data), "#", "\\#")
 }
 
-func railsSource(routes []Route) []byte {
+func railsSource(routes []Route) ([]byte, error) {
 	var out strings.Builder
-	out.Write(railsRouter)
+	actions := slices.ContainsFunc(routes, func(r Route) bool { return r.Action != "" })
+	if err := railsRouter.Execute(&out, actions); err != nil {
+		return nil, err
+	}
 	for _, r := range routes {
 		verb := strings.ToLower(r.Method)
 		via := ""
 		if verb == "head" {
 			verb, via = "match", ", via: :head"
 		}
-		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d)",
+		extra := ""
+		if r.Action != "" {
+			extra = ", " + rubyString(r.Action)
+		}
+		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d%s)",
 			verb, rubyString(r.Path), via, rubyString(r.Method),
-			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line)
+			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line, extra)
 		if r.PathStyle != railsFormat {
 			out.WriteString(", format: false")
 		}
@@ -180,5 +203,5 @@ func railsSource(routes []Route) []byte {
 		out.WriteByte('\n')
 	}
 	out.WriteString("end\n")
-	return []byte(out.String())
+	return []byte(out.String()), nil
 }

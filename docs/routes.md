@@ -30,6 +30,49 @@ routes. Omit the destination to print a JSON report.
   routes can direct requests to a different handler. Verify permissions and
   responses against the original app before exposure.
 
+## Read a Go route table
+
+Use `--table` when a Go package stores routes in a slice of structs with
+Rails-style paths. Pass the exact package variable name. Shifter reads only
+its initializer. It does not combine those rows with `Handle` or `HandleFunc`
+registrations.
+
+```sh
+tab=$(mktemp -d)
+mkdir "$tab/pkg"
+cat > "$tab/pkg/table.go" <<'GO'
+package web
+type Rule struct { Method, Path, Target, Action string }
+var Guide = []Rule{
+    {Method: "GET", Path: "/reports/~:tag(.:format)", Target: "reports", Action: "show"},
+    {Method: "HEAD", Path: "/reports/~:tag(.:format)", Target: "metadata"},
+}
+GO
+go run ./cmd/shifter routes --table Guide to-rails "$tab/pkg"
+go run ./cmd/shifter routes --table Guide to-rails "$tab/pkg" "$tab/rails"
+go run ./cmd/shifter routes to-go "$tab/rails" "$tab/restored"
+cmp "$tab/rails/routes.json" "$tab/restored/routes.json"
+```
+
+Expect two routes, no issues and a silent `cmp`. A GET for
+`/reports/~west.xml` selects `reports` with `tag=west` and `format=xml`.
+HEAD selects `metadata`. The first matching row for the method wins.
+HEAD falls back to GET if no HEAD row matches.
+
+- Write each row as a keyed struct literal. Use constant strings for
+  `Method`, `Path` (or `Pattern`) and `Target` (or `Endpoint`). Standard
+  method constants such as `http.MethodGet` also work. An optional `Action`
+  reaches the resolver separately as `route["action"]` in Rails and
+  `r.Action` in Go. Include it in your lookup when targets repeat.
+- End the path with `(.:format)` to allow an extension. A fixed prefix before
+  `:name` can contain ASCII letters, digits, underscores, hyphens, tildes and
+  `@`. Reserve `controller` and `action` for Rails.
+- Dynamic values, extra fields in a row and direct assignments to these
+  routes appear in `issues`. Inspect them before using
+  `routes --partial --table Guide to-rails`. Only the initial rows can be
+  translated. Check writes through aliases, custom priorities, defaults,
+  middleware and access controls separately.
+
 ## Generate a router
 
 ```sh
@@ -157,9 +200,9 @@ path to identify the handler. The Rack environment stores path values in
   the package match in registration order. External dependencies and dynamic
   calls are not followed.
 - Fixed segments can contain ASCII letters, digits, periods, hyphens,
-  underscores and tildes. Variables must occupy a whole segment. Trailing
-  slashes, empty wildcard matches, encoding, 405 responses and
-  path normalization may differ.
+  underscores and tildes. Variables occupy a whole segment except for the
+  prefixes supported by `--table`. Trailing slashes, empty wildcard matches,
+  encoding, 405 responses and path normalization may differ.
 - Some declarations may be missing from the report entirely. Check actual
   startup registrations, conflicts with existing routes, access controls and
   handler behavior separately. See [public evaluation scope in Japanese](../EVALUATIONS.md).

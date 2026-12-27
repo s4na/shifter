@@ -410,7 +410,8 @@ the format in `body.kind` and `body.status`. The status must be fixed and
 allow a body. Extra render options, conflicting media types and direct
 changes to the response can rule out this shortcut.
 
-Register a function in `WithBodies` under the **hook key**. It receives
+If `body.header` is present, [supply the header and body together](#send-a-custom-header-with-the-body).
+Otherwise, register a function in `WithBodies` under the **hook key**. It receives
 the request, the shared state and [inputs for this step](rails-inputs.md).
 Check permissions and supply the complete UTF-8 body as `[]byte`.
 For JSON, preserve the application's serialization, including field
@@ -460,6 +461,36 @@ go test -count=1 ./cmd/shifter -run '^TestRailsTerminalCalls$'
 Expect `ok` after 24 GET and HEAD requests covering early returns, both
 boolean values and denied access. Removing a helper hook gives 501 before
 any callback runs.
+
+### Send a custom header with the body
+
+Shifter can pair `response.set_header("X-Edition", edition)` with the
+dynamic render immediately after it. The field name must be a literal
+starting with `X-` or `x-`, followed by groups of ASCII letters or digits
+separated by hyphens. Its value must be a local variable. Other direct
+access to the response rules out this pairing.
+
+Read `body.header.source` and review the field with your middleware and
+proxy settings. Supply the original `Around` and all earlier hooks. A
+multiple assignment is one `run` hook. Perform it once and keep the results
+in the shared state. For the final render key, register only
+`WithHeaderBodies`. Return a `flows.HeaderBody` with the exact reviewed
+`Name`, the authorized `Value` and the complete `Body`, plus a nil error.
+Never let the request choose the name. Use a nonempty printable ASCII
+value without leading or trailing spaces. The handler validates the
+header and body before sending either. A mismatch, invalid data or error
+gives 501. HEAD retains the header.
+
+Compare the [controller](../cmd/shifter/rails_header_body_test.go) and
+[hooks](../cmd/shifter/testdata/rails_header_body_test.go).
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsCustomHeaderBody$'
+```
+
+Expect `ok` after eight GET and HEAD requests. The test checks access,
+execution order, status, header, Content-Type and body. It also checks
+that missing hooks and invalid responses cannot send the custom header.
 
 ## Select a rescue clause
 

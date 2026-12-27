@@ -1,13 +1,21 @@
-# Follow one direct call at the very end of an action. A helper's locals
-# have a separate scope and do not inherit input bindings from its caller.
+# Follow one direct call at the end of an action, or pair a custom
+# response header with the dynamic render immediately after it.
 class ActionTail
   include Syntax
 
-  attr_reader :call, :target, :argument
+  attr_reader :call, :target, :argument, :header, :name
 
   def initialize(method, methods, definitions)
     return unless method.body.is_a?(Prism::StatementsNode)
-    last = method.body.body.last
+    items = method.body.body
+    unless definitions.key?("response")
+      @name = header_name(items[-2])
+      if @name
+        @header = items[-2]
+        return
+      end
+    end
+    last = items.last
     if last.is_a?(Prism::ReturnNode)
       args = last.arguments&.arguments.to_a
       last = args.first if args.one?
@@ -22,6 +30,17 @@ class ActionTail
   end
 
   private
+
+  def header_name(node)
+    return unless node.is_a?(Prism::CallNode) && node.name == :set_header && !node.block
+    return unless node.call_operator_loc&.slice == "."
+    receiver = node.receiver
+    return unless local_call?(receiver) && receiver.name == :response && !receiver.block && !receiver.arguments
+    args = arguments(node)
+    return unless args.size == 2 && args.first.is_a?(Prism::StringNode) && args.last.is_a?(Prism::LocalVariableReadNode)
+    name = args.first.unescaped
+    name if name.ascii_only? && name.match?(/\A[Xx]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\z/)
+  end
 
   def accepts?(helper, args)
     return args.empty? unless helper.parameters

@@ -2,14 +2,18 @@
 // Planning and the generated handler share the same description.
 package render
 
-import _ "embed"
+import (
+	_ "embed"
+	"regexp"
+)
 
 // Body describes a terminal render without copying the expression at Source.
 type Body struct {
-	Kind   string `json:"kind"`
-	Status int    `json:"status"`
-	Source string `json:"source"`
-	Call   *Call  `json:"call,omitempty"`
+	Kind   string  `json:"kind"`
+	Status int     `json:"status"`
+	Source string  `json:"source"`
+	Call   *Call   `json:"call,omitempty"`
+	Header *Header `json:"header,omitempty"`
 }
 
 // Call points to the direct call and its declaration. A nil argument means
@@ -20,9 +24,20 @@ type Call struct {
 	Argument *bool  `json:"argument,omitempty"`
 }
 
+// Header identifies the reviewed operation immediately before a render.
+type Header struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+var customName = regexp.MustCompile(`^[Xx]-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`)
+
 func (b Body) Valid() bool {
 	if b.Source == "" || (b.Kind != "json" && b.Kind != "plain") {
 		return false
+	}
+	if h := b.Header; h != nil {
+		return b.Call == nil && h.Source != "" && customName.MatchString(h.Name)
 	}
 	return b.Call == nil || (b.Call.Source != "" && b.Call.Target != "")
 }

@@ -43,16 +43,21 @@ class ActionSteps
   end
 
   def tail_steps(method, tail)
-    helper = statements(tail.target.body)
-    render = helper.last
+    items = statements(method.body)
+    render = tail.header ? items.last : statements(tail.target.body).last
     body = dynamic_body(render)
     return unless body
-    body[:call] = { source: at(tail.call), target: at(tail.target), argument: tail.argument }.compact
-    before = before_tail(statements(method.body))
-    # A helper can see params after an earlier change. A path or filter
-    # inferred for the original action is not proof of its value here.
-    @in_helper = true
-    before.concat(before_tail(helper))
+    if tail.header
+      body[:header] = { source: at(tail.header), name: tail.name }
+      before = before_tail(items, 2)
+    else
+      body[:call] = { source: at(tail.call), target: at(tail.target), argument: tail.argument }.compact
+      before = before_tail(items)
+      # A helper can see params after an earlier change. A path or filter
+      # inferred for the original action is not proof of its value here.
+      @in_helper = true
+      before.concat(before_tail(statements(tail.target.body)))
+    end
     inputs = inspect_expression(render, true)
     before << { op: "finish", key: hook("finish", render, nil, inputs, body:) }
     @useful = true

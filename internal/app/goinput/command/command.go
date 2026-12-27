@@ -12,11 +12,15 @@ import (
 	"github.com/s4na/shifter/internal/app/goinput/reply"
 )
 
-// Analyze accepts the entire sequence or leave the route unbound. A recognized SQL
+// Analyze accepts the entire sequence or leaves the route unbound. A recognized SQL
 // call alone cannot establish that authorization, error handling or side
 // effects have been preserved.
 func Analyze(u *binding.Package, h binding.Handler) *endpoint.Spec {
 	body, w, r := h.Body.List, h.Writer, h.Request
+	if len(body) < 2 {
+		return nil
+	}
+	in, body := inputPrefix(u, h)
 	if len(body) < 2 {
 		return nil
 	}
@@ -28,22 +32,18 @@ func Analyze(u *binding.Package, h binding.Handler) *endpoint.Spec {
 	if len(args) < 2 {
 		return nil
 	}
-	command := &endpoint.Exec{}
+	command := &endpoint.Exec{Input: in.spec}
 	sql, ok := u.String(args[0])
 	if !ok {
 		return nil
 	}
 	command.SQL = sql
 	for _, arg := range args[1:] {
-		path := binding.Call(arg, 1)
-		if !u.Method(path, r, "PathValue") {
-			return nil
-		}
-		name, ok := u.String(path.Args[0])
+		value, ok := in.argument(u, r, arg)
 		if !ok {
 			return nil
 		}
-		command.Bindings = append(command.Bindings, endpoint.Binding{Path: name})
+		command.Bindings = append(command.Bindings, value)
 	}
 	failure := failureReply(u, branch, w, r)
 	if failure == nil {

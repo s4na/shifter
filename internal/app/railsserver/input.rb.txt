@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+# Translate a single JSON value into the values Go would pass to SQLite.
+# This runs before opening the database, including for fields unused by SQL.
+class ShiftedInput
+  LIMIT = 1_048_576
+  ZERO = { "string" => "", "integer" => 0, "boolean" => 0 }.freeze
+  INT64 = (-(2**63)...2**63)
+
+  def initialize(spec)
+    @strict = spec["strict"]
+    @fields = spec.fetch("fields").to_h { |f| [f.fetch("name").downcase, f] }
+  end
+
+  def read(io)
+    raw = io&.read(LIMIT + 1)
+    return unless raw && raw.bytesize <= LIMIT && raw.force_encoding("UTF-8").valid_encoding?
+
+    data = JSON.parse(raw, allow_comments: false, allow_invalid_escape: false, allow_duplicate_key: false)
+    return unless data.nil? || data.is_a?(Hash)
+
+    values = @fields.values.to_h do |field|
+      [field.fetch("name"), field["nullable"] ? nil : ZERO.fetch(field.fetch("kind"))]
+    end
+    (data || {}).each do |key, value|
+      # Go folds these two non-ASCII letters into the ASCII key space.
+      field = @fields[key.tr("ſK", "sk").downcase(:ascii)]
+      return if !field && @strict
+      next unless field
+
+      name = field.fetch("name")
+      if value.nil?
+        values[name] = nil if field["nullable"]
+      else
+        converted = scalar(field.fetch("kind"), value)
+        return if converted.nil?
+
+        values[name] = converted
+      end
+    end
+    values
+  rescue JSON::ParserError
+    nil
+  end
+
+  private
+
+  def scalar(kind, value)
+    case kind
+    when "string"
+      value if value.is_a?(String)
+    when "integer"
+      value if value.is_a?(Integer) && INT64.cover?(value)
+    when "boolean"
+      return 1 if value.equal?(true)
+      0 if value.equal?(false)
+    end
+  end
+end

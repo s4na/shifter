@@ -147,7 +147,7 @@ Go サーバーを停止してから起動してください。先ほどと同�
 ## Go の SQLite 書き込みを移す
 
 [デモの準備](../demo/README.ja.md)を済ませ、リポジトリのルートで実行します。
-[元の Go API](../demo/go/commands/app.go) には 4 つのハンドラーがあります。
+[元の Go API](../demo/go/commands/app.go) には 6 つのハンドラーがあります。
 デモは毎回新しい DB を用意します。ネットワークでの待ち受けは行いません。
 
 ```sh
@@ -155,8 +155,8 @@ go run ./cmd/shifter app to-rails demo/go/commands
 ruby demo/commands.rb
 ```
 
-処理が 4 件、要確認が 0 件と表示されます。元の Go API、生成した Rails アプリ、復元した Go サーバーで
-それぞれ 11 件のリクエストを順に実行し、毎回ステータス、メディア型、本文、確定した行を確認します。
+処理が 6 件、要確認が 0 件と表示されます。元の Go API、生成した Rails アプリ、復元した Go サーバーで
+それぞれ 25 件のリクエストを順に実行し、毎回ステータス、メディア型、本文、確定した行を確認します。
 Equivalence が使える環境では、3 段階の結果を 2 つずつ総当たりで比較できます。
 
 ```sh
@@ -168,12 +168,22 @@ ruby demo/commands.rb --equiv
   復元した Go ルーターを組み込むときは外部キーを有効にした `HandlerWithWrites(db)` を使い、
   ルーターの外側で権限を確認します。
 - POST、PUT、PATCH、DELETE の直接登録が対象です。`*sql.DB` の `Exec` または
-  `ExecContext(r.Context(), ...)` で、[対応する SQL](mutations.ja.md) に `r.PathValue` の文字列を渡します。
+  `ExecContext(r.Context(), ...)` で、[対応する SQL](mutations.ja.md) にパスの値（`r.PathValue`）や JSON の各項目を渡します。
   SQLite が 1 文を確定します。Rails では `config/commands.rb` の Rack ハンドラーを使います。
 - `err != nil` の場合は、固定の `http.Error`、`http.NotFound` またはエラーステータスを返し、
   return で処理を終えます。`RowsAffected()` が 0 の場合に別の応答を返すこともできます。
   この判定がなければ該当行がなくても成功します。最後は 2xx の `WriteHeader` を呼びます。
-- リクエスト本文、採番された ID の取得、追加の副作用、明示的なトランザクションは対象外です。
+- JSON の本文は、`var` で宣言した初期値のない構造体に `json.NewDecoder(r.Body)` で読み込みます。
+  デコーダーを変数に入れて `DisallowUnknownFields()` を呼ぶこともできます。
+  `if` の初期化文で読み込み、エラーがあれば書き込む前に return してください。
+  64 ビット環境で、公開フィールドの型は `string`、`bool`、`int`、`int64` またはそのポインターにします。
+  項目がない場合と null の場合は型のゼロ値を使い、ポインターなら SQL の NULL を渡します。
+  単純な JSON タグと `omitempty` に対応します。独自のデコーダー、入れ子のフィールド、追加の検証処理は対象外です。
+- キーが重複しない UTF-8 の JSON オブジェクトを 1 つだけ、1 MiB 以内で送ります。
+  元のデコーダーが受け付ける場合でも、生成先では上限を超えた本文や複数の値を拒否します。
+  Ruby では json gem の 3.3.2 以上、4 未満を使います。キーの重複、壊れた入力、深く入れ子になった未知の項目、
+  本文を先に読むミドルウェアがあると、結果が変わる場合があります。
+- 採番された ID の取得、追加の副作用、明示的なトランザクションは対象外です。
   トリガー、外部キー、同時実行時の動作は別途確認してください。
   経路の選択やエスケープしたパスの扱いが Go と Rails で異なる場合があります。
 

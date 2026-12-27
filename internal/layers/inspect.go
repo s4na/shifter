@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
+	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 )
 
@@ -38,6 +39,11 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 		}
 		return Inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return routes.Generate(direction, r, partial)
+		}}, err
+	case "responses":
+		r, err := responses.Go(input)
+		return Inspection{r, len(r.Responses), len(r.Issues), "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。", func(partial bool) (map[string][]byte, error) {
+			return responses.Generate(r, partial)
 		}}, err
 	case "mutations":
 		r, err := mutations.Go(input)

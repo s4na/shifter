@@ -26,7 +26,7 @@ func convertLayer(layer string, args []string) error {
 			return fmt.Errorf("使い方: shifter routes [--partial] --table 変数名 to-rails 入力 [新規ディレクトリ]")
 		}
 	}
-	only := map[string]string{"mutations": "to-rails", "params": "to-go", "associations": "to-go"}[layer]
+	only := map[string]string{"responses": "to-rails", "mutations": "to-rails", "params": "to-go", "associations": "to-go"}[layer]
 	directions := only
 	if directions == "" {
 		directions = "(to-go | to-rails)"

@@ -56,6 +56,13 @@ Campfire の Go 版を同じ 117 件の登録で比較しました。単一パ�
 両条件でそれぞれ 2 回の出力が一致しました。依存先の読み込みや初期化などの検査でも 25 件の指摘があり、
 サーバーは生成できていません。検査未完了の経路を移植済みとは数えません。
 
+[Rails の依存先を経路別に調べる版](https://github.com/s4na/shifter/tree/131869dfff7e69393b70ac01bf99d8d5d34ba9d9) で、
+同じ Rails 入力を `native --audit --production to-go` で 2 回ずつ調べ、出力の一致を確認しました。
+モジュールが未解決でも個々のアクションを調べると、Campfire は 180 経路中 154 件、Writebook は 102 経路中 86 件で
+変換できない理由が見つかりました。検査が完了しなかったのはそれぞれ 26 件と 16 件です。
+クラスや呼び出し先の影響を受ける可能性がある経路は、直接の失敗と重なる分を含めて 179 件と 99 件でした。
+サーバーはどちらも生成できていません。
+
 ## 全経路を Go に変換した合成デモ
 
 [Shifter](https://github.com/s4na/shifter/tree/9953993b5180059e3f5e5a77275cc80b9608953a) の [`native to-go`](docs/native.ja.md) で、[Equivalence の Rails デモ](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo/rails) の 11 経路すべてを、処理を手書きで補わずに Go に変換できました。生成した 19 ファイルを再生成して照合し、MySQL ドライバーを含めたビルドも確認しました。

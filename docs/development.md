@@ -88,8 +88,9 @@ stages with expected results. To reproduce a demo failure, follow the [demo guid
 Install the gems and fetch the SQLite driver as shown above. The HTML
 mutation builds a generated server offline. CI runs these checks once on
 Ruby 3.3, after the conversion suite has built the driver. The command first checks the detector on a temporary Go module.
-It checks the package and test names against an independent list. It also
-disables the inventory, survivor, assertion-message, exact test name and abnormal-exit checks one at
+It checks the package and test names against an independent list and rejects
+duplicate edits, even when two changes use the same test. It also
+disables the inventory, duplicate edit, survivor, assertion-message, exact test name and abnormal-exit checks one at
 a time in temporary copies of the detector. Every change must trigger the
 expected test failure.
 
@@ -114,6 +115,9 @@ array type of a standard library result.
 Module checks cover routing defaults, nested or unreadable dependencies,
 initializers, shadowed names, adapter collisions, helper diagnostics and
 the different meanings of a plus in paths and queries.
+Rails checks cover incomplete includes, controller inheritance, browser
+responses and calls through other methods. Attribute checks cover declaration
+overrides, thread accessor conflicts and private calls through an alias.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

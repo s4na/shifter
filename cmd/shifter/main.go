@@ -16,11 +16,14 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "routes" {
+		return convertRoutes(args[1:])
+	}
 	if len(args) == 3 && (args[0] == "to-rails" || args[0] == "to-go") {
 		return convertAPI(args[0], args[1], args[2])
 	}
 	if len(args) != 2 || (args[0] != "to-ruby" && args[0] != "to-go") {
-		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ")
+		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ\n        shifter routes [--partial] (to-go | to-rails) 入力ディレクトリ [新規ディレクトリ]")
 	}
 	source, err := os.ReadFile(args[1])
 	if err != nil {
@@ -67,15 +70,19 @@ func convertAPI(direction, input, output string) error {
 		}
 		files = map[string][]byte{"main.go": code}
 	}
-	if err := os.Mkdir(output, 0755); err != nil {
+	return writeFiles(output, files)
+}
+
+func writeFiles(output string, files map[string][]byte) error {
+	if err := os.Mkdir(output, 0700); err != nil {
 		return err
 	}
 	for name, data := range files {
 		path := filepath.Join(output, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, data, 0644); err != nil {
+		if err := os.WriteFile(path, data, 0600); err != nil {
 			return err
 		}
 	}

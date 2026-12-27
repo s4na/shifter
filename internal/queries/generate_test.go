@@ -13,10 +13,12 @@ func TestConvertedSelect(t *testing.T) {
 func First() {db.QueryRow("SELECT title, rank FROM trays WHERE title=? ORDER BY rank") }
 func List() {db.Query("SELECT rank, title FROM trays WHERE rank >= ? ORDER BY rank", n) }
 func Note() {db.QueryRow("SELECT '#{abort}', x FROM trays WHERE x=?", value) }
+func Offset() {db.QueryRowContext(ctx,"SELECT rank FROM trays ORDER BY rank LIMIT ? OFFSET ?; ",n,skip)}
+func One() {db.QueryRow("SELECT abs(rank) FROM trays;")}
 func Top() {db.QueryRow("SELECT title, rank FROM trays WHERE title=? ORDER BY rank",title) }
 `)
 	report, err := Go(dir)
-	if err != nil || len(report.Queries) != 3 || len(report.Issues) != 1 {
+	if err != nil || len(report.Queries) != 5 || len(report.Issues) != 1 {
 		t.Fatalf("%v %+v", err, report)
 	}
 	if _, err := Generate("to-rails", report, false); err == nil {
@@ -39,6 +41,11 @@ abort unless ShiftedQueries.fetch("List",2) == [[2, "ink"], [3, nil]]
 abort unless ShiftedQueries.fetch("Top","ink") == ["ink",1]
 abort unless ShiftedQueries.fetch("Top","' OR 1=1 --").nil?
 abort unless ShiftedQueries.fetch("Note","\x00\xff".b) == ['#{abort}',"\x00\xff".b]
+abort unless ShiftedQueries.fetch("Offset", 2, 1) == [2]
+abort unless ShiftedQueries.fetch("Offset", 0, 0).nil?
+# Evaluating abs on the last row raises integer overflow in SQLite.
+db.execute("INSERT INTO trays VALUES (-9223372036854775808, NULL, NULL)")
+abort unless ShiftedQueries.fetch("One") == [1]
 begin
   ShiftedQueries.fetch("List")
   abort

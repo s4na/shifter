@@ -57,7 +57,13 @@ module ShiftedQueries
   STATEMENTS = {
 `)
 	for _, q := range queries {
-		fmt.Fprintf(&out, "    %s => [%s, %d, %t].freeze,\n", stringLiteral(q.Name), stringLiteral(q.SQL), len(q.Args), q.Single)
+		sql := q.SQL
+		if q.Single {
+			// Limit the result delivered to Active Record, preserving any existing
+			// LIMIT, OFFSET and bind positions in the original statement.
+			sql = "SELECT * FROM (" + strings.TrimSuffix(strings.TrimSpace(sql), ";") + ") LIMIT 1"
+		}
+		fmt.Fprintf(&out, "    %s => [%s, %d, %t].freeze,\n", stringLiteral(q.Name), stringLiteral(sql), len(q.Args), q.Single)
 	}
 	out.WriteString(`  }.freeze
 

@@ -10,7 +10,7 @@ class Relation
     @conditions, @order, @args = [], [], []
   end
 
-  def compile(node, projection)
+  def compile(node, projection, mapping: nil)
     calls = []
     while node.is_a?(Prism::CallNode)
       calls.unshift(node)
@@ -28,19 +28,20 @@ class Relation
       scope(calls.shift, decl, file, model)
     end
     steps(calls)
-    fields = project(projection)
+    fields = project(projection, mapping)
     sql = "SELECT #{fields.map { |field| "[#{field['name']}]" }.join(', ')} FROM [#{table}]"
     sql += " WHERE #{@conditions.join(' AND ')}" unless @conditions.empty?
     sql += " ORDER BY #{@order.join(', ')}" unless @order.empty?
     sql += " LIMIT #{@limit || -1}" if @limit || @offset
     sql += " OFFSET #{@offset}" if @offset
+    fields = mapping.keys.zip(fields).map { |key, field| field.merge("name" => key) } if mapping
     { kind: @one ? "one" : "list", sql:, fields:, args: @args }
   end
 
   private
 
-  def project(options)
-    fields = @columns.values
+  def project(options, mapping)
+    fields = mapping ? mapping.values.map { |key| column(key) } : @columns.values
     if options.any?
       mode, value = single(options.to_a)
       names = (value.is_a?(Prism::ArrayNode) ? value.elements : [value]).map { |item| name(item) }

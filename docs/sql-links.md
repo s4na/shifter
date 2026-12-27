@@ -25,9 +25,9 @@ import (
     "database/sql"
 )
 type Store struct{ db *sql.DB }
-func (s *Store) Label(ctx context.Context, id int64) (string, error) {
+func (s *Store) Label(ctx context.Context, area, id int64) (string, error) {
     var title string
-    err := s.db.QueryRowContext(ctx, "SELECT title FROM samples WHERE id = ?", id).Scan(&title)
+    err := s.db.QueryRowContext(ctx, "SELECT title FROM samples WHERE id = ? AND area = ?", id, area).Scan(&title)
     return title, err
 }
 GO
@@ -36,6 +36,7 @@ package web
 import (
     "fmt"
     "net/http"
+    "strconv"
     "example.invalid/desk/inventory"
 )
 type server struct{ db *inventory.Store }
@@ -45,13 +46,15 @@ func preview(next func(http.ResponseWriter, *http.Request, int64)) http.HandlerF
         next(w, r, 4)
     }
 }
-func (s server) show(w http.ResponseWriter, r *http.Request, id int64) {
-    title, err := s.db.Label(r.Context(), id)
+func (s server) show(w http.ResponseWriter, r *http.Request, area int64) {
+    id, err := strconv.ParseInt(r.PathValue("slot"), 10, 64)
+    if err != nil { http.Error(w, "Invalid", 400); return }
+    title, err := s.db.Label(r.Context(), area, id)
     if err != nil { http.NotFound(w, r); return }
     fmt.Fprint(w, title)
 }
 func (s server) install(m *http.ServeMux) {
-    m.HandleFunc("GET /sample", preview(s.show))
+    m.HandleFunc("GET /sample/{slot}", preview(s.show))
 }
 GO
 go run ./cmd/shifter project --partial --sql-root "$out/inventory" to-rails "$out/web" "$out/api"
@@ -59,27 +62,31 @@ ruby - "$out/api" <<'RUBY'
 require File.expand_path("parts.rb", ARGV.fetch(0))
 ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
 db = ActiveRecord::Base.connection
-db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, title TEXT)")
-binding = ["GET", "/sample", "preview(s.show)"]
-key = "web.go:15:5"
+db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, area INTEGER, title TEXT)")
+binding = ["GET", "/sample/:slot", "preview(s.show)"]
+key = "web.go:18:5"
+args = ShiftedArguments.prepare(binding, "web.go:18:19", "db.go:9:12")
+abort "check SQL positions" unless args
 hooks = {
-  "web.go:20:33" => lambda do |env, state, inner|
+  "web.go:23:40" => lambda do |env, state, inner|
     next [403, {}, []] unless env["HTTP_X_PREVIEW"] == "yes"
-    state[:id] = 4
+    state[:area] = 4
     inner.call
   end,
+  "web.go:16:5" => ShiftedPaths.hook(binding, "web.go:16:16"),
   key => ShiftedReads.hook(binding, key) do |env, state, lookup|
-    lookup.call(state.fetch(:id))
+    lookup.call(*args.call(env, state, 2 => state.fetch(:area)))
   end,
-  "web.go:17:5" => lambda do |env, state|
+  "web.go:20:5" => lambda do |env, state|
     [200, {"content-type" => "text/plain; charset=utf-8"}, [state.fetch(key).fetch("title")]]
   end
 }
-env = {"REQUEST_METHOD" => "GET", "HTTP_X_PREVIEW" => "yes"}
+env = {"REQUEST_METHOD" => "GET", "HTTP_X_PREVIEW" => "yes",
+       "action_dispatch.request.path_parameters" => {slot: "7"}}
 app = ShiftedFlows.bind(binding, hooks)
 p [ShiftedFlows.bind(binding).call(env).first,
    app.call(env.except("HTTP_X_PREVIEW")).first, app.call(env).first]
-db.execute("INSERT INTO samples VALUES(4, 'Sky')")
+db.execute("INSERT INTO samples VALUES(7, 4, 'Sky')")
 p app.call(env).values_at(0, 2)
 RUBY
 ```
@@ -139,3 +146,44 @@ Multi-row queries, writes and methods with extra statements stay manual.
    [binding the route](flows.md). A missing block, skipped lookup or
    missing connection leaves the request at 501. Bad arguments, repeated
    or late lookups raise an exception. Earlier effects are not rolled back.
+
+## Build SQL arguments from the path
+
+Look for `parts.sql_args.report.plans`. Each plan covers a direct call
+to the SQL package. Its `slots` follow SQL order, starting at 1. In the
+example above, Go takes the area before the ID. SQL takes the ID first.
+The first slot has a `path` pointing to the [path reader](path-inputs.md).
+The second needs the area supplied by the access check.
+
+1. Compare the route `binding`, handler `call`, SQL `statement`, operation
+   and every argument with the source. Pass the three reviewed keys to
+   `ShiftedArguments.prepare`. It returns no function for an unknown key
+   or a missing resolver for an inline form or extra path value. Supply
+   that resolver as a block with the same arguments as a path reader.
+2. For `inline` slots, the function calls the readers in Go argument
+   order. Other path slots reuse the value saved by an earlier reader.
+   Shifter follows a fresh local declared with `:=` if it sees no
+   reassignment or address taken. Review any other calculations, side
+   effects or short circuits. Keep the original evaluation order.
+3. Call the function with `env`, request `state` and a hash giving
+   exactly the remaining SQL positions. Omit the hash when all slots
+   have a path. The result is a list of arguments. You still control
+   authorization, database selection, the call itself and transactions.
+
+Missing or invalid path values, extra or missing positions and parse
+errors raise exceptions before the arguments are returned. If the Go
+code intentionally ignores an error, implement that behavior by hand.
+
+## Follow a returned row
+
+A link may have a `row` when a method returns a single scanned record
+and its error. Inspect `scan` and any local `helper` in the SQL package.
+The `columns` list shows the position of each Scan argument. A `field`
+means the source passed a direct address such as `&item.Title`.
+Other destinations keep their position only.
+
+In the HTTP handler, follow `target` and its later `uses` to the relevant
+hooks. A `column` links a field reference to a unique Scan position.
+This is a source map. Port the actual row conversion, custom receivers,
+error checks and response code yourself. Verify aliases, method calls,
+NULL handling and driver conversions before using a value.

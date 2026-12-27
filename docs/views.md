@@ -7,6 +7,9 @@ Use `views to-go` to move the shape of a JSON document. Shifter reads
 that the current user is allowed to see. The generated library has no HTTP
 route or database connection.
 
+For a GET that reads records and renders selected columns, see the
+[server example](applications.md#read-records-through-a-jbuilder-template).
+
 ## Compare both renderers
 
 Follow [setup](development.md) and run these commands from the repository root.

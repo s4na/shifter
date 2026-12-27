@@ -1,4 +1,4 @@
-package responses
+package railsresponses
 
 import (
 	_ "embed"
@@ -35,7 +35,7 @@ module Pages
     def authorize; head 403; end
   end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 3 || len(r.Issues) != 0 {
 		t.Fatal(err, r)
 	}
@@ -62,7 +62,7 @@ class OtherController < ActionController::Base
     self.respond_to { |f| f.json { head :ok } }
   end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "TilesController" ||
 		r.Responses[0].Status != 200 || len(r.Issues) != 1 || r.Issues[0].Controller != "OtherController" {
 		t.Fatal(err, r)
@@ -82,7 +82,7 @@ func TestRailsResolvesFinalVisibilityOfDirectActions(t *testing.T) {
   public :later
   def self.other; head 205; end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 3 || len(r.Issues) != 0 {
 		t.Fatal(err, r)
 	}
@@ -106,7 +106,7 @@ class OtherController < ApplicationController
   def show; head :ok; end
   private def head(status); custom(status); end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 1 || r.Responses[0].Status != 422 ||
 		len(r.Issues) != 1 || r.Issues[0].Controller != "OtherController" {
 		t.Fatal(err, r)
@@ -123,7 +123,7 @@ class NotesController < ApplicationController
   def show; render plain: "note"; end
   undef render
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 0 || len(r.Issues) != 2 {
 		t.Fatal(err, r)
 	}
@@ -165,11 +165,11 @@ end`), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "ReadyController" || len(r.Issues) != 5 {
 		t.Fatal(err, r)
 	}
-	if _, err := GenerateGo(r, false); err == nil {
+	if _, err := Generate(r, false); err == nil {
 		t.Fatal("strict generation accepted a reopened controller")
 	}
 }
@@ -182,16 +182,16 @@ class NotesController < ParentController
   def show; head 200; end
   def edit; head 201; end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 2 || !r.Responses[0].ReviewDeclarations || !r.Responses[1].ReviewDeclarations ||
 		len(r.Issues) != 1 || r.Issues[0].Line != 2 || r.Issues[0].Controller != "NotesController" {
 		t.Fatal(err, r)
 	}
-	if _, err := GenerateGo(r, true); err != nil {
+	if _, err := Generate(r, true); err != nil {
 		t.Fatal(err)
 	}
 	r.Issues = nil
-	if _, err := GenerateGo(r, false); err == nil {
+	if _, err := Generate(r, false); err == nil {
 		t.Fatal("generated unreviewed replies in strict mode")
 	}
 }
@@ -215,7 +215,7 @@ func TestRailsReportsUnsupportedValuesAndDestinations(t *testing.T) {
     head :no_content
   end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Issues) != 13 || len(r.Responses) != 1 || r.Responses[0].Status != 204 {
 		t.Fatal(err, r)
 	}
@@ -224,14 +224,14 @@ end`)
 			t.Fatal(issue)
 		}
 	}
-	if _, err := GenerateGo(r, false); err == nil {
+	if _, err := Generate(r, false); err == nil {
 		t.Fatal("expected strict generation to fail")
 	}
-	if _, err := GenerateGo(r, true); err != nil {
+	if _, err := Generate(r, true); err != nil {
 		t.Fatal(err)
 	}
 	r.Responses[0].Kind, r.Responses[0].Status, r.Responses[0].Value = "redirect", 302, "//example.invalid"
-	if _, err := GenerateGo(r, true); err == nil {
+	if _, err := Generate(r, true); err == nil {
 		t.Fatal("accepted a modified report with an external destination")
 	}
 }
@@ -249,11 +249,11 @@ func TestGoMatchesRailsReplies(t *testing.T) {
   def raw; render json: '{"value":1}'; end
   def move; redirect_to "/next/page", status: :see_other; end
 end`)
-	r, err := Rails(dir)
+	r, err := Inspect(dir)
 	if err != nil || len(r.Responses) != 6 || len(r.Issues) != 0 {
 		t.Fatal(err, r)
 	}
-	files, err := GenerateGo(r, false)
+	files, err := Generate(r, false)
 	if err != nil {
 		t.Fatal(err)
 	}

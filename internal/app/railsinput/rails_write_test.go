@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/railsinput/catalog"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -143,7 +144,7 @@ end`,
 func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 	const create = "row = Label.create!(attributes_for_write); render json: row"
 	files := map[string]string{"app/models/label.rb": "class Label < ActiveRecord::Base; end"}
-	in := inputs{}
+	in := catalog.Input{}
 	const safe = "  private\n  def attributes_for_write; params.expect(label: [:name]); end\n"
 	label := records.Table{Name: "labels", Key: "id", Columns: []records.Column{{Name: "id", Kind: "integer"}, {Name: "name", Kind: "string"}}}
 	in.Records.Tables = []records.Table{label}

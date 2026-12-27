@@ -23,9 +23,9 @@ import (
     "database/sql"
 )
 type Store struct{ db *sql.DB }
-func (s *Store) Label(ctx context.Context, id int64) (string, error) {
+func (s *Store) Label(ctx context.Context, area, id int64) (string, error) {
     var title string
-    err := s.db.QueryRowContext(ctx, "SELECT title FROM samples WHERE id = ?", id).Scan(&title)
+    err := s.db.QueryRowContext(ctx, "SELECT title FROM samples WHERE id = ? AND area = ?", id, area).Scan(&title)
     return title, err
 }
 GO
@@ -34,6 +34,7 @@ package web
 import (
     "fmt"
     "net/http"
+    "strconv"
     "example.invalid/desk/inventory"
 )
 type server struct{ db *inventory.Store }
@@ -43,13 +44,15 @@ func preview(next func(http.ResponseWriter, *http.Request, int64)) http.HandlerF
         next(w, r, 4)
     }
 }
-func (s server) show(w http.ResponseWriter, r *http.Request, id int64) {
-    title, err := s.db.Label(r.Context(), id)
+func (s server) show(w http.ResponseWriter, r *http.Request, area int64) {
+    id, err := strconv.ParseInt(r.PathValue("slot"), 10, 64)
+    if err != nil { http.Error(w, "Invalid", 400); return }
+    title, err := s.db.Label(r.Context(), area, id)
     if err != nil { http.NotFound(w, r); return }
     fmt.Fprint(w, title)
 }
 func (s server) install(m *http.ServeMux) {
-    m.HandleFunc("GET /sample", preview(s.show))
+    m.HandleFunc("GET /sample/{slot}", preview(s.show))
 }
 GO
 go run ./cmd/shifter project --partial --sql-root "$out/inventory" to-rails "$out/web" "$out/api"
@@ -57,27 +60,31 @@ ruby - "$out/api" <<'RUBY'
 require File.expand_path("parts.rb", ARGV.fetch(0))
 ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
 db = ActiveRecord::Base.connection
-db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, title TEXT)")
-binding = ["GET", "/sample", "preview(s.show)"]
-key = "web.go:15:5"
+db.execute("CREATE TABLE samples(id INTEGER PRIMARY KEY, area INTEGER, title TEXT)")
+binding = ["GET", "/sample/:slot", "preview(s.show)"]
+key = "web.go:18:5"
+args = ShiftedArguments.prepare(binding, "web.go:18:19", "db.go:9:12")
+abort "check SQL positions" unless args
 hooks = {
-  "web.go:20:33" => lambda do |env, state, inner|
+  "web.go:23:40" => lambda do |env, state, inner|
     next [403, {}, []] unless env["HTTP_X_PREVIEW"] == "yes"
-    state[:id] = 4
+    state[:area] = 4
     inner.call
   end,
+  "web.go:16:5" => ShiftedPaths.hook(binding, "web.go:16:16"),
   key => ShiftedReads.hook(binding, key) do |env, state, lookup|
-    lookup.call(state.fetch(:id))
+    lookup.call(*args.call(env, state, 2 => state.fetch(:area)))
   end,
-  "web.go:17:5" => lambda do |env, state|
+  "web.go:20:5" => lambda do |env, state|
     [200, {"content-type" => "text/plain; charset=utf-8"}, [state.fetch(key).fetch("title")]]
   end
 }
-env = {"REQUEST_METHOD" => "GET", "HTTP_X_PREVIEW" => "yes"}
+env = {"REQUEST_METHOD" => "GET", "HTTP_X_PREVIEW" => "yes",
+       "action_dispatch.request.path_parameters" => {slot: "7"}}
 app = ShiftedFlows.bind(binding, hooks)
 p [ShiftedFlows.bind(binding).call(env).first,
    app.call(env.except("HTTP_X_PREVIEW")).first, app.call(env).first]
-db.execute("INSERT INTO samples VALUES(4, 'Sky')")
+db.execute("INSERT INTO samples VALUES(7, 4, 'Sky')")
 p app.call(env).values_at(0, 2)
 RUBY
 ```
@@ -128,3 +135,38 @@ Go の分岐の変換結果と別の SQL パッケージがあるときは、`pa
 4. [ルートを接続する](flows.ja.md)前に、アクセス拒否、該当行なし、データベース障害、成功を試します。
    ブロック、検索の呼び出し、データベース接続のいずれかがない場合は 501 を返します。
    不正な引数、複数回の検索、ブロック終了後の検索では例外が発生します。そこまでの処理は元に戻りません。
+
+## パスの値から SQL の引数を組み立てる
+
+`parts.sql_args.report.plans` を確認します。SQL パッケージを直接呼び出す箇所ごとに、
+SQL に値を渡す順に `slots` が並びます。位置は 1 から数えます。
+上の例では、Go の関数にはエリア、ID の順で渡し、SQL には ID、エリアの順で渡します。
+1 番目の `path` は[パスの読み取り関数](path-inputs.ja.md)を指します。
+2 番目のエリアはアクセス確認のときに決めた値を指定します。
+
+1. ルートの `binding`、ハンドラー内の `call`、SQL 文の `statement`、操作名、すべての引数を元のコードと照合します。
+   確認した 3 つのキーを `ShiftedArguments.prepare` に渡します。
+   キーが不明なときや、呼び出し時に読むフォームや追加のパスの値に必要なブロックがないときは、関数を返しません。
+   このブロックはパスの読み取り関数と同じ引数を受け取ります。
+2. `inline` が真の項目は、関数が Go の引数の順に読み取ります。
+   ほかのパスの値は、先に呼んだ読み取り関数の結果を使います。
+   `:=` で宣言したローカル変数は、再代入やアドレスの取得が見つからない場合にたどります。
+   ほかの計算や副作用、短絡評価も確認し、元の順序を保ってください。
+3. 関数に `env`、リクエストごとの `state`、未指定の位置だけをキーにしたハッシュを渡します。
+   すべての値がパスから取れるならハッシュは省略できます。戻り値は引数の配列です。
+   認可、データベースの選択、呼び出し、トランザクションは手で移します。
+
+パスの値がないときや不正なとき、位置に過不足があるとき、数値変換に失敗したときは、引数を返す前に例外が発生します。
+Go が意図的に変換エラーを無視する場合は、その処理を手で移してください。
+
+## 返された行をたどる
+
+メソッドが 1 行分のデータとエラーを返すとき、照合した結果に `row` が付くことがあります。
+SQL パッケージ内の `scan` と、補助関数があれば `helper` を確認します。
+`columns` は Scan の各引数の位置を示します。`&item.Title` のように直接アドレスを渡した項目は、
+`field` に名前が入ります。ほかの項目は位置だけを記録します。
+
+HTTP ハンドラーでは、代入先の `target` と、その後の参照先 `uses` からフックをたどれます。
+フィールドに対応する Scan の位置が 1 つに決まれば、`column` に入ります。
+この情報はコードを読む手掛かりです。行の変換、独自の型での処理、エラー判定、応答は手で移します。
+別の参照やメソッド呼び出しによる変更、NULL の扱い、ドライバーの型変換も確認してください。

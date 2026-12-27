@@ -66,6 +66,24 @@ end
 `)
 }
 
+func TestRedirectWriter(t *testing.T) {
+	// Rack strips HEAD bodies, but a Go wrapper can observe a spurious Write.
+	checkWeb(t, `
+app = ShiftedProgram.allocate
+request = app.from_rack("REQUEST_METHOD" => "HEAD", "PATH_INFO" => "/here")
+response = -> { ShiftedProgram::Response.new(nil, ShiftedProgram::Headers.new, StringIO.new("".b), nil) }
+res = response.call
+app.http_function("Redirect", [res, request, "there", 302])
+raise unless res.sent["Content-Type"] == ["text/html; charset=utf-8"] && res.body.string.empty?
+
+request.method = "GET"
+res = response.call
+res.headers["Content-Type"] = [""]
+app.http_function("Redirect", [res, request, "/next", 301])
+raise unless res.sent["Content-Type"] == [""] && res.sent["Location"] == ["/next"] && res.body.string.empty?
+`)
+}
+
 func TestResponseBodyNotAllowed(t *testing.T) {
 	checkWeb(t, `
 app = ShiftedProgram.allocate

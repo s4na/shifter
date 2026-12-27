@@ -4,6 +4,11 @@ class ShiftedProgram
   Limits = Struct.new(:stream, :limit, :strict, :error)
   BODY_LIMIT = 8_388_608
   BODYLESS_STATUSES = [204, 304].freeze
+  REDIRECT_TEXT = {
+    301 => "Moved Permanently", 302 => "Found", 303 => "See Other",
+    307 => "Temporary Redirect", 308 => "Permanent Redirect"
+  }.freeze
+  REDIRECT_HTML = { "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", '"' => "&#34;", "'" => "&#39;" }.freeze
 
   def web_get(obj, key)
     case obj
@@ -126,12 +131,62 @@ class ShiftedProgram
     [data, error]
   end
 
+  def redirect_url(request, target)
+    url = go_string(target)
+    raise Unsupported unless url.valid_encoding?
+    raise Unsupported if url.match?(/[\x00-\x20\x7f\\]|%(?![0-9a-fA-F]{2})/) || url.start_with?("//")
+    if url.start_with?("https://", "http://")
+      authority = url.split(%r{[/?#]}, 4).fetch(2)
+      host, port = authority.split(":", 2)
+      raise Unsupported unless host&.match?(/\A[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\z/)
+      raise Unsupported if port && !(port.match?(/\A[0-9]{1,5}\z/) && port.to_i.between?(1, 65_535))
+
+      return url
+    end
+    raise Unsupported if url.match?(%r{\A[^/?#]*:})
+
+    # net/http joins the original escaped directory, then removes dot
+    # segments up to the first question mark. It leaves the query intact.
+    unless url.start_with?("/")
+      base = request.url.escaped_path
+      raise Unsupported unless base.match?(%r{\A/[a-zA-Z0-9._~!$&'()*+,;=:@%\[\]/-]*\z})
+
+      url = base.rpartition("/").first + "/" + url
+    end
+    path, marker, query = url.partition("?")
+    parts = []
+    path.split("/").each do |part|
+      next if part.empty? || part == "."
+
+      part == ".." ? parts.pop : parts << part
+    end
+    parts << "" if path.end_with?("/") && !parts.empty?
+    "/" + parts.join("/") + marker + query
+  end
+
+  def redirect(res, request, target, status)
+    text = REDIRECT_TEXT.fetch(status) { raise Unsupported }
+    url = redirect_url(request, target)
+    headers = call(res, "Header")
+    html = !headers.key?("Content-Type") && %w[GET HEAD].include?(request.method)
+    location = url.b.gsub(/[\x80-\xff]/n) { |byte| "%%%02x" % byte.ord }
+    header_call(headers, "Set", ["Location", location])
+    header_call(headers, "Set", ["Content-Type", "text/html; charset=utf-8"]) if html
+    call(res, "WriteHeader", status)
+    if html && request.method == "GET"
+      escaped = url.gsub(/[&<>"']/, REDIRECT_HTML)
+      call(res, "Write", %(<a href="#{escaped}">#{text}</a>.\n\n).b)
+    end
+    nil
+  end
+
   def http_function(name, args)
     case name
     when "NewServeMux" then Mux.new
     when "Handle", "HandleFunc" then bind_route(@default_mux, *args)
     when "ListenAndServe" then throw :listen, args.fetch(1) || @default_mux
     when "MaxBytesReader" then Limits.new(args[1], args[2], true)
+    when "Redirect" then redirect(*args)
     when "Error"
       res, message, status = args
       headers = call(res, "Header")

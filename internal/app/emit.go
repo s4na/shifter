@@ -15,16 +15,23 @@ import (
 // The generated application uses literal bindings and statements. The plan
 // is for inspection only and is never read by the server.
 func Generate(direction string, p Plan, partial bool) (map[string][]byte, error) {
-	return generate(direction, p, partial, false)
+	return generate(direction, p, ProjectOptions{Partial: partial}, false)
+}
+
+// ProjectOptions controls incomplete routes and available project libraries.
+type ProjectOptions struct {
+	Partial      bool
+	FlowBindings bool
 }
 
 // ProjectServer emits a server intended for editing. It can expose the
 // unimplemented registrations for explicit binding in a partial project.
-func ProjectServer(direction string, p Plan, partial bool) (map[string][]byte, error) {
-	return generate(direction, p, partial, true)
+func ProjectServer(direction string, p Plan, options ProjectOptions) (map[string][]byte, error) {
+	return generate(direction, p, options, true)
 }
 
-func generate(direction string, p Plan, partial, project bool) (map[string][]byte, error) {
+func generate(direction string, p Plan, config ProjectOptions, project bool) (map[string][]byte, error) {
+	partial := config.Partial
 	if len(p.Endpoints) == 0 && !(project && partial) {
 		return nil, fmt.Errorf("処理全体を変換できるルートがありません")
 	}
@@ -47,7 +54,11 @@ func generate(direction string, p Plan, partial, project bool) (map[string][]byt
 	if !project {
 		files["shifter.json"] = append(data, '\n')
 	}
-	options := endpoint.RenderOptions{GoOrigin: p.Origin == "go", Manual: project && len(p.Routes) > len(p.Endpoints)}
+	options := endpoint.RenderOptions{
+		GoOrigin:     p.Origin == "go",
+		Manual:       project && len(p.Routes) > len(p.Endpoints),
+		FlowBindings: config.FlowBindings,
+	}
 	var server map[string][]byte
 	switch direction {
 	case "to-go":

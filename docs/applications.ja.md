@@ -70,6 +70,28 @@ SQL や応答に機密情報が含まれる可能性があるため、生成物�
   不正なパス、アプリ全体の設定やミドルウェア、DB エラーの詳細も異なる場合があります。
   変換後は生成物をレビューし、隔離したテストデータで HTTP 応答やアクセス制御を確認してください。
 
+## 主キーで 1 件を検索し、見つからない場合に JSON と 404 を返す
+
+整数の主キー `id` を持つモデルなら、GET のパス変数を `find` に渡せます。
+次の例では、レコードが見つかるとラベルを含む JSON と 200 を返します。
+見つからなければ、固定の JSON オブジェクトと 404 を返します。
+
+```ruby
+def show
+  item = Item.find(params[:id])
+  render json: item, only: :label
+rescue ActiveRecord::RecordNotFound
+  render json: { error: "missing" }, status: :not_found
+end
+```
+
+レコードをローカル変数やインスタンス変数に入れるか、`render json:` に
+検索式を直接書きます。`only` または `except` で列を選べます。
+メソッド全体か、処理をまとめた 1 つの `begin` ブロックで
+`ActiveRecord::RecordNotFound` だけを捕捉し、固定の JSON オブジェクトを返してください。
+追加の処理、先に読み込むコールバック、例外を受け取る変数、別の例外処理、
+`else`、`ensure`、暗黙のエラー応答には対応していません。
+
 ## 親に属するレコードを一覧で返す
 
 Rails の GET で親を調べ、見つからなければ固定の JSON オブジェクトと 404 を返し、

@@ -31,7 +31,7 @@ class Actions
         raise Unsupported, "unexpected loader before create" if route["method"] == "POST" && loader.any?
         RecordWrite.new(@classes, @input, route, file, helpers).compile(loader + statements(method.body))
       else
-        RecordRead.new(@classes, @input, route, framework).compile(loader, statements(method.body))
+        RecordRead.new(@classes, @input, route, framework).compile(loader, method.body)
       end
       if %w[list one json].include?(endpoint[:kind])
         endpoint[:content_type] = "application/json; charset=utf-8"

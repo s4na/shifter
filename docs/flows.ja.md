@@ -89,6 +89,74 @@ RUBY
 比較用のキーがない場合や判定が真偽値にならない場合は、その時点で処理を止め、501 を返します。
 それまでの副作用は取り消されません。フックの例外は呼び出し元に伝わります。
 
+## エラー応答を共有する
+
+一部の `finish` フックには `responder` という位置情報があります。
+これは同じ Go パッケージ内の関数か、ハンドラーと同じレシーバーのメソッドの宣言位置です。
+エラーが nil でない分岐で、元のレスポンスライターと直前に判定したエラーを渡してすぐに戻る場合が対象です。
+呼び出す関数の本体は手で移します。
+
+呼び出し元をすべて確認したら、その関数を一度だけ実装して共有できます。
+`responder` の宣言位置をキーにしたハッシュを `ShiftedFlows.bind` の第 3 引数に渡します。
+関数はリクエストの環境、状態、判定した値を受け取り、Rack の 3 要素を返します。
+アクセス制御、ログ、ヘッダー、その他の副作用も移してください。直前のフックには実際のエラーを返させます。
+この例で応答に含めるのは決まった入力エラーのメッセージだけです。内部のエラーの詳細は利用者に返さないでください。
+
+```sh
+out=$(mktemp -d)
+mkdir "$out/src"
+cat > "$out/src/web.go" <<'GO'
+package web
+import (
+    "errors"
+    "net/http"
+)
+func check(value string) error {
+    if value == "" { return errors.New("required") }
+    return nil
+}
+func reject(w http.ResponseWriter, problem error) {
+    http.Error(w, problem.Error(), 400)
+}
+func show(w http.ResponseWriter, r *http.Request) {
+    if err := check(r.Header.Get("X-A")); err != nil { reject(w, err); return }
+    if err := check(r.Header.Get("X-B")); err != nil { reject(w, err); return }
+    w.WriteHeader(204)
+}
+func register(m *http.ServeMux) {
+    m.HandleFunc("GET /check", show)
+}
+GO
+go run ./cmd/shifter project --partial to-rails "$out/src" "$out/api"
+ruby - "$out/api" <<'RUBY'
+require File.expand_path("parts.rb", ARGV.fetch(0))
+binding = ["GET", "/check", "show"]
+check = ->(value) { {"err" => value.to_s.empty? ? ArgumentError.new("required") : nil} }
+hooks = {
+  "web.go:14:8" => ->(env, state) { check.call(env["HTTP_X_A"]) },
+  "web.go:15:8" => ->(env, state) { check.call(env["HTTP_X_B"]) }
+}
+responders = {
+  "web.go:10:1" => lambda do |env, state, error|
+    headers = {"content-type" => "text/plain; charset=utf-8", "x-content-type-options" => "nosniff"}
+    [400, headers, [error.message + "\n"]]
+  end
+}
+app = ShiftedFlows.bind(binding, hooks, responders)
+env = {"REQUEST_METHOD" => "GET"}
+p [ShiftedFlows.bind(binding, hooks).call(env).first,
+   app.call(env).first, app.call(env.merge("HTTP_X_A" => "a")).first,
+   app.call(env.merge("HTTP_X_A" => "a", "HTTP_X_B" => "b")).first]
+RUBY
+```
+
+結果は `[501, 400, 400, 204]` です。共通のエラー応答が未設定の場合、どちらの入力チェックも始めずに止まります。
+接続後は、どちらのチェックで失敗しても 400 を返します。両方のヘッダーを渡すと固定の 204 応答まで進みます。
+
+個別の `finish` があれば、値が不正でもそちらを優先します。必要な処理はすべて呼び出せる状態にしてください。
+外側のラッパーやほかのフックの接続も引き続き必要です。
+別のレシーバーを使う場合や、引数の加工や追加処理を含む分岐には、個別のフックを用意します。
+
 ## 対応範囲
 
 通常の Go のルート登録で、同じパッケージのハンドラーと、同じパッケージの関数で 1 回包んだハンドラーが対象です。

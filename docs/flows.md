@@ -90,6 +90,78 @@ An absent result key or a non-boolean decision stops the request at that
 point with 501. Earlier effects are not rolled back. Hook exceptions
 propagate to the caller.
 
+## Share one error response
+
+Some `finish` hooks list a `responder` location. This points to a local
+Go function or a method on the handler's receiver. A non-nil branch
+passes it the original response writer and the exact error just checked,
+then returns. The helper's body still needs an implementation.
+
+After reviewing every use, you can implement that declaration once.
+Pass a third hash to `ShiftedFlows.bind`, keyed by the declaration's
+`responder` location. The function receives the environment, state and
+checked value. Return a Rack triple. Port all access checks, logging,
+headers and effects. Supply the actual error in the preceding hook.
+The example returns only a fixed validation message. Keep internal
+errors out of the response.
+
+```sh
+out=$(mktemp -d)
+mkdir "$out/src"
+cat > "$out/src/web.go" <<'GO'
+package web
+import (
+    "errors"
+    "net/http"
+)
+func check(value string) error {
+    if value == "" { return errors.New("required") }
+    return nil
+}
+func reject(w http.ResponseWriter, problem error) {
+    http.Error(w, problem.Error(), 400)
+}
+func show(w http.ResponseWriter, r *http.Request) {
+    if err := check(r.Header.Get("X-A")); err != nil { reject(w, err); return }
+    if err := check(r.Header.Get("X-B")); err != nil { reject(w, err); return }
+    w.WriteHeader(204)
+}
+func register(m *http.ServeMux) {
+    m.HandleFunc("GET /check", show)
+}
+GO
+go run ./cmd/shifter project --partial to-rails "$out/src" "$out/api"
+ruby - "$out/api" <<'RUBY'
+require File.expand_path("parts.rb", ARGV.fetch(0))
+binding = ["GET", "/check", "show"]
+check = ->(value) { {"err" => value.to_s.empty? ? ArgumentError.new("required") : nil} }
+hooks = {
+  "web.go:14:8" => ->(env, state) { check.call(env["HTTP_X_A"]) },
+  "web.go:15:8" => ->(env, state) { check.call(env["HTTP_X_B"]) }
+}
+responders = {
+  "web.go:10:1" => lambda do |env, state, error|
+    headers = {"content-type" => "text/plain; charset=utf-8", "x-content-type-options" => "nosniff"}
+    [400, headers, [error.message + "\n"]]
+  end
+}
+app = ShiftedFlows.bind(binding, hooks, responders)
+env = {"REQUEST_METHOD" => "GET"}
+p [ShiftedFlows.bind(binding, hooks).call(env).first,
+   app.call(env).first, app.call(env.merge("HTTP_X_A" => "a")).first,
+   app.call(env.merge("HTTP_X_A" => "a", "HTTP_X_B" => "b")).first]
+RUBY
+```
+
+Expect `[501, 400, 400, 204]`. Without the shared response, missing hooks
+stop the request before either check runs. With it, either failed check
+produces 400. Supplying both headers reaches the fixed 204 reply.
+
+A local `finish` entry takes priority, even if it is invalid. All required
+entries must be callable. Continue to bind the outer wrapper and other
+hooks. A different receiver, a changed argument or extra work in the
+branch requires an individual hook.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one

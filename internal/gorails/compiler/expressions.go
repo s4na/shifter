@@ -168,9 +168,14 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 	for _, arg := range c.Args {
 		args = append(args, lower(arg))
 	}
+	expand := len(args) == 1 && !c.Ellipsis.IsValid() && w.expands(c.Args[0])
 	if fn, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && fn.Name == "append" && !w.Local(fn) {
 		if len(args) == 0 || c.Ellipsis.IsValid() && len(args) != 2 || w.Functions[model.Key{Name: "append"}] != nil {
 			w.Reject(c, "expected a built-in slice append")
+		}
+		if expand {
+			// Evaluate the nested call once before separating its result list.
+			return []string{"*(->(xs) { [xs.first, " + quote(w.Result(c.Args[0], 0)) + ", xs.drop(1)] }).call(" + args[0] + ")"}
 		}
 		// Ruby splats a byte string as a single item. Preserve the source
 		// slice for append(dst, src...) and wrap individual items instead.
@@ -180,7 +185,7 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 		}
 		return []string{args[0], quote(w.Result(c.Args[0], 0)), items}
 	}
-	if c.Ellipsis.IsValid() && len(args) > 0 {
+	if expand || c.Ellipsis.IsValid() && len(args) > 0 {
 		i := len(args) - 1
 		args[i] = "*" + args[i]
 	}

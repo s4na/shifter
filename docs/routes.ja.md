@@ -30,6 +30,48 @@ Rails はアプリのルートを、Go はルーターを登録するパッケ�
   制約やルートの省略により、別のルートがリクエストを受けることがあります。
   公開前に元のアプリの権限と応答を個別に検証してください。
 
+## Go のルート表を読む
+
+Rails 形式のパスが Go の構造体のスライスに並んでいる場合は、
+`--table` にパッケージ変数名を指定します。
+指定した変数の初期値だけを読み、`Handle` や `HandleFunc` の登録は含めません。
+
+```sh
+tab=$(mktemp -d)
+mkdir "$tab/pkg"
+cat > "$tab/pkg/table.go" <<'GO'
+package web
+type Rule struct { Method, Path, Target, Action string }
+var Guide = []Rule{
+    {Method: "GET", Path: "/reports/~:tag(.:format)", Target: "reports", Action: "show"},
+    {Method: "HEAD", Path: "/reports/~:tag(.:format)", Target: "metadata"},
+}
+GO
+go run ./cmd/shifter routes --table Guide to-rails "$tab/pkg"
+go run ./cmd/shifter routes --table Guide to-rails "$tab/pkg" "$tab/rails"
+go run ./cmd/shifter routes to-go "$tab/rails" "$tab/restored"
+cmp "$tab/rails/routes.json" "$tab/restored/routes.json"
+```
+
+ルートは 2 件、要確認は 0 件で、`cmp` は何も表示しません。
+`/reports/~west.xml` に GET でアクセスすると `reports` が選ばれ、
+`tag=west` と `format=xml` が渡ります。HEAD では `metadata` が選ばれます。
+同じメソッドでは表の上から最初に一致した行を使い、
+HEAD で一致する行がない場合は GET で探します。
+
+- 各行はフィールド名を付けた構造体リテラルで書きます。
+  `Method`、`Path`（または `Pattern`）、`Target`（または `Endpoint`）に
+  文字列定数を指定します。`http.MethodGet` などの標準の定数も使えます。
+  任意の `Action` は Rails では `route["action"]`、Go では `r.Action` として
+  渡ります。呼び出し先の名前が重複する場合はこの値も使って区別してください。
+- パスの末尾に `(.:format)` を付けると拡張子を省略できるルートになります。
+  `:name` の直前には半角英数字、アンダースコア、ハイフン、チルダ、`@` からなる
+  固定の文字列を付けられます。変数名に `controller` と `action` は使えません。
+- 動的な値、行に指定した余分なフィールド、ルートへの直接の再代入は
+  `issues` に記録します。`routes --partial --table Guide to-rails` を使う前に
+  内容を確認してください。変換できるのは初期値だけです。別の変数を介した書き換え、
+  独自の優先順位や既定値、ミドルウェア、アクセス制御は個別に確認してください。
+
 ## 生成する
 
 ```sh
@@ -151,6 +193,7 @@ end
   パッケージ内で定義されたルーターは登録順に照合すると仮定します。
   外部依存や動的呼び出しは追いません。
 - パスは英数字、ピリオド、ハイフン、アンダースコア、チルダを使った固定部分と、区間全体を占める変数に対応します。
+  `--table` では変数の前に固定の文字列を付けられます。
   末尾スラッシュ、空のワイルドカード、エンコード、405 応答、任意のパスの正規化までは一致を保証しません。
 - 検出できない宣言は一覧にも現れない場合があります。
   起動時の登録、既存のルートとの競合、アクセス制御、処理結果は別途確認してください。

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -63,6 +64,20 @@ func Inspect(direction, root string) (Plan, error) {
 		}
 	} else if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return Plan{}, fmt.Errorf("expected a directory at app/models")
+	}
+	for _, r := range in.Routes.Routes {
+		if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE" {
+			_, oneErr := dir.Lstat("controller.rb")
+			_, manyErr := dir.Lstat("app/controllers")
+			if errors.Is(oneErr, fs.ErrNotExist) && errors.Is(manyErr, fs.ErrNotExist) {
+				break
+			}
+			in.Params, err = params.Rails(root)
+			if err != nil {
+				return Plan{}, err
+			}
+			break
+		}
 	}
 	report, err := fromRails(root, in)
 	if err != nil {

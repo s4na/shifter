@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"go/format"
 	"strings"
+
+	"github.com/s4na/shifter/internal/params"
 )
 
 //go:embed server.go.txt
@@ -21,6 +23,7 @@ if err!=nil{log.Fatal(err)}
 info,err:=os.Stat(path)
 if err!=nil || !info.Mode().IsRegular(){log.Fatal("expected a regular SQLite file")}
 uri:=url.URL{Scheme:"file",Path:filepath.ToSlash(path),RawQuery:"mode=ro&_query_only=1"}
+// connection options
 db,err=sql.Open("sqlite3",uri.String())
 if err!=nil {log.Fatal(err)}
 if err:=db.Ping();err!=nil{log.Fatal(err)}`
@@ -31,16 +34,20 @@ const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NO
 
 func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error {
 	var bindings, actions strings.Builder
-	database := false
+	database, writes := false, false
+	var filters params.Report
 	for i, e := range endpoints {
 		fmt.Fprintf(&bindings, "case \"endpoint%d\":", i)
-		if e.SQL != "" {
+		if e.SQL != "" || e.Kind == "write" {
 			database = true
 			bindings.WriteString("if app.db==nil{return nil,errors.New(\"missing SQLite connection\")};")
 		}
 		fmt.Fprintf(&bindings, "return http.HandlerFunc(app.endpoint%d),nil\n", i)
 		fmt.Fprintf(&actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
 		switch e.Kind {
+		case "write":
+			writes = true
+			writeGoMutation(&actions, e, i, &filters)
 		case "one", "list":
 			writeRead(&actions, e, goOrigin)
 		case "empty":
@@ -59,11 +66,33 @@ func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error 
 		files["go.sum"] = []byte(driverChecksums)
 		imports, open = driverImport, openReadOnly
 	}
+	fields, options, build, choose := "", "", "app:=application{db}", "h,err:=Handler(db)"
+	if writes {
+		if len(filters.Filters) > 0 {
+			imports += "\n" + `"example.invalid/translated/params"`
+		}
+		if err := emitGoWrites(files, filters); err != nil {
+			return err
+		}
+		fields = ";write bool"
+		options = `if os.Getenv("SHIFTER_WRITE")=="1"{uri.RawQuery="mode=rw&_foreign_keys=on&_txlock=immediate&_busy_timeout=5000"}`
+		build = `return bindApplication(application{db:db})
+}
+func bindApplication(app application)(http.Handler,error){`
+		choose = `build:=Handler
+if os.Getenv("SHIFTER_WRITE")=="1"{build=HandlerWithWrites}
+h,err:=build(db)`
+	}
+	open = strings.Replace(open, "// connection options", options, 1)
 	suffix := ""
 	if goOrigin {
 		suffix = `+"\n"`
 	}
-	source := strings.NewReplacer("/* JSON suffix */", suffix, "// database imports", imports, "// bindings", bindings.String(), "// open database", open).Replace(goServer)
+	source := strings.NewReplacer(
+		"/* optional fields */", fields, "// build application", build, "// select handler", choose,
+		"/* JSON suffix */", suffix, "// database imports", imports, "// bindings", bindings.String(),
+		"// open database", open,
+	).Replace(goServer)
 	data, err := format.Source([]byte(source + actions.String()))
 	if err != nil {
 		return err

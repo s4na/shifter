@@ -18,6 +18,17 @@ ruby demo/check.rb
 
 成功すると末尾に `6 GET cases passed in each direction` と表示されます。生成したソース、SQLite ファイル、検証用の応答は一時ディレクトリに置き、終了時に削除します。
 
+## Equivalence でも応答を比べる
+
+[Equivalence の `equiv`](https://github.com/s4na/equivalence/blob/main/docs/compare.ja.md) を使える環境では、次のオプションを指定できます。
+
+```sh
+ruby demo/check.rb --equiv
+```
+
+両方向の計12件について、実際の HTTP ステータスと JSON を一時ファイル経由で `equiv traces` に渡します。最初は12件すべてが一致します。
+次にテスト用の SQLite に照明を1件追加し、移行先の Rails で `GET /lamps/9` を再実行します。404 が 200 に変わるため、11件が一致し、1件だけ差が出れば成功です。比較対象は HTTP 応答です。DB の中身やヘッダーは比較しません。
+
 ## 生成した処理をつなぐ
 
 | 移行方向 | 一覧 | 詳細 | ハンドラーの接続 |

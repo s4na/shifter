@@ -2,6 +2,7 @@
 require "tmpdir"
 require "fileutils"
 require "json"
+require "open3"
 require "rails"
 require "action_controller"
 require "active_record"
@@ -38,6 +39,11 @@ def prepare(source, db)
   end
 end
 
+def get(client, path)
+  response = client.get(path)
+  { "status" => response.status, "body" => JSON.parse(response.body) }
+end
+
 def check_rails(source, dir)
   db = File.join(dir, "#{source}.sqlite3")
   prepare(source, db)
@@ -56,16 +62,57 @@ def check_rails(source, dir)
   end
   client = Rack::MockRequest.new(Rails.application.routes)
   replies = EXPECTED.to_h do |path, want|
-    response = client.get(path)
-    body = JSON.parse(response.body)
-    abort "#{source} #{path}: #{response.status} #{body.inspect}" unless [response.status, body] == want
-    [path, { status: response.status, body: }]
+    reply = get(client, path)
+    abort "#{source} #{path}: #{reply.inspect}" unless reply.values_at("status", "body") == want
+    [path, reply]
   end
   File.write(File.join(dir, "#{source}.json"), JSON.generate(replies))
+  yield client, db if block_given?
 ensure
   ActiveRecord::Base.connection_pool.disconnect!
 end
 
+def compare_http(dir, original, migrated, differences)
+  left, right = %w[left right].map { |side| File.join(dir, "#{side}.json") }
+  File.write(left, JSON.generate(original))
+  File.write(right, JSON.generate(migrated))
+  output, status = Open3.capture2("equiv", "traces", "--left", left, "--right", right)
+  counts = { "match" => EXPECTED.size * 2 - differences }
+  counts["different"] = differences if differences.positive?
+  expected_exit = differences.positive? ? 1 : 0
+  unless status.exitstatus == expected_exit && JSON.parse(output) == { "http" => counts }
+    abort "Unexpected equiv result: #{status} #{output}"
+  end
+  puts "equiv traces: #{output}"
+rescue Errno::ENOENT => error
+  abort "Cannot run equiv traces (#{error.message})"
+end
+
+def check_equiv(dir, client, db)
+  original, migrated = {}, {}
+  %w[rails go].each do |source|
+    rails = JSON.parse(File.read("#{dir}/#{source}.json"))
+    go = JSON.parse(File.read("#{dir}/#{source}-go.json"))
+    before, after = source == "rails" ? [rails, go] : [go, rails]
+    EXPECTED.each_key do |path|
+      original["#{source} #{path}"] = { http: before.fetch(path) }
+      migrated["#{source} #{path}"] = { http: after.fetch(path) }
+    end
+  end
+  compare_http(dir, original, migrated, 0)
+
+  # After both baseline runs, make the previously missing row visible only
+  # to the migrated Rails app and request the same URL again.
+  SQLite3::Database.open(db) { |c| c.execute("INSERT INTO lamps VALUES (9, 'extra', 60)") }
+  reply = get(client, "/lamps/9")
+  expected = { "id" => 9, "hall" => "extra", "watts" => 60 }
+  abort "Expected the new lamp" unless reply == { "status" => 200, "body" => expected }
+  migrated["go /lamps/9"] = { http: reply }
+  compare_http(dir, original, migrated, 1)
+end
+
+with_equiv = ARGV == ["--equiv"]
+abort "Usage: ruby demo/check.rb [--equiv]" unless ARGV.empty? || with_equiv
 Dir.chdir(__dir__)
 ENV.update("GOWORK" => "off", "GOPROXY" => "off", "GOTOOLCHAIN" => "local")
 Dir.mktmpdir do |dir|
@@ -78,8 +125,11 @@ Dir.mktmpdir do |dir|
   system(cli, "routes", "to-rails", "go", "#{dir}/router", exception: true)
   system(cli, "records", "to-rails", "go/schema.sql", "#{dir}/models", exception: true)
   system(cli, "queries", "to-rails", "go", "#{dir}/reads", exception: true)
-  %w[rails go].each { |source| check_rails(source, dir) }
-  system("go", "test", "-mod=readonly", "-tags=migrated", "-vet=all", "-count=1", "-v", "./...",
-         chdir: dir, exception: true)
+  check_rails("rails", dir)
+  check_rails("go", dir) do |client, db|
+    system({ "DEMO_EQUIV" => with_equiv ? "1" : nil }, "go", "test", "-mod=readonly",
+           "-tags=migrated", "-vet=all", "-count=1", "-v", "./...", chdir: dir, exception: true)
+    check_equiv(dir, client, db) if with_equiv
+  end
   puts "#{EXPECTED.size} GET cases passed in each direction"
 end

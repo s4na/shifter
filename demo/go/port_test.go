@@ -62,10 +62,11 @@ func TestMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var replies map[string]struct {
-				Status int
-				Body   any
+			type response struct {
+				Status int `json:"status"`
+				Body   any `json:"body"`
 			}
+			var replies map[string]response
 			if err := json.Unmarshal(data, &replies); err != nil || len(replies) == 0 {
 				t.Fatalf("invalid Rails responses: %v", err)
 			}
@@ -75,6 +76,16 @@ func TestMigration(t *testing.T) {
 				var body any
 				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != want.Status || !reflect.DeepEqual(body, want.Body) {
 					t.Errorf("GET %s: got %d %s, want %+v", path, rec.Code, rec.Body, want)
+				}
+				replies[path] = response{rec.Code, body}
+			}
+			if os.Getenv("DEMO_EQUIV") == "1" {
+				data, err := json.Marshal(replies)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(source+"-go.json", data, 0600); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})

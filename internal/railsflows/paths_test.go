@@ -54,6 +54,10 @@ func TestUncertainPathInputsDoNotBecomeReusable(t *testing.T) {
   def shared; id = (params[:id]); @key = id; @key << "x"; load(params[:id]); end
   def assigned; @id ||= params[:id]; @id.replace("x"); load(params[:id]); end
   def multiple; key, value = params[:id], "x"; key.replace(value); load(params[:id]); end
+  def required; id = params.require(:id); id.replace("x"); load(params[:id]); end
+  def changed; params.required(:id).replace("x"); load(params[:id]); end
+  def checked; params.expect(:id).replace("x"); load(params[:id]); end
+  def permitted; id = params.permit(:id)[:id]; id.replace("x"); load(params[:id]); end
 end
 class ExtendedController < NotesController
   def params; custom; end
@@ -61,7 +65,8 @@ class ExtendedController < NotesController
 end`
 	var pending []routes.Route
 	for _, action := range []string{
-		"show", "edit", "change", "update", "replace", "aliasing", "read", "nested", "mutate", "copy", "shared", "assigned", "multiple",
+		"show", "edit", "change", "update", "replace", "aliasing", "read", "nested",
+		"mutate", "copy", "shared", "assigned", "multiple", "required", "changed", "checked", "permitted",
 	} {
 		pending = append(pending, routes.Route{Method: "GET", Path: "/" + action + "/:id", Target: "notes#" + action})
 	}

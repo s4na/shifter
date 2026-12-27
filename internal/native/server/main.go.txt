@@ -1,0 +1,43 @@
+package main
+
+import (
+	"database/sql"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+func main() {
+	var db *sql.DB
+	driver := os.Getenv("SHIFTER_DRIVER")
+	if driver == "" {
+		driver = "sqlite3"
+	}
+	if driver != "mysql" && driver != "sqlite3" {
+		log.Fatal("unsupported database driver")
+	}
+	if dsn := os.Getenv("SHIFTER_DSN"); dsn != "" {
+		pool, err := sql.Open(driver, dsn)
+		if err != nil {
+			log.Fatal("database configuration error")
+		}
+		db = pool
+		defer db.Close()
+		if driver == "sqlite3" {
+			db.SetMaxOpenConns(1)
+		}
+	}
+	h, err := NewHandler(db, driver)
+	if err != nil {
+		log.Fatal("invalid route bindings")
+	}
+	address := os.Getenv("SHIFTER_ADDR")
+	if address == "" {
+		address = "127.0.0.1:8080"
+	}
+	server := http.Server{Addr: address, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}

@@ -269,10 +269,11 @@ func TestAuditGoInitializers(t *testing.T) {
 func TestAuditGoUntranslatableHandler(t *testing.T) {
 	source := strings.Replace(goAPI, "w.WriteHeader(204)", "go w.WriteHeader(204)", 1)
 	root := input(t, map[string]string{"spindle.go": source})
-	r, _ := blocked(t, "to-rails", root, "generation")
-	if r.Routes != 1 || !slices.Equal(r.Pending, []int{1}) {
-		t.Fatalf("route discovery alone cannot verify a handler: %+v", r)
+	r, _ := blocked(t, "to-rails", root, "generation", "method")
+	if r.Routes != 1 || !slices.Equal(r.Blocked, []int{1}) || len(r.Pending) != 0 || r.MethodsChecked != 1 {
+		t.Fatalf("expected the unsupported handler to block its route: %+v", r)
 	}
+	checkLocation(t, r, "method", 1, 3, 56)
 }
 
 func TestAuditMalformedInputs(t *testing.T) {

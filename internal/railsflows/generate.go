@@ -11,6 +11,9 @@ import (
 	"text/template"
 )
 
+//go:embed views.go.txt
+var viewRuntime []byte
+
 //go:embed flows.go.txt
 var runtime string
 
@@ -18,8 +21,8 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters, Paths bool
-	Data                    string
+	Replies, Filters, Paths, Views bool
+	Data                           string
 }
 
 func (l libraries) Inputs() bool { return l.Filters || l.Paths }
@@ -78,6 +81,12 @@ func Generate(report Report) (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
+			if v := h.View; v != nil {
+				if h.Kind != "finish" || len(h.Inputs) != 0 || !strings.HasSuffix(v.Name, ".json.jbuilder") || v.Status < 200 || v.Status > 599 || v.Status == 204 || v.Status == 205 || v.Status == 304 {
+					return nil, fmt.Errorf("invalid view response")
+				}
+				output.Views = true
+			}
 			if err := output.inputs(h.Inputs, f.Bindings); err != nil {
 				return nil, err
 			}
@@ -101,7 +110,11 @@ func Generate(report Report) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"flows.go": code}, nil
+	files := map[string][]byte{"flows.go": code}
+	if output.Views {
+		files["views.go"] = viewRuntime
+	}
+	return files, nil
 }
 
 type verifier struct {

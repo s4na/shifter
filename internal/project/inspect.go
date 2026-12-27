@@ -136,7 +136,7 @@ func (p *Project) railsParts(root string) error {
 		}
 	}
 	if exists("controller.rb") || exists("app/controllers") {
-		parts, err := railsparts.Handlers(root, p.Application)
+		parts, err := railsparts.Handlers(root, p.Application, layers.ViewNames(p.generators["views"]))
 		if err != nil {
 			return err
 		}

@@ -3,7 +3,8 @@
 class ControllerPlans
   include Syntax
 
-  def read(files, pending, replies, filters)
+  def read(files, pending, replies, filters, views)
+    @views = Array(views).to_h { |name| [name, true] }
     @index = ControllerIndex.new(files)
     @filters = Array(filters)
     @replies = Array(replies).to_h { |reply| [reply.fetch("key"), reply] }
@@ -31,14 +32,16 @@ class ControllerPlans
     controller = ActiveSupport::Inflector.camelize(path) + "Controller"
     file, methods, visible, _, definitions = @index.lookup(controller)
     method = methods[action]
-    unless method && visible[action] && !method.parameters && method.body
-      raise Unsupported, "expected a public action without arguments and with explicit statements"
+    view_path = ActiveSupport::Inflector.underscore(controller.delete_suffix("Controller"))
+    views = ViewSites.for_controller(@views, view_path, action, @index, controller)
+    unless method && visible[action] && !method.parameters && (method.body || views.implicit)
+      raise Unsupported, "expected a public action without arguments and with statements or a known JSON view"
     end
     source = [file, method.location.start_offset]
     @plans[source] ||= begin
       sites = FilterSites.new(@filters, file, action, methods, definitions)
       paths = PathSites.new(@routes.fetch(binding.last), method, definitions)
-      ActionSteps.new(file, @replies, sites, paths).plan(method)
+      ActionSteps.new(file, @replies, sites, paths, views).plan(method)
     end
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error

@@ -1,0 +1,74 @@
+package railsflows
+
+import (
+	"testing"
+
+	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/railsresponses"
+	"github.com/s4na/shifter/internal/routes"
+)
+
+func TestViewChoicesRespectFormatAndKeepPriorWork(t *testing.T) {
+	const source = `class PanelsController < ActionController::Base
+  def show; end
+  def copy; @item = load_record; end
+  def edit; render "panels/show", status: :accepted; end
+  def list
+    respond_to do |format|
+      format.html { render :show }
+      format.json
+    end
+  end
+  def unsafe; render params[:template]; end
+  def bad; render :show, layout: false; end
+  def absent; render :missing; end
+  def invalid; render :show, status: 204; end
+  def joined; render :show; audit!; end
+  def traversal; render "../panels/show"; end
+  def empty; end
+  def earlier; return render(:show) unless hidden?; head :not_found; end
+end
+class BoxesController < ActionController::API
+  def show; end
+end`
+	var pending []routes.Route
+	for _, name := range []string{"show", "copy", "edit", "list", "unsafe", "bad", "absent", "invalid", "joined", "traversal", "empty", "earlier"} {
+		pending = append(pending, routes.Route{Method: "GET", Path: "/" + name, Target: "panels#" + name})
+	}
+	pending = append(pending, routes.Route{Method: "GET", Path: "/box", Target: "boxes#show"})
+	const show = "panels/show.json.jbuilder"
+	views := []string{show, "boxes/show.json.jbuilder", "panels/copy.json.jbuilder", "panels/list.json.jbuilder"}
+	report, err := InspectWithViews(map[string]string{"controller.rb": source}, pending, railsresponses.Report{}, params.Report{}, views)
+	if err != nil || len(report.Flows) != 5 || len(report.Issues) != 8 {
+		t.Fatal(report, err)
+	}
+	want := map[string]View{
+		"/show":    {show, 200, true},
+		"/copy":    {"panels/copy.json.jbuilder", 200, true},
+		"/edit":    {show, 202, false},
+		"/list":    {"panels/list.json.jbuilder", 200, true},
+		"/earlier": {show, 200, false},
+	}
+	for _, f := range report.Flows {
+		path := f.Bindings[0][1]
+		if path == "/copy" && (len(f.Steps) != 2 || f.Steps[0].Op != "run") {
+			t.Fatal(f)
+		}
+		for _, h := range f.Hooks {
+			if h.View == nil {
+				continue
+			}
+			if h.Kind != "finish" || *h.View != want[path] {
+				t.Fatal(h, path)
+			}
+			delete(want, path)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+	files, err := Generate(report)
+	if err != nil || files["views.go"] == nil {
+		t.Fatal(err)
+	}
+}

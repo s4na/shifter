@@ -1,0 +1,57 @@
+# 照明の応答と保存された行を比べる
+
+[English](demo.md) · **日本語** · [ガイド一覧](README.ja.md)
+
+先に[デモを実行](../demo/README.ja.md)します。移行方向ごとに、元のアプリと移行先のアプリが同じテスト専用の SQLite ファイルを読み取ります。
+
+## 6 件のリクエストで確認すること
+
+| GET のパス | 期待する結果 |
+| --- | --- |
+| `/halls/east/lamps` | ID 1、3 の順で、ワット数は 0 と null |
+| `/halls/west/lamps` | ID 2 だけ |
+| `/halls/empty/lamps` | 空配列 |
+| `/lamps/2` | 40 ワットの照明 |
+| `/lamps/3` | ワット数が null の照明 |
+| `/lamps/9` | ステータス 404 と `{"error":"missing"}` |
+
+## Equivalence でも応答を比べる
+
+[Equivalence の `equiv traces`](https://github.com/s4na/equivalence/blob/main/docs/runtime.ja.md) が SQLite に対応した版では、リポジトリのルートで次を実行できます。
+
+```sh
+ruby demo/check.rb --equiv
+```
+
+デモでは両方向で計 12 件の HTTP ステータスと JSON を記録します。
+移行方向ごとに、Rails の検証直後と Go の検証直後に別の接続で全行を読み取ります。
+これらの記録を `equiv traces` に渡します。
+3 回の比較が次の表のとおりになれば成功です。
+最初の `equiv traces` の終了コードは **0**、差を検出する残りの 2 回は **1** です。
+デモ全体は期待した差を確認すると **0** を返します。
+
+| テスト用 DB の状態 | HTTP の差 | SQLite の差 |
+| --- | ---: | ---: |
+| 元のまま | 0 / 12 | 0 / 2 |
+| 一覧にも詳細にも出ない照明を追加 | 0 / 12 | 1 / 2 |
+| さらに、存在しなかった ID 9 を追加 | 1 / 12 | 1 / 2 |
+
+行を追加した後は移行先の Rails だけで応答を取り直します。
+最後の `GET /lamps/9` は 404 から 200 に変わります。
+照合するのは観測時点の行と HTTP 応答です。
+発行した SQL や途中で取り消された処理は比較しません。
+
+## 生成した処理をつなぐ
+
+| 移行方向 | 一覧 | 詳細 | ハンドラーの接続 |
+| --- | --- | --- | --- |
+| Rails → Go | [スコープ](../demo/rails/app/models/lamp.rb)から生成した `queries.Run` | [スキーマ](../demo/rails/db/schema.rb)から生成した `records.FindLamps` | [Go の実装](../demo/go/port_test.go)で `shifted.Bind` に渡す |
+| Go → Rails | [SELECT 文](../demo/go/app.go)から生成した `ShiftedQueries.fetch` | [テーブル定義](../demo/go/schema.sql)から生成した `ShiftedRecords::LampsRow` | [Rails の実装](../demo/port.rb)で `shifted_resolver` に登録する |
+
+[検証スクリプト](../demo/check.rb)は移行元のスキーマごとに SQLite ファイルを作ります。
+各方向で元の実装と移行先が同じファイルを読み取り専用で開きます。
+Rails には Rack、Go には `httptest` で同じ GET リクエストを渡し、HTTP ステータスと JSON を手書きの期待値および相手の応答と照合します。
+
+一覧では部屋の絞り込み、ID 順、空配列を、詳細では数値、NULL、見つからない ID の 404 を確認します。
+デモでは数値の ID を使います。
+不正な URL、認証、更新処理、スキーマの変更は検証の対象外です。

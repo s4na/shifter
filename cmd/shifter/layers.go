@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app"
+	"github.com/s4na/shifter/internal/mutations"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
@@ -31,10 +32,12 @@ func inspect(layer, direction, input string) (inspection, error) {
 		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return routes.Generate(direction, r, partial)
 		}}, err
+	case "mutations":
+		r, err := mutations.Go(input)
+		return inspection{r, len(r.Mutations), len(r.Issues), "書き込みは実行していません。認可とトランザクションは呼び出し元で管理してください。", func(partial bool) (map[string][]byte, error) {
+			return mutations.Generate(r, partial)
+		}}, err
 	case "params":
-		if direction != "to-go" {
-			return inspection{}, fmt.Errorf("params は to-go を指定してください")
-		}
 		r, err := params.Rails(input)
 		return inspection{r, len(r.Filters), len(r.Issues), "JSON の入力項目を絞り込む処理だけを移します。認可や更新処理は含みません。", func(partial bool) (map[string][]byte, error) {
 			return params.Generate(r, partial)
@@ -81,11 +84,13 @@ func convertLayer(layer string, args []string) error {
 	if partial {
 		args = args[1:]
 	}
-	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 || args[0] != "to-go" && args[0] != "to-rails" {
-		directions := "(to-go | to-rails)"
-		if layer == "params" {
-			directions = "to-go"
-		}
+	only := map[string]string{"mutations": "to-rails", "params": "to-go"}[layer]
+	directions := only
+	if directions == "" {
+		directions = "(to-go | to-rails)"
+	}
+	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 ||
+		args[0] != "to-rails" && args[0] != "to-go" || only != "" && args[0] != only {
 		return fmt.Errorf("使い方: shifter %s [--partial] %s 入力 [新規ディレクトリ]", layer, directions)
 	}
 	result, err := inspect(layer, args[0], args[1])

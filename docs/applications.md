@@ -1,0 +1,95 @@
+# Generate a Go or Rails HTTP server
+
+**English** · [日本語](applications.ja.md) · [Guides](README.md)
+
+`shifter app` matches routes to actions, models and the schema. For each route
+it can follow end to end, it generates the handler, including SQL execution and
+the response. Conversion does not start the source app or connect to a database.
+
+## Generate a Go server from Rails
+
+Follow the [setup guide](development.md). Building the SQLite server requires
+cgo and a C compiler. Go fetches the SQLite driver on the first build if it
+is missing. Run the following commands from the repository root.
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" app to-go demo/rails
+"$out/shifter" app to-go demo/rails "$out/server"
+ruby -rsqlite3 -e '
+  db = SQLite3::Database.new(ARGV.fetch(0))
+  db.execute_batch(File.read("demo/go/schema.sql"))
+  db.execute("INSERT INTO lamps VALUES (?, ?, ?)", [1, "east", 60])
+' "$out/sample.db"
+(cd "$out/server" && SHIFTER_DB="$out/sample.db" PORT=3000 go run .)
+```
+
+Wait for `127.0.0.1:3000`. In a second terminal, request the list, one record
+and a missing record. Expect statuses **200**, **200** and **404** in that order.
+
+```sh
+curl -i http://127.0.0.1:3000/halls/east/lamps
+curl -i http://127.0.0.1:3000/lamps/1
+curl -i http://127.0.0.1:3000/lamps/2
+```
+
+Stop the server with Ctrl+C in the first terminal.
+
+The generated Go module includes `main.go` and `shifted/router.go`.
+It opens the existing SQLite file read-only and listens on the loopback address.
+For tests, pass a read-only connection to `Handler(db)` directly.
+Apps without database queries do not require `SHIFTER_DB`.
+
+## Inspect coverage
+
+Omit the destination to print a JSON report. `routes` lists detected routes,
+`endpoints` lists the ones with translated handlers, and `issues` records
+unsupported behavior. Use a new directory for generation. It will include the
+same report in `shifter.json`. Keep the output local. SQL and responses can
+contain sensitive data.
+
+- Shifter follows GET routes in `config/routes.rb` to `app/controllers`
+  (or `controller.rb` for small examples). Supported responses include
+  `render plain:`, static `render json:` and `head`.
+- With `db/schema.rb` and `app/models`, supported tables can use `all`,
+  `where` with hashes or simple comparisons, `where.not`, `order`, `limit`,
+  `offset`, simple scopes, `first`, `take` and `find_by`. Path values become
+  SQL parameters. Responses can include records as JSON, column selection with
+  `only` or `except`, and a static 404 branch for a missing record.
+- Authorization, callbacks, custom serialization, arbitrary inheritance or
+  DSLs, views and writes fall outside this translation. Issues stop generation
+  by default. `app --partial to-go` implements recognized endpoints and
+  returns 501 for known routes with unsupported handlers. It cannot protect
+  routes the scanner missed.
+- Review the [routing limits](routes.md). Implicit extensions, invalid paths,
+  application settings, middleware and database error details can differ.
+  Review the generated files and check responses and access controls on isolated
+  test data before use.
+
+## Generate a Rails API from Go
+
+Use the same sample database and shell as above. This example runs Rackup
+with Puma. Bundler downloads any missing gems.
+
+```sh
+"$out/shifter" app to-rails demo/go
+"$out/shifter" app to-rails demo/go "$out/api"
+(cd "$out/api" && bundle install && SHIFTER_DB="$out/sample.db" bundle exec rackup -s puma -o 127.0.0.1 -p 3000)
+```
+
+Stop the Go server before starting Rails. Try the same three requests and
+stop Rails with Ctrl+C. Each action in `app/controllers/shifted_controller.rb`
+opens SQLite read-only and binds the captured path values.
+
+- Shifter looks for direct registrations with `net/http` in one package.
+  It handles fixed text, empty responses, JSON, single records and lists
+  read with `database/sql`, and simple JSON response helpers.
+- It matches the order of `Scan` destinations to JSON tags. Supported fields
+  include strings, 64-bit integers, booleans, floating-point numbers and
+  pointers to these types. SQLite values must have compatible types. Type
+  conversion edge cases, custom serialization, JSON key order and other
+  database drivers may behave differently.
+- Middleware, unknown calls, additional headers and writes are unsupported.
+  Use `app --partial to-rails` to request a partial translation. Review
+  external wrappers and initialization in other packages separately.

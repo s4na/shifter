@@ -68,16 +68,42 @@ func (s *scanner) advance(p *prefix, stmt ast.Stmt, h handler) {
 	}
 	// A direct call or assignment involving the writer may already have
 	// committed a response. Guards and helpers remain the caller's job.
-	switch stmt.(type) {
-	case *ast.ExprStmt, *ast.AssignStmt:
-		ast.Inspect(stmt, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && s.info.Uses[id] == h.writer {
-				p.unknown = true
-			}
-			_, closure := n.(*ast.FuncLit)
-			return !closure && !p.unknown
-		})
+	p.unknown = p.unknown || s.usesWriter(stmt, h)
+}
+
+func (s *scanner) usesWriter(node ast.Node, h handler) bool {
+	used := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && s.info.Uses[id] == h.writer {
+			used = true
+		}
+		return !used
+	})
+	return used
+}
+
+// Only paths that reach the following statement contribute to its prefix.
+// If they disagree, the response needs a runtime choice by the caller.
+func (s *scanner) branch(b *ast.IfStmt, h handler, p prefix) (prefix, bool) {
+	if b.Init != nil {
+		s.advance(&p, b.Init, h)
 	}
+	p.unknown = p.unknown || s.usesWriter(b.Cond, h)
+	left, stops := s.block(b.Body, h, p)
+	right, ends := p, false
+	switch other := b.Else.(type) {
+	case *ast.BlockStmt:
+		right, ends = s.block(other, h, p)
+	case *ast.IfStmt:
+		right, ends = s.branch(other, h, p)
+	}
+	if stops {
+		return right, ends
+	}
+	if ends || left == right {
+		return left, false
+	}
+	return prefix{unknown: true}, false
 }
 
 func (s *scanner) header(c *ast.CallExpr, w types.Object, p *prefix) bool {

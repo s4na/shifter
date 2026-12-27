@@ -173,8 +173,26 @@ func (s *scanner) fragments(h handler) []int {
 	return indexes
 }
 
-func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) {
+func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) (prefix, bool) {
 	for i, stmt := range b.List {
+		switch x := stmt.(type) {
+		case *ast.ReturnStmt:
+			return p, true
+		case *ast.BlockStmt:
+			next, returns := s.block(x, h, p)
+			if returns {
+				return next, true
+			}
+			p = next
+			continue
+		case *ast.IfStmt:
+			next, returns := s.branch(x, h, p)
+			if returns {
+				return next, true
+			}
+			p = next
+			continue
+		}
 		ast.Inspect(stmt, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.FuncLit:
@@ -195,6 +213,7 @@ func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) {
 		}
 		s.advance(&p, stmt, h)
 	}
+	return p, false
 }
 
 func (s *scanner) record(stmt ast.Stmt, h handler, pre prefix) {

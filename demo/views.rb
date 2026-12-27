@@ -19,6 +19,10 @@ class Gallery < ActionView::Base.with_empty_template_cache
   def tile_path(id) = "/tiles/#{id}"
   def active? = @active
   def viewer = 7
+  def tile_count = @tiles.size
+  def tile_caption(parts, style:, link:)
+    Badge.new("#{style}:#{parts.join('/')} #{link}")
+  end
 end
 
 ROOT = File.join(__dir__, "views")
@@ -32,11 +36,11 @@ def samples
   controller.perform_caching = false
   [true, false].product([[], TILES.take(1), TILES]).each do |active, tiles|
     gallery = Gallery.with_view_paths([File.join(ROOT, "app/views")],
-                                     { tiles: tiles, tile: TILES.first, active: active }, controller)
+                                     { tags: %w[blue green], tiles: tiles, tile: TILES.first, active: active }, controller)
     %w[index board show detail].each do |name|
       expected << JSON.parse(gallery.render(template: "tiles/#{name}", formats: [:json]))
       cases << { view: "tiles/#{name}.json.jbuilder",
-                inputs: { "@tiles"=>tiles, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
+                inputs: { "@tags"=>%w[blue green], "tile_count"=>tiles.size, "@tiles"=>tiles, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
     end
   end
   [cases, expected]

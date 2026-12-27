@@ -119,6 +119,19 @@ func (n Node) walk(check func(Node) bool) bool {
 	if !check(n) {
 		return false
 	}
+	if n.Source != nil && !n.Source.walk(check) {
+		return false
+	}
+	for _, arg := range n.Operands {
+		if !arg.walk(check) {
+			return false
+		}
+	}
+	for _, arg := range n.Named {
+		if !arg.walk(check) {
+			return false
+		}
+	}
 	for _, part := range n.Parts {
 		if !part.walk(check) {
 			return false

@@ -44,6 +44,13 @@ func (s scope) helper(n Node) (any, error) {
 		}
 		call.Keywords[key] = value
 	}
+	if len(n.Operands)+len(n.Named) > 0 {
+		args, named, err := s.operands(n)
+		if err != nil {
+			return nil, err
+		}
+		call.Arguments, call.Keywords = args, named
+	}
 	return s.resolve(call)
 }
 

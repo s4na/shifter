@@ -26,13 +26,13 @@ func Inspect(root, sqlRoot string, pkg *gohandler.Package, plans []flows.Flow, e
 		}
 	}
 	if sqlRoot != "" {
-		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, plans, existing)
+		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, plans, existing, inputs.Inputs...)
 		if err != nil {
 			return nil, err
 		}
 		parts["sql_links"] = plan.Inspection{
 			Report: links,
-			Count:  len(links.Reads),
+			Count:  len(links.Reads) + len(links.Records),
 			Issues: len(links.Issues),
 			Generate: func(bool) (map[string][]byte, error) {
 				return sqllinks.Generate(links)

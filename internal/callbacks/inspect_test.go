@@ -59,6 +59,8 @@ func TestUnresolvedChainsBlockExecution(t *testing.T) {
 	cases := map[string]string{
 		"guard":       "before_action :load, if: -> { check }",
 		"external":    "include Unknown",
+		"combined":    "skip_before_action :login, only: :show, except: :show",
+		"inclusion":   "include Access",
 		"outside":     "before_action :save",
 		"parent":      "skip_before_action :absent",
 		"block":       "before_action { dangerous }",
@@ -75,6 +77,13 @@ func TestUnresolvedChainsBlockExecution(t *testing.T) {
 	files := map[string]string{
 		"extra.rb": `class ReopenController; end
 OutsideController.before_action :check
+module Access
+  extend ActiveSupport::Concern
+  def self.append_features(base)
+    super
+    base.before_action :check
+  end
+end
 module Cycle
   extend ActiveSupport::Concern
   include Cycle
@@ -94,6 +103,33 @@ module AmbiguousController::Shared; end`,
 	for _, c := range r.Chains {
 		if len(c.Issues) == 0 {
 			t.Fatal("accepted unresolved behavior", c)
+		}
+	}
+}
+
+func TestConditionalSkipsKeepTheRegistrationForLaterSkips(t *testing.T) {
+	files := map[string]string{"items.rb": `class ItemsController < ActionController::API
+  before_action :guard, :note
+  skip_before_action :guard, only: :show
+  skip_before_action :guard, only: :index
+end
+class OtherController < ItemsController
+  skip_before_action :guard
+  skip_before_action :guard, only: :show
+end`}
+	r, err := Inspect(files, []routes.Route{{Target: "items#show"}, {Target: "items#index"}, {Target: "items#edit"}, {Target: "other#show"}})
+	if err != nil || len(r.Chains) != 4 {
+		t.Fatal(r, err)
+	}
+	for i, c := range r.Chains {
+		if i == 3 {
+			if len(c.Issues) == 0 {
+				t.Fatal("second skip after removal", c)
+			}
+			continue
+		}
+		if len(c.Issues) != 0 || len(c.Steps) != []int{1, 1, 2}[i] || c.Steps[len(c.Steps)-1].Method != "note" {
+			t.Fatal(c)
 		}
 	}
 }

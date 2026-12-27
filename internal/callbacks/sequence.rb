@@ -19,6 +19,10 @@ class Sequence
     if options.key?("raise") && !options["raise"].is_a?(Prism::FalseNode)
       raise Unsupported, "unsupported skip options"
     end
+    # Rails merges both conditions into the original filter separately.
+    if operation == "skip" && options.key?("only") && options.key?("except")
+      raise Unsupported, "combined skip filters"
+    end
     active = applies?(options)
     guards = %w[if unless].filter_map do |condition|
       { condition:, method: symbol(options[condition]) } if options[condition]
@@ -28,7 +32,13 @@ class Sequence
       match = @entries.find { |entry| entry[:kind] == kind && entry[:method] == method }
       if operation == "skip"
         raise Unsupported, "skip without known callback" unless match || options.key?("raise")
-        @entries.delete(match) if active
+        # Conditional skips add conditions to the registration. A later
+        # skip still sees it, including on actions that no longer run it.
+        if options.key?("only") || options.key?("except")
+          match[:active] = false if match && active
+        else
+          @entries.delete(match)
+        end
       else
         @entries.delete(match)
         entry = { kind:, method:, file:, line: node.location.start_line, guards:, active: }

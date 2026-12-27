@@ -84,7 +84,8 @@ UTF-8 string written with `Write([]byte(...))`, `io.WriteString`,
 `http.NotFound` or `http.Redirect`. Redirects require a local path starting
 with one slash. A direct `Content-Type` setting or status before a text
 write can carry over. The scan follows nested blocks and ignores branches
-that already returned. If the paths reaching a write disagree on the status
+that already returned. It skips loops, switches, select statements and
+labeled statements, reporting uses of the response writer there. If the paths reaching a write disagree on the status
 or media type, the scan leaves that write for review.
 
 Review the whole handler even when there are no issues. The scan cannot

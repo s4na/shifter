@@ -192,17 +192,15 @@ func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) (prefix, bool) {
 			}
 			p = next
 			continue
-		}
-		ast.Inspect(stmt, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.BlockStmt:
-				s.block(x, h, p)
-				return false
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.LabeledStmt:
+			// Do not descend into arbitrary blocks. Loop control, switch tags,
+			// communication and jumps can change the writer before a response.
+			if s.usesWriter(stmt, h) {
+				s.issue(stmt, "unsupported control flow involving the response writer")
+				p.unknown = true
 			}
-			return true
-		})
+			continue
+		}
 		terminal := b == h.body
 		if i+1 < len(b.List) {
 			ret, ok := b.List[i+1].(*ast.ReturnStmt)

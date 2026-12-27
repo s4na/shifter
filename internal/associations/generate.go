@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"go/format"
 	"strings"
+
+	"github.com/s4na/shifter/internal/queries"
 )
 
 // Generate emits only the association reads selected by the static reader.
@@ -39,6 +41,7 @@ var statements=map[string]lookup{
 	seen := map[string]bool{}
 	for _, a := range report.Associations {
 		if a.Name == "" || seen[a.Name] || a.TargetTable == "" || a.TargetKey == "" ||
+			!queries.SQLiteSelect(a.SQL, 1) ||
 			!strings.HasPrefix(a.SQL, "SELECT * FROM ["+a.TargetTable+"] WHERE ["+a.TargetKey+"] = ?") {
 			return nil, fmt.Errorf("invalid association")
 		}

@@ -80,6 +80,11 @@ func TestAssociationReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bad := first
+	bad.SQL += "; DELETE FROM books"
+	if _, err := Generate(Report{Associations: []Association{bad}}, true); err == nil {
+		t.Fatal("accepted additional statement")
+	}
 	out := t.TempDir()
 	for name, src := range files {
 		put(t, out, name, string(src))

@@ -6,16 +6,21 @@ class RouteSyntaxError < StandardError; end
 module RouteRedirects
   private
 
-  def get_options(hash)
+  def route_options(hash, verb)
     options = {}
     hash.elements.each do |pair|
       raise RouteSyntaxError, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
       key = literal(pair.key)
       raise RouteSyntaxError, "duplicate route option" if options.key?(key)
       node = pair.value
-      options[key] = if (key == :to || key.is_a?(String)) &&
+      target = verb == :get && (key == :to || key.is_a?(String))
+      options[key] = if target && node.is_a?(Prism::LambdaNode)
+        rack_endpoint(node)
+      elsif target &&
           node.is_a?(Prism::CallNode) && !node.receiver && node.name == :redirect
         redirect_endpoint(node)
+      elsif key == :constraints && verb == :scope && node.is_a?(Prism::HashNode)
+        scope_constraints(node)
       else
         literal(node)
       end

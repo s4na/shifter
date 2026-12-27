@@ -53,8 +53,16 @@ type Report struct {
 // Registry keeps outbound Rails helpers out of the inbound router manifest.
 // Only partial application plans need them, never router round trips.
 type Registry struct {
+	Rack map[string]RackReply `json:"rack,omitempty"`
 	Report
 	NamedPaths map[string]string `json:"named_paths,omitempty"`
+}
+
+// RackReply retains a fixed response independently of the routing table.
+type RackReply struct {
+	Status      int    `json:"status"`
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
 }
 
 var (

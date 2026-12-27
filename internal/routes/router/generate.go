@@ -63,7 +63,7 @@ func InspectRegistry(direction, root string) (routes.Registry, error) {
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	out := routes.Registry{Report: routes.Report{Routes: []routes.Route{}, Issues: append([]routes.Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths}
+	out := routes.Registry{Report: routes.Report{Routes: []routes.Route{}, Issues: append([]routes.Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths, Rack: source.Rack}
 	for _, r := range source.Routes {
 		if !r.Portable() {
 			out.Issues = append(out.Issues, routes.Issue{File: r.File, Line: r.Line, Reason: "unsupported method or path for target router"})

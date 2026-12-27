@@ -11,6 +11,9 @@ import (
 //go:embed redirects.rb
 var redirects string
 
+//go:embed rack.rb
+var rack string
+
 //go:embed rails.rb
 var railsScript string
 
@@ -27,5 +30,5 @@ func Rails(root string) (routes.Registry, error) {
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	return ruby.Parse[routes.Registry]("Rails route analysis", redirects+"\n"+railsScript, files[file])
+	return ruby.Parse[routes.Registry]("Rails route analysis", redirects+"\n"+rack+"\n"+railsScript, files[file])
 }

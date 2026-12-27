@@ -111,10 +111,12 @@ func (g *goScan) scan(files []*ast.File) {
 	// Go orders package variable initializers by dependency. A call in the
 	// body of a stored closure is not itself a package initializer.
 	for _, init := range g.info.InitOrder {
-		if call, ok := ast.Unparen(init.Rhs).(*ast.CallExpr); ok && g.called(call) != nil {
-			direct[calleeID(call)] = true
-			initializers = append(initializers, call)
-		}
+		initializerCalls(init.Rhs, func(call *ast.CallExpr) {
+			if g.called(call) != nil {
+				direct[calleeID(call)] = true
+				initializers = append(initializers, call)
+			}
+		})
 	}
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -214,13 +216,47 @@ func (g *goScan) scan(files []*ast.File) {
 	}
 }
 
+// Visit nested calls in evaluation order. A stored function body and the
+// right operand of a short-circuit expression need not execute at startup.
+// References left unmarked are diagnosed by the indirect-reference pass.
+func initializerCalls(expr ast.Expr, visit func(*ast.CallExpr)) {
+	var stack []ast.Node
+	ast.Inspect(expr, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if v.Op == token.LAND || v.Op == token.LOR {
+				initializerCalls(v.X, visit)
+				return false
+			}
+		case nil:
+			last := len(stack) - 1
+			if c, ok := stack[last].(*ast.CallExpr); ok {
+				visit(c)
+			}
+			stack = stack[:last]
+			return false
+		}
+		stack = append(stack, n)
+		return true
+	})
+}
+
 func registration(c *ast.CallExpr) bool {
 	s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
 }
 
 func calleeID(c *ast.CallExpr) *ast.Ident {
-	switch f := ast.Unparen(c.Fun).(type) {
+	callee := ast.Unparen(c.Fun)
+	switch generic := callee.(type) {
+	case *ast.IndexExpr:
+		callee = ast.Unparen(generic.X)
+	case *ast.IndexListExpr:
+		callee = ast.Unparen(generic.X)
+	}
+	switch f := callee.(type) {
 	case *ast.Ident:
 		return f
 	case *ast.SelectorExpr:

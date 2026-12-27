@@ -287,6 +287,10 @@ func TestRouterInitializer(t *testing.T) {
 		routes, issues int
 	}{
 		{"var mux = setup()", 1, 0},
+		{"var mux = identity(setup())", 1, 0},
+		{"var muxes = []*Mux{setup()}", 1, 0},
+		{"var maybe = enabled && setup() != nil", 0, 1},
+		{"var mux = (setup() != nil) || enabled", 1, 0},
 		{"var mux = (setup)(); var alias = setup", 1, 1},
 		{"var deferred = func() { if enabled { setup() } }", 0, 1},
 		{"var deferred = func() { var inner = setup(); _ = inner }", 0, 1},
@@ -322,5 +326,20 @@ func setup(path string) *Mux {
 	report, err := Go(root)
 	if err != nil || len(report.Routes) != 2 || report.Routes[0].Path != "/one" || report.Routes[1].Path != "/two" || len(report.Issues) == 0 {
 		t.Fatal(err, report)
+	}
+}
+
+func TestDirectGenericRegistrationCalls(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "registrations.go", `package site
+type Mux struct{}
+var m Mux
+func install[T any](path string){m.HandleFunc("GET "+path, page)}
+func register[A, B any](path string){m.HandleFunc("GET "+path, page)}
+func setup() { install[int]("/one"); (register[string, int])("/two") }
+`)
+	r, err := Go(dir)
+	if err != nil || len(r.Routes) != 2 || len(r.Issues) != 0 || r.Routes[0].Path != "/one" || r.Routes[1].Path != "/two" {
+		t.Fatal(err, r)
 	}
 }

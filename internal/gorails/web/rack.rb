@@ -83,7 +83,11 @@ class ShiftedProgram
 
       headers[Headers.canonical(name)] = [go_string(value)] if value.is_a?(String)
     end
-    url = Address.new(go_string(env.fetch("PATH_INFO")), go_string(env.fetch("QUERY_STRING", "")))
+    # Rack's PATH_INFO is escaped. Go's URL.Path decodes it once, preserving literal plus signs.
+    path = env.fetch("PATH_INFO").b
+    raise Unsupported if path.match?(/%(?![0-9a-fA-F]{2})/)
+
+    url = Address.new(go_string(URI::DEFAULT_PARSER.unescape(path)), go_string(env.fetch("QUERY_STRING", "")))
     values = env.fetch("action_dispatch.request.path_parameters", {}).transform_keys(&:to_s).transform_values { |v| go_string(v.to_s) }
     Request.new(env.fetch("REQUEST_METHOD"), headers, url, env["rack.input"] || StringIO.new, values, go_string(env.fetch("HTTP_HOST", "")), Context.new)
   end

@@ -69,6 +69,8 @@ def complete_inventory?(checks)
     ./internal/gorails/compiler/TestFixedArrayCopies
     ./internal/gorails/TestHTTPRedirect
     ./internal/gorails/TestSignedIntegerConversions
+    ./internal/gorails/compiler/TestConstantArrayLength
+    ./internal/gorails/TestSum256ArrayValue
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   actual.sort == expected.sort
@@ -183,6 +185,18 @@ def mutation_checks
       before: "value.clamp(-limit, limit - 1)", after: "0",
       package: "./internal/gorails", test: "TestSignedIntegerConversions",
       assertion: /integers_test\.go:\d+: ParseInt\("128", 10, 8\): got 0 /
+    ),
+    Mutation.new(
+      file: "internal/gorails/compiler/script/length.go",
+      before: "if !schema.FixedArray(kind) {", after: "if kind != \"\" || !schema.FixedArray(kind) {",
+      package: "./internal/gorails/compiler", test: "TestConstantArrayLength",
+      assertion: /array_test\.go:\d+: unexpected evaluation: <nil> 0,0,1,2,2$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/compiler/signature/packages.go",
+      before: 'return []string{"[32]byte"}', after: "return nil",
+      package: "./internal/gorails", test: "TestSum256ArrayValue",
+      assertion: /sum256_test\.go:\d+: Sum256 array differs from Go: got "45 0 256 256/
     )
   ]
 end

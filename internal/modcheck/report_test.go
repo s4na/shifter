@@ -129,3 +129,23 @@ func TestRubyInheritanceCanCloseACycle(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestRubyReceiverGroups(t *testing.T) {
+	for _, c := range []struct {
+		body   string
+		groups int
+	}{
+		{"def self.first = second; def self.second = 42", 1},
+		{"def self.first = self.second; def second = 42", 2},
+		{"def self.first = @value; def second = @value", 2},
+		{"def first = self.second; def second = 42; def self.second = 42", 2},
+	} {
+		r, err := Inspect(map[string][]byte{"internal/sample.rb": []byte("class Sample; " + c.body + "; end")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lookup(t, r, "internal/sample.rb:Sample").Groups; got != c.groups {
+			t.Errorf("%s: got %d, want %d", c.body, got, c.groups)
+		}
+	}
+}

@@ -36,6 +36,10 @@ class Script
     node.location.end_line - node.location.start_line + 1
   end
 
+  def method_key(receiver, name)
+    receiver ? :"self.#{name}" : name
+  end
+
   def unit(name, body, node)
     methods, imports, edges, variables = {}, [], [], {}
     roots = [body]
@@ -44,7 +48,7 @@ class Script
       walk(root) do |part|
         case part
         when Prism::DefNode
-          key = part.receiver ? :"self.#{part.name}" : part.name
+          key = method_key(part.receiver, part.name)
           methods[key] = part
         when Prism::ConstantReadNode
           imports << @peers[part.slice] if @peers.key?(part.slice) && name != part.slice
@@ -56,13 +60,15 @@ class Script
       walk(method) do |part|
         case part
         when Prism::CallNode
-          if (!part.receiver || part.receiver.is_a?(Prism::SelfNode)) && methods.key?(part.name)
-            edges << [key, part.name]
+          if !part.receiver || part.receiver.is_a?(Prism::SelfNode)
+            target = method_key(method.receiver, part.name)
+            edges << [key, target] if methods.key?(target)
           end
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode
           # Sharing an instance variable also connects two methods.
-          variables[part.name] ||= key
-          edges << [key, variables[part.name]]
+          variable = [!method.receiver.nil?, part.name]
+          variables[variable] ||= key
+          edges << [key, variables[variable]]
         end
       end
     end

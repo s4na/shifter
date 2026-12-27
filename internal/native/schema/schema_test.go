@@ -112,6 +112,7 @@ func TestRejectEntireSchema(t *testing.T) {
 		{"[:garden_id, :area]", "[:garden_id, :missing]"},
 		{"[:garden_id, :area]", `"lower(area)"`},
 		{":area, default", ":id, default"},
+		{"t.integer :start_id", "t.integer :id\n    t.integer :start_id"},
 		{"foreign_key: true", "polymorphic: true"},
 		{"foreign_key: true", "foreign_key: {to_table: :other}"},
 		{"default: false", "default: 1"},

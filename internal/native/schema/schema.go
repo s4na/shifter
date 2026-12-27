@@ -95,6 +95,10 @@ func (d schema) sqlite() ([]byte, error) {
 			definitions[t.Name] = []string{`"id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL`}
 		}
 		for _, c := range t.Columns {
+			// The generated model uses id to identify a single row for updates.
+			if !t.Primary && c.Name == "id" {
+				return nil, errors.New("unsupported id column without a primary key")
+			}
 			if fields[c.Name] != "" {
 				return nil, errors.New("duplicate column")
 			}

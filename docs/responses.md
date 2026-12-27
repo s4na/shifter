@@ -54,8 +54,9 @@ editing the input.
   the app. It looks for direct calls in public controller methods without
   parameters. Explicit `public def` and changes like `public :show` count.
   The last visibility setting for a method wins. Shifter can follow calls
-  inside branches and simple `respond_to`
-  blocks. Each reported `key` identifies the file, line and byte column.
+  inside branches and simple `respond_to` blocks. A direct `alias` or
+  `undef` declaration leaves the controller for manual review.
+  Each reported `key` identifies the file, line and byte column.
   Review the controller and action. A call site can be unreachable.
 - `head` needs a constant status. Pass the selected format as
   `HeadFormat` (`html`, `json` or `text`) except for 204, 205 and 304.

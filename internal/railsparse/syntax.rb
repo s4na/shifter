@@ -36,7 +36,9 @@ module Syntax
   def controller_methods(nodes)
     definitions, visible, default = {}, {}, true
     nodes.each do |node|
-      if node.is_a?(Prism::DefNode) && !node.receiver
+      if node.is_a?(Prism::AliasMethodNode) || node.is_a?(Prism::UndefNode)
+        raise Unsupported, "controller aliases or removes methods"
+      elsif node.is_a?(Prism::DefNode) && !node.receiver
         visible[register_method(definitions, node)] = default
       elsif node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
         case node.name

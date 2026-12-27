@@ -93,6 +93,22 @@ end`)
 	}
 }
 
+func TestRailsRejectsAliasedOrRemovedResponseMethods(t *testing.T) {
+	dir := controllerSource(t, `class TilesController < ApplicationController
+  def custom_head(code); render plain: "custom"; end
+  alias head custom_head
+  def show; head 200; end
+end
+class NotesController < ApplicationController
+  def show; render plain: "note"; end
+  undef render
+end`)
+	r, err := Rails(dir)
+	if err != nil || len(r.Responses) != 0 || len(r.Issues) != 2 {
+		t.Fatal(err, r)
+	}
+}
+
 func TestRailsReportsUnsupportedValuesAndDestinations(t *testing.T) {
 	dir := controllerSource(t, `class TilesController < ApplicationController
   def show

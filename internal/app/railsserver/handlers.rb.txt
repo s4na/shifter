@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+# Bind only reviewed routes. Keys use the original method, path pattern and
+# target in shifter-project.json. Include authorization in each Rack handler.
+module ShiftedHandlers
+  HANDLERS = {}.freeze
+
+  def self.resolve(route, actions)
+    name = route.fetch("target")
+    return actions.fetch(name) unless name.start_with?("manual:")
+    key = [route.fetch("method"), route.fetch("path"), name.delete_prefix("manual:")]
+    HANDLERS.fetch(key) { ->(_env) { [501, {}, []] } }
+  end
+end

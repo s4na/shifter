@@ -10,7 +10,7 @@ import (
 
 func TestStaticBodyRemainsLiteral(t *testing.T) {
 	specs := []endpoint.Spec{{Status: 200, Kind: "text", Body: "#{answer}"}}
-	files, err := railsserver.Render(specs, true)
+	files, err := railsserver.Render(specs, endpoint.RenderOptions{GoOrigin: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,14 +24,14 @@ func TestGoReadsRequireAnExplicitFailureResponse(t *testing.T) {
 	if err := specs[0].Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if files, err := railsserver.Render(specs, true); err == nil || files != nil {
+	if files, err := railsserver.Render(specs, endpoint.RenderOptions{GoOrigin: true}); err == nil || files != nil {
 		t.Fatal("inferred a response for a database error")
 	}
 }
 
 func TestRailsHealthUsesTheFrameworkAction(t *testing.T) {
 	specs := []endpoint.Spec{{Status: 200, Kind: endpoint.RailsHealth}}
-	files, err := railsserver.Render(specs, false)
+	files, err := railsserver.Render(specs, endpoint.RenderOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestRailsHealthUsesTheFrameworkAction(t *testing.T) {
 	if !bytes.Contains(files["Gemfile"], []byte(`">= 8.1.4.1"`)) {
 		t.Fatal("expected the framework's Vary header behavior")
 	}
-	if _, err := railsserver.Render(specs, true); err == nil {
+	if _, err := railsserver.Render(specs, endpoint.RenderOptions{GoOrigin: true}); err == nil {
 		t.Fatal("unexpected Rails health endpoint in a Go source")
 	}
 }

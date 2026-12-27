@@ -1,0 +1,75 @@
+# Migrate an application in parts
+
+**English** · [日本語](projects.ja.md) · [Guides](README.md)
+
+Use `project` to create an editable server and a library for each supported
+part. Use [app](applications.md) for a reversible server. An edited project
+cannot be reversed automatically.
+
+## Try both directions
+
+Start with the [development tools](development.md) and a C compiler. The
+first build can download the Go SQLite driver. Review generated code before
+running it. These examples use the synthetic lamp apps.
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project to-go demo/rails
+"$out/shifter" project to-go demo/rails "$out/server"
+(cd "$out/server" && go build ./...)
+"$out/shifter" project --schema demo/go/schema.sql to-rails demo/go "$out/api"
+(cd "$out/api" && ruby -r ./parts -e 'puts ShiftedRecords, ShiftedQueries')
+```
+
+Expect two translated handlers in each direction. The Go build checks the
+server and the libraries under `parts/`. The last command prints
+`ShiftedRecords` and `ShiftedQueries`. The [server guide](applications.md)
+explains how to supply a disposable database and run the server.
+
+## Read the report first
+
+With no output directory, the command prints JSON. Inspect
+`application.routes`, `application.endpoints` and `application.issues` together.
+Only endpoints have a complete handler. Each entry in `parts` lists the
+converted count, issue count and report for one layer. The same issue may
+affect several layers. Do not add these counts together.
+
+- For Rails, point to the app root. Shifter checks for the standard schema,
+  models and controllers. It can produce [records](records.md),
+  [queries](queries.md), [association reads](associations.md) and
+  [input filters](parameters.md).
+- For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
+  to select a different package for standalone queries and
+  [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions.
+  Use a regular file. These options do not connect separate packages into a handler.
+- For a named Go [route table](routes.md), use `--table NAME`. This replaces
+  registration discovery. Every entry needs an explicit implementation.
+- Shifter skips absent optional inputs. An available layer with no usable
+  operation has no library. Its diagnostics stay in the report.
+
+## Connect the remaining handlers
+
+Give a fresh destination to save the server, `parts/` and
+`shifter-project.json`. The report contains source details. Keep the whole
+directory private. An error exits **1**. Inspection exits **0** even with
+issues. Generation stops on issues unless you put `--partial` after `project`.
+Partial output can contain zero translated handlers. At least one route is
+required. Omitted route declarations may change which handler runs. Check
+registration order before using partial output.
+
+An unresolved route returns **501** until you provide its implementation.
+Bind by the original HTTP verb, path pattern and target in the report.
+
+- In Go, add a `Binding` and an `http.Handler` to the map in `handlers.go`.
+  Libraries can be imported from `example.invalid/translated/parts/` followed
+  by the layer name.
+- In Rails, add a Rack application under the three-element key in
+  `config/handlers.rb`. Load `parts.rb` from the project root to use the
+  generated libraries, if present. Set up the Active Record connection and
+  transaction explicitly.
+
+Supply authorization, middleware, error handling and side effects yourself
+for these routes. Libraries are independent operations. Never connect one
+directly to a public route without checking the original conditions.
+Compare responses and stored data with isolated fixtures before deployment.

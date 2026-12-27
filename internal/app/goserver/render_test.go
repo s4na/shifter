@@ -10,7 +10,7 @@ import (
 
 func TestNoDatabaseForPlainResponse(t *testing.T) {
 	specs := []endpoint.Spec{{Status: 200, Kind: "text", Body: "hi\nthere"}}
-	files, err := goserver.Render(specs, false)
+	files, err := goserver.Render(specs, endpoint.RenderOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestNoDatabaseForPlainResponse(t *testing.T) {
 
 func TestRailsHealthUsesOneHandlerAcrossAliases(t *testing.T) {
 	check := endpoint.Spec{Kind: endpoint.RailsHealth, Status: 200}
-	files, err := goserver.Render([]endpoint.Spec{check, check}, false)
+	files, err := goserver.Render([]endpoint.Spec{check, check}, endpoint.RenderOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestRailsHealthUsesOneHandlerAcrossAliases(t *testing.T) {
 		bytes.Count(files["main.go"], []byte("http.HandlerFunc(app.railsHealth)")) != 2 {
 		t.Fatal("expected two registrations of the standard health handler")
 	}
-	if _, err := goserver.Render([]endpoint.Spec{check}, true); err == nil {
+	if _, err := goserver.Render([]endpoint.Spec{check}, endpoint.RenderOptions{GoOrigin: true}); err == nil {
 		t.Fatal("unexpected Rails health endpoint in a Go source")
 	}
 }

@@ -11,6 +11,9 @@ import (
 	"github.com/s4na/shifter/internal/params"
 )
 
+//go:embed handlers.go.txt
+var handlers string
+
 //go:embed server.go.txt
 var goServer string
 
@@ -38,7 +41,8 @@ const driverVersion = "github.com/mattn/go-sqlite3 v1.14.55"
 const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=\n" + driverVersion + "/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=\n"
 
 // Render creates the server files. The caller supplies routing separately.
-func Render(endpoints []endpoint.Spec, goOrigin bool) (map[string][]byte, error) {
+func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[string][]byte, error) {
+	goOrigin := target.GoOrigin
 	files := map[string][]byte{}
 	var bindings, actions strings.Builder
 	database, writes, health := false, false, false
@@ -106,7 +110,20 @@ h,err:=build(db)`
 	if goOrigin {
 		suffix = `+"\n"`
 	}
+	manual := ""
+	if len(endpoints) == 0 {
+		build = ""
+	}
+	if target.Manual {
+		files["handlers.go"] = []byte(handlers)
+		manual = `if original,ok:=strings.CutPrefix(route.Target,"manual:");ok {
+ route.Target=original
+ return manualHandler(route),nil
+ }
+`
+	}
 	source := strings.NewReplacer(
+		"// manual bindings\n", manual,
 		"/* optional fields */", fields, "// build application", build, "// select handler", choose,
 		"/* JSON suffix */", suffix, "// database imports", imports, "// bindings", bindings.String(),
 		"// open database", open,

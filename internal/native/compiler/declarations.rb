@@ -25,8 +25,28 @@ module Declarations
     end
   end
 
+  # Framework-owned construction and dispatch are implemented by the
+  # generated host. Never accept an override the host would silently bypass.
+  def check_framework_overrides(owner, members)
+    controller = controller?(owner)
+    return unless controller || model?(owner)
+    members.grep(Prism::DefNode).each do |member|
+      hooks = if member.receiver
+        controller ? %i[new allocate action dispatch action_methods make_response!] : %i[new allocate instantiate instantiate_instance_of]
+      elsif controller
+        %i[initialize dispatch process process_action send_action action_name= set_request! set_response!
+           run_callbacks _run_process_action_callbacks rescue_with_handler]
+      else
+        %i[initialize init_with init_with_attributes save save! valid? create_or_update
+           _create_record _update_record destroy destroy_row _delete_row]
+      end
+      reject(member, "unsupported framework override") if hooks.include?(member.name)
+    end
+  end
+
   def install(owner, members)
     return if @abstract.key?(owner)
+    check_framework_overrides(owner, members)
     model(owner, members) if model?(owner)
     members.each do |node|
       case node

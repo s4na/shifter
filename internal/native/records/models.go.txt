@@ -7,6 +7,7 @@ type modelSpec struct {
 	columns          map[string]string
 	primary          []string
 	pending          map[*object]bool
+	dirty, beforeTx  originalValues
 }
 
 type modelLink struct {
@@ -120,6 +121,7 @@ func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b 
 		ormCheck(x.persisted && len(args) == 0 && b == nil && x.originalID == ormAttr(x, m.pk))
 		r := &relation{v: c.v, model: m}
 		x.attrs = r.find(x.originalID).attrs
+		delete(m.dirty, x)
 		delete(m.loaded, x)
 		return x, true
 	}

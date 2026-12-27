@@ -57,6 +57,7 @@ func (v *vm) finishRecords(committed bool) {
 				x.persisted, x.attrs.frozen = saved, !saved
 			}
 		}
+		m.finishUpdates(committed)
 		m.pending = nil
 	}
 }

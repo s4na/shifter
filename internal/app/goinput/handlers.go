@@ -26,7 +26,7 @@ func readHandlers(root string, registered []routes.Route, selects []queries.Quer
 
 		ep := command.Analyze(pkg, handler)
 		if ep == nil {
-			ep = reply.Static(pkg, handler)
+			ep = reply.Standalone(pkg, handler)
 		}
 		if ep == nil {
 			ep = read.Analyze(pkg, handler, selects)

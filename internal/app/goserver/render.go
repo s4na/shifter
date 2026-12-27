@@ -84,6 +84,12 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
 		case "text":
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
+		case endpoint.GoJSONObject:
+			parts := e.JSONObject.Chunks()
+			for i, part := range parts {
+				parts[i] = fmt.Sprintf("%q", part)
+			}
+			fmt.Fprintf(&set.actions, "send(w,%d,%q,%s)\n", e.Status, e.MediaType(), strings.Join(parts, "+time.Now().UTC().Format(time.RFC3339)+"))
 		case "json":
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
 		}

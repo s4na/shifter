@@ -30,7 +30,7 @@ func setup(){
 		if reason != "" {
 			t.Fatal(reason)
 		}
-		ep := reply.Static(pkg, h)
+		ep := reply.Standalone(pkg, h)
 		if i == 0 && (ep == nil || ep.Body != false || ep.Status != 200) || i == 1 && ep != nil {
 			t.Fatal(path, ep)
 		}

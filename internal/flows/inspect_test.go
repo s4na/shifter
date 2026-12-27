@@ -48,7 +48,7 @@ func TestComparisonsUseOnlyImmediateAssignments(t *testing.T) {
 		if err!=nil { panicReply(w);return }
 		if ok:=allowed();!ok { http.NotFound(w,r);return }
 		if value:=name();value=="hero" { render(w);return } else if r.Method=="HEAD" { trace() }
-		if err:=second();err!=nil{ finish(w);return }
+		if err:=second();nil!=err{ finish(w);return }
 		finish(w)
 `))
 	if len(report.Flows) != 1 || len(report.Issues) != 0 {
@@ -112,17 +112,35 @@ func setup(m *http.ServeMux){
 	m.HandleFunc("POST /next",show)
 }
 func show(w http.ResponseWriter,r *http.Request){
-	if r.Method=="GET"{ return }
+	if http.MethodGet==r.Method{ return }
 }`)
 	if len(r.Issues) != 2 || len(r.Flows) != 1 {
 		t.Fatal(r)
 	}
 	f := r.Flows[0]
+	if f.Steps[0].Op != "method" || f.Steps[0].Value != "GET" {
+		t.Fatal(f)
+	}
 	if f.Binding[0] != "POST" || len(f.Hooks) != 2 || len(f.Steps) != 2 || f.Steps[0].Then[0].Op != "finish" || f.Steps[1].Op != "finish" {
 		t.Fatal(f)
 	}
 	files, err := flows.Generate(r)
 	if err != nil || strings.Contains(string(files["flows.rb"]), "require_relative") {
 		t.Fatal("unexpected response dependency")
+	}
+}
+
+func TestBooleanComparisonDoesNotUseRubyTruthiness(t *testing.T) {
+	r, _ := scan(t, one(`
+		if ok:=first();false == ok{deny(w);return}
+		if ok:=second();!(ok!=true){allow(w);return}
+		deny(w)
+	`))
+	if len(r.Flows) != 1 {
+		t.Fatal(r)
+	}
+	steps := r.Flows[0].Steps
+	if steps[0].Op != "bool" || !steps[0].Not || steps[1].Op != "bool" || steps[1].Not {
+		t.Fatal(steps)
 	}
 }

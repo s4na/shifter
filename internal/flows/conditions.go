@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/s4na/shifter/internal/routes/gohandler"
+	"github.com/s4na/shifter/internal/routes/registration"
 )
 
 // Only compare a named result of the immediately preceding assignment.
@@ -25,17 +26,23 @@ func (b *builder) comparison(x ast.Expr, previous ast.Stmt) (Step, bool) {
 		}
 		test.Not = invert != (cmp.Op == token.NEQ)
 		x = ast.Unparen(cmp.X)
+		y := ast.Unparen(cmp.Y)
+		if b.requestMethod(y) || b.literal(x) {
+			x, y = y, x
+		}
 		if b.method && b.requestMethod(x) {
-			method, ok := b.String(cmp.Y)
+			method, ok := registration.Constant(&b.Info, y)
 			if !ok || !utf8.ValidString(method) {
 				return Step{}, false
 			}
 			test.Op, test.Value = "method", method
 			return test, true
 		}
-		if b.Same(cmp.Y, types.Universe.Lookup("nil")) {
+		if b.Same(y, types.Universe.Lookup("true")) || b.Same(y, types.Universe.Lookup("false")) {
+			test.Not = test.Not != b.Same(y, types.Universe.Lookup("false"))
+		} else if b.Same(y, types.Universe.Lookup("nil")) {
 			test.Op = "nil"
-		} else if text, ok := b.String(cmp.Y); ok && utf8.ValidString(text) {
+		} else if text, ok := b.String(y); ok && utf8.ValidString(text) {
 			test.Op, test.Value = "text", text
 		} else {
 			return Step{}, false
@@ -54,6 +61,18 @@ func (b *builder) comparison(x ast.Expr, previous ast.Stmt) (Step, bool) {
 		}
 	}
 	return Step{}, false
+}
+
+func (b *builder) literal(x ast.Expr) bool {
+	if _, ok := b.String(x); ok {
+		return true
+	}
+	for _, name := range []string{"nil", "true", "false"} {
+		if b.Same(x, types.Universe.Lookup(name)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *builder) requestMethod(x ast.Expr) bool {

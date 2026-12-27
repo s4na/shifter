@@ -94,8 +94,9 @@ propagate to the caller.
 
 Only ordinary Go registrations with one local handler and at most one
 local wrapper are considered. Shifter can keep `if`, `else if`, `else`
-and `return`. It can compare the request method with a string or check
-a variable from the immediately preceding assignment. More complex
+and `return`. It can compare the request method with a string or a
+standard Go constant such as `http.MethodGet`. It can check the result
+of the preceding assignment against nil, a boolean or a string. More complex
 conditions need a predicate hook. A plan requires at least one branch
 and at least one supported comparison or fixed reply.
 

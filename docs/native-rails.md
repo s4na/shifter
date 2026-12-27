@@ -7,6 +7,10 @@ Shifter parses Go files without installing their modules or starting the
 application. It writes Ruby methods and closures, route declarations, a
 Rack entry point and runtime adapters. The result runs without Go.
 
+Use [the dry run](native.md#find-blockers-before-writing-files) with
+`native --audit to-rails` and the package directory to inspect startup
+and registration problems without creating a Rails project.
+
 ## Try three routes
 
 Start in the repository root with the [development tools](development.md).

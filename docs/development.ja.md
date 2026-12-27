@@ -24,6 +24,8 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | 関数を書いたファイル | `to-ruby` または `to-go` | 変換したソースを標準出力に表示 |
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
+| 変換前のサーバー | [`native --audit`](native.ja.md#出力前に変換が止まる箇所を調べる) | 変換が止まる箇所を示す JSON |
+| Rails のスキーマ | [`schema to-sqlite`](native.ja.md#スキーマだけを変換する) | 新しい DB を作る SQL |
 | Rails の API | [`native to-go`](native.ja.md) | 各ルートの処理を含む Go サーバー |
 | Go の ServeMux | [`native to-rails`](native-rails.ja.md) | ハンドラーとその依存処理を含む Rails API |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
@@ -91,6 +93,7 @@ make check-mutations
 Go は `-overlay` で一時ファイルを読み込むので、作業中のコードは変わりません。
 数値のパスパラメーター、`action_name` の上書き、接頭辞付きのパスパラメーターと書き込み時の引数名の衝突を調べます。
 埋め込みテンプレートの合計サイズの上限と、解析エラーを判定する条件に含まれる副作用も検査します。
+診断結果から失敗したアクションを消す変更や、スキーマの出力を空にする変更も試します。
 
 すべてに `killed` と表示されれば、テストが想定した箇所で失敗し、変更を検出できています。
 `survived` は変更してもテストが通ったことを示します。

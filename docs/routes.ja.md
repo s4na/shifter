@@ -44,6 +44,11 @@ Rails の元のソースを読むときは、`routes`、`app`、`project`、`nat
 選択は `routes.json` の `production: true` に残ります。復元時はオプションを外します。
 指定しなければ、元のソースの環境分岐は従来どおり要確認です。
 
+Rails のルートを展開するとき、`config/initializers/inflections.rb` があればテキストとして読みます。
+`ActiveSupport::Inflector.inflections` のブロック内に英語の `irregular` と `acronym` の規則をリテラルで記述できます。
+同じファイルに未対応の処理があると生成を止めます。[一括変換](native.ja.md)ではコントローラー、
+モデル、外部キーにも同じ規則を使います。初期化ファイルは実行しません。
+
 ## Go のルート表を読む
 
 Rails 形式のパスが Go の構造体のスライスに並んでいる場合は、

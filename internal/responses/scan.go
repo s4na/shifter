@@ -1,4 +1,4 @@
-// Package responses extracts individual constant HTTP responses. Choosing
+// Package responses extracts individual HTTP responses and JSON bodies. Choosing
 // when to send one, including authorization, remains the caller's job.
 package responses
 
@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/token"
 
+	"github.com/s4na/shifter/internal/gojson"
 	"github.com/s4na/shifter/internal/routes/gohandler"
 	"github.com/s4na/shifter/internal/routes/registration"
 )
@@ -20,15 +21,16 @@ type Binding struct {
 }
 
 type Response struct {
-	Key         string    `json:"key"`
-	File        string    `json:"file"`
-	Line        int       `json:"line"`
-	Column      int       `json:"column"`
-	Kind        string    `json:"kind"`
-	Status      int       `json:"status"`
-	Value       string    `json:"value,omitempty"`
-	ContentType string    `json:"content_type,omitempty"`
-	Bindings    []Binding `json:"bindings"`
+	Key         string        `json:"key"`
+	File        string        `json:"file"`
+	Line        int           `json:"line"`
+	Column      int           `json:"column"`
+	Kind        string        `json:"kind"`
+	Status      int           `json:"status"`
+	Value       string        `json:"value,omitempty"`
+	ContentType string        `json:"content_type,omitempty"`
+	Bindings    []Binding     `json:"bindings"`
+	JSONObject  gojson.Object `json:"json_object,omitempty"`
 }
 
 type Issue struct {
@@ -176,7 +178,12 @@ func (s *scanner) record(stmt ast.Stmt, h gohandler.Handler, pre prefix) {
 	}
 	if !pre.apply(&r) {
 		s.issue(stmt, "earlier response writes or unknown response headers")
-		return
+		if r.Kind != "json_object" {
+			return
+		}
+		// A caller can still inspect and emit the JSON bytes without
+		// assuming the earlier writes succeeded or the status is 200.
+		r.Kind, r.Status = "json_body", 0
 	}
 	p := s.Pos.PositionFor(stmt.Pos(), false)
 	r.File, r.Line, r.Column = p.Filename, p.Line, p.Column

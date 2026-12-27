@@ -8,11 +8,19 @@ RESPONSE_DATA
 SHIFTER_JSON
   private_constant :DATA
 
+  def self.json_body(key)
+    first, last = DATA.fetch(key).fetch("OBJECT")
+    return first.dup unless last
+    first + Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ") + last
+  end
+
   def self.fetch(key)
     variants = DATA.fetch(key)
+    raise KeyError, "only the JSON body is known" unless variants.key?("GET")
     lambda do |env|
       method = env.fetch("REQUEST_METHOD")
       status, headers, body = variants.fetch(%w[GET HEAD].include?(method) ? method : "POST")
+      body = [json_body(key)] if method != "HEAD" && variants.key?("OBJECT")
       [status, headers.dup, body.dup]
     end
   end

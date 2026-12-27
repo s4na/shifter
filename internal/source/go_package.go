@@ -2,6 +2,7 @@ package source
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 )
@@ -16,12 +17,25 @@ type GoPackage struct {
 }
 
 func InspectGo(root string) (*GoPackage, error) {
+	return inspectGo(root, parser.SkipObjectResolution)
+}
+
+// InspectGoDeclarations retains local ast.Objects for the handler compiler.
+// Bindings and route positions refer to the same parse of each source file.
+func InspectGoDeclarations(root string) (*GoPackage, error) {
+	return inspectGo(root, parser.ParseComments)
+}
+
+func inspectGo(root string, mode parser.Mode) (*GoPackage, error) {
 	s := &GoPackage{Pos: token.NewFileSet(), funcs: map[types.Object]*ast.FuncDecl{}}
-	files, err := GoFiles(root, s.Pos)
+	files, err := goFiles(root, s.Pos, mode)
 	if err != nil {
 		return nil, err
 	}
 	s.Info = types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	if mode&parser.SkipObjectResolution == 0 {
+		s.Info.Selections = map[*ast.SelectorExpr]*types.Selection{}
+	}
 	cfg := types.Config{Error: func(error) {}}
 	cfg.Check("input", s.Pos, files, &s.Info)
 	for _, file := range files {

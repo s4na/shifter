@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/s4na/shifter/internal/routes/registration"
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -118,7 +119,7 @@ func (g *goScan) tableEntry(lit *ast.CompositeLit, row *types.Struct) {
 			g.issue(lit, "unknown or ambiguous route field")
 			return
 		}
-		v, ok := g.literal(pair.Value, nil)
+		v, ok := registration.Constant(&g.info, pair.Value)
 		if !ok || !validText(v) {
 			g.issue(lit, "expected nonempty constant route fields")
 			return

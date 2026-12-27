@@ -181,6 +181,15 @@ that already returned. It skips loops, switches, select statements and
 labeled statements, reporting uses of the response writer there. If the paths reaching a write disagree on the status
 or media type, the scan leaves that write for review.
 
+For `if !check(w, input) { return }`, Shifter can keep a fixed reply
+after the check. It looks for one direct use of the writer in the helper,
+in a call followed immediately by `return false` in the same block.
+The name `false` must refer to the built-in constant. Named results, nested functions, deferred calls, goroutines, labels
+and jump statements in the helper rule this out. Earlier writer effects
+still apply on success. The refusal stays in `issues`. Implement the check
+and refusal yourself, or use the [project hook](flows.md#handle-a-check-and-an-early-return-together)
+to supply both.
+
 Review the whole handler even when there are no issues. The scan cannot
 tell which branches run or prove that nothing else wrote to the response.
 Keep authentication, authorization, cookies, other headers, database

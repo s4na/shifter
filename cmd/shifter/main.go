@@ -16,14 +16,14 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) > 0 && (args[0] == "routes" || args[0] == "records" || args[0] == "queries") {
+	if len(args) > 0 && (args[0] == "routes" || args[0] == "records" || args[0] == "queries" || args[0] == "mutations") {
 		return convertLayer(args[0], args[1:])
 	}
 	if len(args) == 3 && (args[0] == "to-rails" || args[0] == "to-go") {
 		return convertAPI(args[0], args[1], args[2])
 	}
 	if len(args) != 2 || (args[0] != "to-ruby" && args[0] != "to-go") {
-		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ\n        shifter (routes | records | queries) [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]")
+		return fmt.Errorf("使い方: shifter (to-ruby | to-go) 入力ファイル\n        shifter (to-rails | to-go) 入力ディレクトリ 新規ディレクトリ\n        shifter (routes | records | queries) [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]\n        shifter mutations [--partial] to-rails 入力 [新規ディレクトリ]")
 	}
 	source, err := os.ReadFile(args[1])
 	if err != nil {

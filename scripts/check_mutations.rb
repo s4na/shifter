@@ -86,6 +86,9 @@ def complete_inventory?(checks)
     ./internal/native/inspection/TestAuditRelatedRoutes
     ./internal/native/inspection/TestAuditUnexpandedBrowserReply
     ./internal/native/inspection/TestAuditOwnActionWithIncompleteModules
+    ./internal/native/inspection/TestUnresolvedModuleCannotMakeAController
+    ./internal/native/TestAttributesRequirePlainClasses
+    ./internal/native/TestPrivateAttributeReceiver
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   distinct = checks.uniq { |check| [check.file, check.before, check.after] }
@@ -303,6 +306,24 @@ def mutation_checks
       before: "@methods, @omitted = methods, omitted", after: "@omitted = omitted",
       package: "./internal/native/inspection", test: "TestAuditOwnActionWithIncompleteModules",
       assertion: /impact_test\.go:\d+: incorrect direct action audit: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: "uncertain = controller?(owner) && chain.any?", after: "uncertain = chain.any?",
+      package: "./internal/native/inspection", test: "TestUnresolvedModuleCannotMakeAController",
+      assertion: /impact_test\.go:\d+: missed invalid controller: /
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/declarations.rb",
+      before: 'if lookup(owner, false, key) || lookup(owner, false, "#{key}=")', after: "if false",
+      package: "./internal/native", test: "TestAttributesRequirePlainClasses",
+      assertion: /attributes_test\.go:\d+: accepted unsupported attribute owner$/
+    ),
+    Mutation.new(
+      file: "internal/native/engine/dispatch.go.txt",
+      before: "if !implicit && !def.public {", after: "if !implicit && !def.public && recv != c.self {",
+      package: "./internal/native", test: "TestPrivateAttributeReceiver",
+      assertion: /arguments_test\.go:\d+: unexpected response: 200 "\[5,\[5,9\]\]"$/
     )
   ]
 end

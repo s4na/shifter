@@ -8,7 +8,7 @@ Shifter は Go と Ruby の関数、Go と Rails の GET API を双方向に変�
 
 [SQLite を読む Web アプリの移植例](demo/README.md) では、実際に生成した3つの処理を手書きのハンドラーにつなぎ、両言語で同じリクエストを試せます。
 
-[Rails から Go の HTTP サーバーを生成する](APPLICATIONS.md) 手順では、SQLite の検索や 404 の分岐を含むハンドラーも自動で変換できます。
+[Rails と Go の間で HTTP サーバーを変換する](APPLICATIONS.md) 手順では、SQLite の検索や 404 の分岐を含むハンドラーも自動で変換できます。
 
 ## 4通りの往復を試す
 

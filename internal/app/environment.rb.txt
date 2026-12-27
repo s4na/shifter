@@ -1,0 +1,24 @@
+# frozen_string_literal: true
+
+require "rails"
+require "action_controller/railtie"
+# database
+
+class ShiftedApp < Rails::Application
+  config.root = File.expand_path("..", __dir__)
+  config.load_defaults 8.1
+  config.eager_load = false
+  config.api_only = true
+  config.logger = Logger.new($stderr)
+  config.log_level = :warn
+  config.secret_key_base = SecureRandom.hex(64)
+end
+
+require_relative "../app/controllers/shifted_controller"
+
+actions = {
+  # endpoints
+  "unsupported" => ->(_env) { [501, {}, []] }
+}.freeze
+Rails.application.config.x.shifted_resolver = ->(route) { actions.fetch(route.fetch("target")) }
+Rails.application.initialize!

@@ -16,6 +16,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | 自分で書いた HTTP ハンドラーをつなぐ | [ルート](routes.ja.md) |
 | 主キーで 1 行取り出す | [SQLite のレコード](records.ja.md) |
 | モデルのスコープや SELECT 文を移す | [SQLite の検索](queries.ja.md) |
+| トランザクション内で書き込みを試す | [SQLite の書き込み](mutations.ja.md) |
 | 各処理のつなぎ方を知る | [照明のデモを動かす](../demo/README.ja.md) · [結果を読む](demo.ja.md) |
 
 ## 結果を確かめる

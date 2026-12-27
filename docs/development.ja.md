@@ -25,10 +25,11 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-do
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
-| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
+| Go の SQLite 書き込み | `mutations to-rails` | レポートまたは Ruby のアダプター |
+| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`mutations`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
 
 各コマンドの前に `go run ./cmd/shifter` を付けます。
-`app`、`routes`、`records`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。
+`app`、`routes`、`records`、`mutations`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。
 解析に成功すると、`issues` に注意点が残っていても終了コードは **0** です。先にレポートを確認してください。
 
 存在しないディレクトリを出力先として追加するとファイルを生成します。

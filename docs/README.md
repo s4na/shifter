@@ -16,6 +16,7 @@ if you already have Go and Ruby.
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Read one row by primary key | [SQLite records](records.md) |
 | Move a model scope or a SELECT statement | [SQLite queries](queries.md) |
+| Try a database write in a transaction | [SQLite writes](mutations.md) |
 | See how these pieces fit together | [Run the lamp demo](../demo/README.md) · [Inspect its results](demo.md) |
 
 ## Check your results

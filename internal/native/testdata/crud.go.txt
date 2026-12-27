@@ -1,0 +1,79 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"testing"
+)
+
+type stampRow struct {
+	ID     int
+	Shade  string
+	Copies int
+}
+
+func savedStamps(t *testing.T, db *sql.DB) []stampRow {
+	t.Helper()
+	rows, err := db.Query("SELECT id, shade, copies FROM stamps ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var result []stampRow
+	for rows.Next() {
+		var row stampRow
+		if err := rows.Scan(&row.ID, &row.Shade, &row.Copies); err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestCRUD(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(initialSchema); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHandler(db, "sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("crud.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Method, Path string
+		Body, Reply  json.RawMessage
+		Status       int
+		Rows         []stampRow
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for i, step := range cases {
+		req := httptest.NewRequest(step.Method, step.Path, bytes.NewReader(step.Body))
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if out.Code != step.Status || !bytes.Equal(out.Body.Bytes(), step.Reply) {
+			t.Fatalf("step %d returned %d %q", i, out.Code, out.Body.String())
+		}
+		if got := savedStamps(t, db); !slices.Equal(got, step.Rows) {
+			t.Fatalf("step %d stored %v, want %v", i, got, step.Rows)
+		}
+	}
+}

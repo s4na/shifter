@@ -17,6 +17,9 @@ type relation struct {
 }
 
 func ormHash(x any) *dict {
+	if params, ok := x.(interface{ permittedAttributes() *dict }); ok {
+		return params.permittedAttributes()
+	}
 	d, ok := x.(*dict)
 	ormCheck(ok && d != nil)
 	return d
@@ -158,7 +161,7 @@ func (r *relation) records() *list {
 		for i, key := range cols {
 			d.Put(key, values[i])
 		}
-		*out = append(*out, &object{name: r.model.owner, attrs: d, persisted: true, primary: r.model.pk})
+		*out = append(*out, &object{name: r.model.owner, attrs: d, persisted: true, primary: r.model.pk, originalID: d.Data[r.model.pk]})
 	})
 	for _, name := range r.includes {
 		r.preload(out, name)

@@ -1,0 +1,91 @@
+package main
+
+import (
+	"strings"
+	"time"
+)
+
+func (r *relation) integerKey() string {
+	columns := r.primaryColumns()
+	ormCheck(len(columns) == 1 && columns[0] == r.model.pk)
+	kind := r.model.columns[columns[0]]
+	kind, _, _ = strings.Cut(kind, "(")
+	kind, _, _ = strings.Cut(kind, " ")
+	switch kind {
+	case "INTEGER", "INT", "BIGINT", "SMALLINT", "MEDIUMINT":
+	default:
+		ormCheck(false)
+	}
+	return columns[0]
+}
+
+// Unlike bulk insert, create! never ignores a duplicate and fills in nil
+// timestamps from the application clock. An empty hash may use defaults.
+func (r *relation) createSQL(data *dict, pk string) (string, []any, any) {
+	var keys []string
+	values := map[string]any{}
+	if len(data.Keys) > 0 {
+		keys, values = ormAttributes(data)
+	}
+	if id := values[pk]; id != nil {
+		n, integer := id.(int64)
+		ormCheck(integer && (n != 0 || r.v.dialect != "mysql"))
+	}
+	now := time.Now().UTC()
+	for _, name := range ormTimestamps {
+		kind, column := r.model.columns[name]
+		if column && values[name] == nil {
+			if _, present := values[name]; !present {
+				keys = append(keys, name)
+			}
+			values[name] = ormTimeValue(now, kind)
+		}
+	}
+	var args []any
+	var fields, binds []string
+	for _, name := range keys {
+		_, known := r.model.columns[name]
+		ormCheck(known)
+		args = append(args, ormCastText(values[name], r.model.columns[name]))
+		fields = append(fields, ormQuote(name))
+		binds = append(binds, "?")
+	}
+	clause := " (" + strings.Join(fields, ", ") + ") VALUES (" + strings.Join(binds, ", ") + ")"
+	table := ormQuote(r.model.table)
+	if r.v.dialect == "mysql" {
+		return "INSERT INTO " + table + clause, args, values[pk]
+	}
+	if len(keys) == 0 {
+		clause = " DEFAULT VALUES"
+	}
+	// OR ABORT also overrides table-level IGNORE or REPLACE policies.
+	return "INSERT OR ABORT INTO " + table + clause + " RETURNING " + ormQuote(pk), args, values[pk]
+}
+
+func (r *relation) strictInsert(data *dict) int64 {
+	pk := r.integerKey()
+	query, args, explicit := r.createSQL(data, pk)
+	db := r.v.ormDB()
+	var id int64
+	if r.v.dialect == "mysql" {
+		result, err := db.ExecContext(r.v.ctx, query, args...)
+		ormCheck(err == nil)
+		n, err := result.RowsAffected()
+		ormCheck(err == nil && n == 1)
+		id, err = result.LastInsertId()
+		ormCheck(err == nil)
+		if id == 0 && explicit != nil {
+			id = explicit.(int64)
+		}
+		ormCheck(id != 0)
+	} else {
+		rows, err := db.QueryContext(r.v.ctx, query, args...)
+		ormCheck(err == nil)
+		defer rows.Close()
+		ormCheck(rows.Next() && rows.Scan(&id) == nil)
+		ormCheck(!rows.Next() && rows.Err() == nil)
+	}
+	ormCheck(explicit == nil || explicit == id)
+	r.v.forgetAssociations()
+	return id
+}

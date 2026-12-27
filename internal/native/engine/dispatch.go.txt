@@ -10,10 +10,11 @@ import (
 
 type klass string
 type object struct {
-	name      string
-	attrs     *dict
-	persisted bool
-	primary   string
+	name       string
+	attrs      *dict
+	persisted  bool
+	primary    string
+	originalID any
 }
 type block func(...any) any
 type method func(*frame, []any) any
@@ -64,6 +65,8 @@ type vm struct {
 	handlers           map[string][]rescueHandler
 	req                *http.Request
 	paths              []string
+	parameters         *dict
+	rawRead            bool
 	controller, action string
 	headers            http.Header
 	status             int
@@ -79,6 +82,7 @@ func runtimeFor(db *sql.DB, dialect string, r *http.Request) *vm {
 		attributes: map[key]any{}, callbacks: map[string][]callback{}, handlers: map[string][]rescueHandler{},
 	}
 	v.parents["ActiveRecord::Rollback"] = "ActiveRecord::ActiveRecordError"
+	v.parents["ActionController::ParameterMissing"] = "KeyError"
 	v.parents["JSON::NestingError"] = "JSON::ParserError"
 	install(v)
 	return v

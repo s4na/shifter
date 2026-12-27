@@ -12,6 +12,9 @@ var writes []byte
 //go:embed timestamps.go.txt
 var timestamps []byte
 
+//go:embed create.go.txt
+var create []byte
+
 func Files() map[string][]byte {
-	return map[string][]byte{"reads.go": reads, "writes.go": writes, "timestamps.go": timestamps}
+	return map[string][]byte{"reads.go": reads, "writes.go": writes, "timestamps.go": timestamps, "create.go": create}
 }

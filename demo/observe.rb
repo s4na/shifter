@@ -3,7 +3,8 @@ require "json"
 require "rack/mock"
 
 root = ARGV.fetch(0)
-if root == File.join(__dir__, "rails") || ENV["DEMO_VIEWS"] == root
+related = root == File.join(__dir__, "related")
+if related || root == File.join(__dir__, "rails") || ENV["DEMO_VIEWS"] == root
   require "rails"
   require "action_controller"
   require "active_record"
@@ -15,14 +16,19 @@ if root == File.join(__dir__, "rails") || ENV["DEMO_VIEWS"] == root
 
   ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ENV.fetch("SHIFTER_DB"),
                                           readonly: true, pragmas: { journal_mode: "wal" })
-  require_relative "rails/app/models/lamp"
+  if related
+    require_relative "related/app/models/shelf"
+    require_relative "related/app/models/book"
+  else
+    require_relative "rails/app/models/lamp"
+  end
   if ENV["DEMO_VIEWS"] == root
     require "jbuilder"
     require "jbuilder/jbuilder_template"
     ActionView::Template.register_template_handler(:jbuilder, JbuilderHandler)
     ActionController::Base.prepend_view_path(File.join(root, "app/views"))
   end
-  require File.join(root, "app/controllers/lamps_controller")
+  require File.join(root, "app/controllers", related ? "books_controller" : "lamps_controller")
   load File.join(root, "config/routes.rb")
   client = Rack::MockRequest.new(Rails.application.routes)
 else

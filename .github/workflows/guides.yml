@@ -1,0 +1,28 @@
+name: Check guides
+
+on:
+  pull_request:
+    paths:
+      - '**.md'
+      - 'Makefile'
+      - 'scripts/check_readmes.rb'
+      - '.github/workflows/guides.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  guides:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b
+        with:
+          ruby-version: '3.3'
+      - run: make lint-readmes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}

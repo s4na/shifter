@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app"
+	"github.com/s4na/shifter/internal/mutations"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -29,6 +30,11 @@ func inspect(layer, direction, input string) (inspection, error) {
 		r, err := routes.Inspect(direction, input)
 		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return routes.Generate(direction, r, partial)
+		}}, err
+	case "mutations":
+		r, err := mutations.Go(input)
+		return inspection{r, len(r.Mutations), len(r.Issues), "書き込みは実行していません。認可とトランザクションは呼び出し元で管理してください。", func(partial bool) (map[string][]byte, error) {
+			return mutations.Generate(r, partial)
 		}}, err
 	case "queries":
 		var r queries.Report
@@ -72,8 +78,13 @@ func convertLayer(layer string, args []string) error {
 	if partial {
 		args = args[1:]
 	}
-	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 || args[0] != "to-go" && args[0] != "to-rails" {
-		return fmt.Errorf("使い方: shifter %s [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]", layer)
+	directions := "(to-go | to-rails)"
+	if layer == "mutations" {
+		directions = "to-rails"
+	}
+	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 ||
+		args[0] != "to-rails" && (args[0] != "to-go" || layer == "mutations") {
+		return fmt.Errorf("使い方: shifter %s [--partial] %s 入力 [新規ディレクトリ]", layer, directions)
 	}
 	result, err := inspect(layer, args[0], args[1])
 	if err != nil {

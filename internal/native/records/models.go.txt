@@ -54,6 +54,23 @@ func (c *frame) record(recv any, name string, args []any, b block) (any, bool) {
 			return c.relate(&relation{v: c.v, model: m}, name, args, b)
 		}
 	case *relation:
+		// A model class is present regardless of its row count. Only
+		// a relation tests its contents, preserving the receiver for chains.
+		switch name {
+		case "present?", "blank?", "presence":
+			ormCheck(!x.negate && len(args) == 0)
+			empty := len(*x.records()) == 0
+			if name == "blank?" {
+				return empty, true
+			}
+			if name == "present?" {
+				return !empty, true
+			}
+			if empty {
+				return nil, true
+			}
+			return x, true
+		}
 		return c.relate(x, name, args, b)
 	case *object:
 		if m := c.v.models[x.name]; m != nil && x.persisted {

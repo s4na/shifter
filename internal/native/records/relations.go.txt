@@ -72,6 +72,9 @@ func (c *frame) relate(r *relation, name string, args []any, b block) (any, bool
 		ormCheck(len(args) == 0 && b == nil)
 		return r.records(), true
 	case "index_by", "map", "each", "sum", "as_json", "length", "size", "empty?", "any?", "include?":
+		if name == "any?" && len(args) != 0 {
+			return nil, false
+		}
 		return c.primitive(r.records(), name, args, b)
 	}
 	return nil, false

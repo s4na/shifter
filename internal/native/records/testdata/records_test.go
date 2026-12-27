@@ -127,6 +127,31 @@ func TestRelations(t *testing.T) {
 	expect(t, dbError, func() { c.call(room, "find", int64(4)) })
 }
 
+func TestRelationPresence(t *testing.T) {
+	c := fixture(t)
+	room := klass("Room")
+	found := c.call(room, "where", hash("label", "arch"))
+	missing := c.call(room, "where", hash("label", "absent"))
+	for _, method := range []string{"present?", "any?"} {
+		equal(t, c.call(found, method), true)
+		equal(t, c.call(missing, method), false)
+	}
+	equal(t, c.call(found, "blank?"), false)
+	equal(t, c.call(missing, "blank?"), true)
+	equal(t, c.call(missing, "presence"), nil)
+	if c.call(found, "presence") != found {
+		t.Fatal("lost the original relation")
+	}
+	if _, ok := c.record(room, "present?", nil, nil); ok {
+		t.Fatal("queried a class for presence")
+	}
+	pending := c.call(room, "limit", int64(1))
+	c.v.db = nil
+	if _, ok := c.record(pending, "any?", []any{room}, nil); ok {
+		t.Fatal("ignored a pattern")
+	}
+}
+
 func TestScopedWritesAndValidation(t *testing.T) {
 	c := fixture(t)
 	room := c.call(klass("Room"), "find", int64(4))

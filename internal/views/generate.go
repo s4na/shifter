@@ -1,9 +1,13 @@
+// Package views renders JSON from resolved view programs and supplied data.
+// It also emits standalone Go packages with the same renderer.
 package views
 
 import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 //go:embed plan.go
@@ -39,3 +43,6 @@ func (report Report) Generate(partial bool) (map[string][]byte, error) {
 	}
 	return map[string][]byte{"views.json": append(data, '\n'), "plan.go": plan, "values.go": helpers, "operands.go": operands, "compose.go": compose, "render.go": renderer, "views.go": library}, nil
 }
+
+// Names lists renderable templates in stable order.
+func (r Report) Names() []string { return slices.Sorted(maps.Keys(r.Views)) }

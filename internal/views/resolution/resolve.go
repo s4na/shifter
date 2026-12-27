@@ -1,25 +1,24 @@
-// Package views resolves JSON view programs and renders caller-supplied
-// data. Neither resolution nor rendering requires Ruby or a template parser.
-package views
+// Package resolution checks partial references, possible output keys and
+// transitive helper requirements before a JSON view can be rendered.
+package resolution
 
 import (
 	"maps"
 	"slices"
-)
 
-// Names lists renderable templates in stable order.
-func (r Report) Names() []string { return slices.Sorted(maps.Keys(r.Views)) }
+	"github.com/s4na/shifter/internal/views"
+)
 
 // Resolve removes views with missing, recursive or conflicting partials
 // and collects the remaining helper and cache requirements.
-func (r *Report) Resolve() {
+func Resolve(r *views.Report) {
 	type visit uint8
 	const (
 		visiting visit = iota + 1
 		supported
 		blocked
 	)
-	r.Needs = map[string]Requirements{}
+	r.Needs = map[string]views.Requirements{}
 	seen := map[string]visit{}
 	collisions := map[string]bool{}
 	keys := keyIndex{}
@@ -34,8 +33,8 @@ func (r *Report) Resolve() {
 		}
 		seen[name] = visiting
 		helpers := map[string]bool{}
-		var needs Requirements
-		if !node.walk(func(n Node) bool {
+		var needs views.Requirements
+		if !walk(node, func(n views.Node) bool {
 			if n.Op == "select_partial" {
 				helpers["partial!"] = true
 			}
@@ -59,7 +58,7 @@ func (r *Report) Resolve() {
 			seen[name] = blocked
 			return false
 		}
-		if !node.walk(func(n Node) bool {
+		if !walk(node, func(n views.Node) bool {
 			if n.Op != "merge" {
 				return true
 			}
@@ -85,40 +84,40 @@ func (r *Report) Resolve() {
 			if collisions[name] {
 				reason = "overlapping keys or incompatible builder roots"
 			}
-			r.Issues = append(r.Issues, Issue{File: "app/views/" + name, Line: 1, Reason: reason})
+			r.Issues = append(r.Issues, views.Issue{File: "app/views/" + name, Line: 1, Reason: reason})
 		}
 	}
 }
 
-func (n Node) walk(check func(Node) bool) bool {
+func walk(n views.Node, check func(views.Node) bool) bool {
 	if !check(n) {
 		return false
 	}
-	if n.Source != nil && !n.Source.walk(check) {
+	if n.Source != nil && !walk(*n.Source, check) {
 		return false
 	}
 	for _, arg := range n.Operands {
-		if !arg.walk(check) {
+		if !walk(arg, check) {
 			return false
 		}
 	}
 	for _, arg := range n.Named {
-		if !arg.walk(check) {
+		if !walk(arg, check) {
 			return false
 		}
 	}
 	for _, part := range n.Parts {
-		if !part.walk(check) {
+		if !walk(part, check) {
 			return false
 		}
 	}
 	for _, field := range n.Fields {
-		if !field.walk(check) {
+		if !walk(field, check) {
 			return false
 		}
 	}
-	if n.Item != nil && !n.Item.walk(check) {
+	if n.Item != nil && !walk(*n.Item, check) {
 		return false
 	}
-	return n.Fallback == nil || n.Fallback.walk(check)
+	return n.Fallback == nil || walk(*n.Fallback, check)
 }

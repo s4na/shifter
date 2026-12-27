@@ -1,13 +1,17 @@
-package views
+package resolution
 
-import "maps"
+import (
+	"maps"
+
+	"github.com/s4na/shifter/internal/views"
+)
 
 // Resolve all possible keys after the partial graph has been checked for
 // cycles. A conditional can use the same key in mutually exclusive arms.
 // Two siblings must never write the same key, even through a partial.
 type keyIndex map[string]map[string]bool
 
-func (index keyIndex) outputKeys(node Node) (map[string]bool, bool) {
+func (index keyIndex) outputKeys(node views.Node) (map[string]bool, bool) {
 	keys := map[string]bool{}
 	switch node.Op {
 	case "bind":
@@ -31,7 +35,7 @@ func (index keyIndex) outputKeys(node Node) (map[string]bool, bool) {
 			maps.Copy(keys, possible)
 		}
 	case "if", "unless":
-		for _, branch := range []*Node{node.Item, node.Fallback} {
+		for _, branch := range []*views.Node{node.Item, node.Fallback} {
 			if branch == nil {
 				continue
 			}

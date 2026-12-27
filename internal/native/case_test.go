@@ -61,7 +61,7 @@ func TestCaseDelegation(t *testing.T) {
   end
   def to_str
     @log << "convert"
-    "plain"
+    "first\nplain\nlast"
   end
   def ==(other)
     @log << other
@@ -71,7 +71,7 @@ end
 class Silent < Tag
   private
   def to_str
-    "plain"
+    "first\nplain\nlast"
   end
 end
 class MarksController < ActionController::API
@@ -84,7 +84,7 @@ class MarksController < ActionController::API
   end
   def test_match(value)
     case value
-    when /PLAIN/i then true
+    when /^PLAIN$/i then true
     else false
     end
   end

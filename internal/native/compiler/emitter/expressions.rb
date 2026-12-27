@@ -87,14 +87,38 @@ module Expressions
   end
 
   def multiple(node, target)
-    unless !node.rest && node.rights.empty? && node.lefts.all? { |left| left.is_a?(Prism::LocalVariableTargetNode) }
-      reject(node, "expected simple local targets")
-    end
     original = value(node.value)
+    unpack_targets(node, original)
+    line "#{target}#{original}"
+  end
+
+  def unpack_targets(node, original)
+    reject(node, "unsupported trailing targets") unless node.rights.empty?
     values = fresh
     line "#{values} := c.unpack([]any{#{original}})"
-    node.lefts.each_with_index { |left, i| line "#{local(left)} = arg(#{values}, #{i})" }
-    line "#{target}#{original}"
+    line "_ = #{values}"
+    node.lefts.each_with_index do |left, i|
+      assign_target(left, "arg(#{values}, #{i})")
+    end
+    rest = node.rest
+    return unless rest
+    return if rest.type == :implicit_rest_node
+    reject(rest, "unsupported assignment rest") unless rest.is_a?(Prism::SplatNode)
+    if rest.expression
+      assign_target(rest.expression, "array(#{values}[min(len(#{values}), #{node.lefts.length}):]...)")
+    end
+  end
+
+  def assign_target(node, item)
+    case node
+    when Prism::LocalVariableTargetNode
+      line "#{local(node)} = #{item}"
+    when Prism::InstanceVariableTargetNode
+      line "c.set(#{instance_name(node)}, #{item})"
+    when Prism::MultiTargetNode
+      unpack_targets(node, item)
+    else reject(node, "unsupported assignment target")
+    end
   end
 
   def call(node, target)
@@ -146,7 +170,8 @@ module Expressions
     when Prism::RegularExpressionNode
       reject(node, "unsupported regular expression modifiers") unless node.closing.match?(%r{\A/[im]*\z})
       flags = node.closing.delete_prefix("/").tr("m", "s")
-      prefix = flags.empty? ? "" : "(?#{flags})"
+      # Ruby always treats ^ and $ as line anchors. Its /m toggles dot-all.
+      prefix = "(?m#{flags})"
       "regex(#{quote(prefix + node.unescaped)})"
     when Prism::ArrayNode then "array(#{node.elements.map { |entry| value(entry) }.join(",")})"
     when Prism::HashNode, Prism::KeywordHashNode then dictionary(node)

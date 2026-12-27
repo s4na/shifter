@@ -171,3 +171,18 @@ class MarksController < ActionController::API
 end`
 	checkArgumentResponse(t, source, `[[3,null],2,3,"invalid"]`)
 }
+
+func TestNativeMultipleTargets(t *testing.T) {
+	const source = `class MarksController < ActionController::API
+  def show
+    @left, @right = 1, 2
+    pair = (@right, @left = @left, @right)
+    a, (@second, @third) = [4, [5]]
+    @first, *@rest = pair
+    @rest << 7
+    last, other, *tail = [8]
+    render json: [@left, @right, pair, a, @second, @third, @first, @rest, last, other, tail]
+  end
+end`
+	checkArgumentResponse(t, source, `[2,1,[1,2],4,5,null,1,[2,7],8,null,[]]`)
+}

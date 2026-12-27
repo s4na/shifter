@@ -162,6 +162,33 @@ func TestBlockVisitsAppendedElements(t *testing.T) {
 	}
 }
 
+func TestListAccess(t *testing.T) {
+	xs := array(int64(10), int64(20), int64(30))
+	for _, tc := range []struct{ start, length int64; want string }{
+		{0,2,"[10,20]"}, {-1,2,"[30]"}, {-3,1,"[10]"}, {-4,0,"null"},
+		{2,0,"[]"}, {3,4,"[]"}, {4,0,"null"}, {0,-1,"null"},
+		{1,math.MaxInt64,"[20,30]"}, {math.MinInt64,1,"null"},
+	} {
+		for _, method := range []string{"[]", "slice"} {
+			if got := jsonText(call(xs, method, tc.start, tc.length)); got != tc.want {
+				t.Errorf("%s(%d,%d) = %s, want %s", method, tc.start, tc.length, got, tc.want)
+			}
+		}
+	}
+	if call(xs, "[]", int64(-1)) != int64(30) || call(xs, "slice", int64(3)) != nil ||
+		call(xs, "fetch", int64(4), false) != false {
+		t.Fatal("single item and fallback")
+	}
+	part := call(xs, "[]", int64(0), int64(2))
+	call(part, "<<", int64(40))
+	if jsonText(xs) != "[10,20,30]" || jsonText(part) != "[10,20,40]" {
+		t.Fatal("slice storage must be independent")
+	}
+	failure(t, "ArgumentError", func(){ call(xs, "[]", int64(0), int64(1), int64(2)) })
+	failure(t, "ArgumentError", func(){ call(hash("a", true), "[]", "a", "b") })
+	failure(t, "TypeError", func(){ call(xs, "[]", int64(0), "1") })
+}
+
 func TestCollections(t *testing.T) {
 	d := hash("a", false, sym("a"), nil)
 	if call(d, "fetch", sym("a"), true) != nil || call(d, "fetch", "a", true) != false {

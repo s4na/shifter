@@ -62,6 +62,26 @@ func valueFetch(value any, found bool, args []any, b block, failure string) any 
 	return nil
 }
 
+// The two-argument form returns a fresh, shallow array. At exactly the
+// end Ruby returns an empty array, but past the end it returns nil.
+func listSlice(values *list, start, length any) any {
+	index, count := valueInt(start), valueInt(length)
+	size := int64(len(*values))
+	if index < 0 {
+		index += size
+	}
+	if index < 0 || index > size || count < 0 {
+		return nil
+	}
+	return array((*values)[index : index+min(count, size-index)]...)
+}
+
+func checkArity(args []any, low, high int) {
+	if len(args) < low || len(args) > high {
+		raise("ArgumentError")
+	}
+}
+
 func listValue(values *list, key any) (any, bool) {
 	index := valueInt(key)
 	if index < 0 {
@@ -93,27 +113,36 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 	key := d.key(arg(args, 0))
 	switch name {
 	case "freeze":
+		checkArity(args, 0, 0)
 		d.frozen = true
 		return d, true
 	case "[]":
+		checkArity(args, 1, 1)
 		return d.Data[key], true
 	case "[]=":
+		checkArity(args, 2, 2)
 		value := arg(args, 1)
 		d.Put(key, value)
 		return value, true
 	case "fetch":
+		checkArity(args, 1, 2)
 		value, found := d.Data[key]
 		return valueFetch(value, found, args, b, "KeyError"), true
 	case "key?", "include?":
+		checkArity(args, 1, 1)
 		_, ok := d.Data[key]
 		return ok, true
 	case "dig":
+		checkArity(args, 1, len(args))
 		return valueDig(d, args), true
 	case "keys":
+		checkArity(args, 0, 0)
 		return array(d.Keys...), true
 	case "length", "size":
+		checkArity(args, 0, 0)
 		return int64(len(d.Keys)), true
 	case "empty?":
+		checkArity(args, 0, 0)
 		return len(d.Keys) == 0, true
 	case "slice":
 		out := hash()
@@ -151,20 +180,28 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 func (c *frame) listCall(values *list, name string, args []any, b block) (any, bool) {
 	key := arg(args, 0)
 	switch name {
-	case "[]", "fetch":
+	case "[]", "slice", "fetch":
+		checkArity(args, 1, 2)
+		if name != "fetch" && len(args) == 2 {
+			return listSlice(values, key, args[1]), true
+		}
 		v, ok := listValue(values, key)
 		if name == "fetch" {
 			v = valueFetch(v, ok, args, b, "IndexError")
 		}
 		return v, true
 	case "dig":
+		checkArity(args, 1, len(args))
 		return valueDig(values, args), true
 	case "<<":
+		checkArity(args, 1, 1)
 		*values = append(*values, key)
 		return values, true
 	case "length", "size":
+		checkArity(args, 0, 0)
 		return int64(len(*values)), true
 	case "empty?":
+		checkArity(args, 0, 0)
 		return len(*values) == 0, true
 	case "include?", "any?":
 		if name == "any?" && len(args) != 0 || name == "include?" && len(args) != 1 {
@@ -186,6 +223,7 @@ func (c *frame) listCall(values *list, name string, args []any, b block) (any, b
 		}
 		return false, true
 	case "map", "each", "index_by":
+		checkArity(args, 0, 0)
 		if b == nil {
 			return nil, false
 		}
@@ -207,6 +245,9 @@ func (c *frame) listCall(values *list, name string, args []any, b block) (any, b
 		}
 		return out, true
 	case "min":
+		if len(args) != 0 {
+			return nil, false
+		}
 		if len(*values) == 0 {
 			return nil, true
 		}
@@ -216,6 +257,7 @@ func (c *frame) listCall(values *list, name string, args []any, b block) (any, b
 		}
 		return smallest, true
 	case "sum":
+		checkArity(args, 0, 1)
 		total := int64(0)
 		if len(args) != 0 {
 			total = valueInt(key)

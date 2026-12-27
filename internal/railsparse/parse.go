@@ -16,6 +16,13 @@ var syntax string
 //go:embed controllers.rb
 var controllers string
 
+//go:embed sequence.rb
+var sequence string
+
+// CallbackSequence supplies the shared registration grammar for both
+// executable actions and partial callback plans.
+func CallbackSequence() string { return sequence }
+
 // WithControllers adds the static class index to a trusted syntax reader.
 func WithControllers(programs ...string) string {
 	return WithSyntax(controllers, strings.Join(programs, "\n"))

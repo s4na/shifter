@@ -29,8 +29,12 @@ SHIFTER_FLOWS
         shared[key] = responders.fetch(hook.fetch("responder"), nil)
         return unavailable unless shared[key].respond_to?(:call)
       else
-        calls[key] = hooks.fetch(key, nil)
-        return unavailable unless calls[key].respond_to?(:call)
+        entry = hooks.fetch(key, nil)
+        if entry.is_a?(Render)
+          return unavailable unless entry.binding == plan.fetch("binding") && entry.hook.equal?(hook)
+        end
+        return unavailable unless entry.respond_to?(:call)
+        calls[key] = entry
       end
     end
     replies = plan.fetch("replies", []).to_h { |key| [key, ShiftedResponses.fetch(key)] }
@@ -59,6 +63,29 @@ SHIFTER_FLOWS
     ->(env, state, inner) { run.call(binding, policy, env, state, inner) }
   end
   private_class_method :around
+
+  # Supply the data expression at the call site and one implementation
+  # per reviewed declaration. Names are data, never Ruby or file paths.
+  def self.render(binding, key, implementations, &data)
+    plan = PLANS[binding]
+    return unless plan && data && implementations.is_a?(Hash)
+    hook = plan.fetch("hooks").find { |h| h.fetch("key") == key && h.key?("render") }
+    return unless hook
+    renderer = implementations.fetch(hook.fetch("render").fetch("declaration"), nil)
+    return unless renderer.respond_to?(:call)
+    Render.new(plan.fetch("binding"), hook, renderer, data).freeze
+  end
+
+  class Render < Struct.new(:binding, :hook, :renderer, :data)
+    def call(env, state)
+      value = data.call(binding, env, state)
+      return if value.nil?
+
+      args = hook.fetch("render")
+      renderer.call(binding, env, state, args.fetch("name"), args.fetch("status"), value)
+    end
+  end
+  private_constant :Render
 
   # An exact early return can be implemented by one explicit decision.
   # Only true continues. A refusal supplies the Rack response itself.

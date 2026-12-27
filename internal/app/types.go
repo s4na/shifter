@@ -2,6 +2,7 @@
 package app
 
 import (
+	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -13,9 +14,10 @@ type Report struct {
 }
 
 // Endpoint describes a complete response for a supported request.
-// Kind is list, one, json, text or empty. Body and Missing are JSON
+// Kind is list, one, json, text, empty or write. Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Endpoint struct {
+	Write         *Write       `json:"write,omitempty"`
 	Route         routes.Route `json:"route"`
 	Kind          string       `json:"kind"`
 	Status        int          `json:"status"`
@@ -28,6 +30,16 @@ type Endpoint struct {
 	MissingStatus int          `json:"missing_status,omitempty"`
 	Failure       any          `json:"failure,omitempty"`
 	FailureStatus int          `json:"failure_status,omitempty"`
+}
+
+// Write is one complete, filtered Rails record operation. Its SQL is built
+// from inspected columns only. PathKey identifies a primary key in the URL.
+type Write struct {
+	Action  string         `json:"action"`
+	Table   string         `json:"table"`
+	PathKey string         `json:"path_key,omitempty"`
+	Record  bool           `json:"record,omitempty"`
+	Filter  *params.Filter `json:"filter,omitempty"`
 }
 
 type Param struct {
@@ -43,6 +55,7 @@ type Field struct {
 
 // Inputs holds the reports inspected before matching a handler to a route.
 type Inputs struct {
+	Params  params.Report  `json:"params"`
 	Routes  routes.Report  `json:"routes"`
 	Records records.Report `json:"records"`
 	Queries queries.Report `json:"queries"`

@@ -18,12 +18,12 @@ import (
  // database imports
 )
 
-type application struct{ db *sql.DB }
+type application struct{ db *sql.DB /* optional fields */ }
 
 // Handler builds the router without opening a listener. Supply a read-only
 // connection to the same SQLite schema used during conversion.
 func Handler(db *sql.DB) (http.Handler,error) {
- app:=application{db}
+ // build application
  return shifted.Bind(func(route shifted.Route)(http.Handler,error){
   switch route.Target{
   // bindings
@@ -75,7 +75,7 @@ func booleanValue(s string)any{
 func main(){
  var db *sql.DB
  // open database
- h,err:=Handler(db)
+ // select handler
  if err!=nil{log.Fatal(err)}
  port:=os.Getenv("PORT")
  if port==""{port="3000"}

@@ -87,7 +87,12 @@ func validate(e Endpoint) error {
 	if e.Status < 200 || e.Status > 599 || strings.ContainsAny(e.ContentType, "\r\n\x00") {
 		return fmt.Errorf("invalid response")
 	}
+	if e.Write != nil && e.Kind != "write" {
+		return fmt.Errorf("unexpected write mapping")
+	}
 	switch e.Kind {
+	case "write":
+		return validateWrite(e)
 	case "json", "empty":
 	case "text":
 		if _, ok := e.Body.(string); !ok {

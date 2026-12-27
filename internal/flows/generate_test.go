@@ -210,6 +210,7 @@ end
 ok = [200, {}, []]
 abort "missing value" unless make.call({}, true, ok) == 501
 abort "truthy predicate" unless make.call({"err"=>nil}, "yes", ok) == 501
+abort "wrapped predicate" unless make.call({"err"=>nil}, [true, nil], ok) == 501
 abort "no response" unless make.call({"err"=>nil}, true, nil) == 501
 abort "lost finish" unless make.call({"err"=>nil}, true, ok) == 200
 `)

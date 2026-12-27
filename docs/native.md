@@ -2,8 +2,8 @@
 
 **English** · [日本語](native.ja.md) · [Guides](README.md)
 
-Use `native to-go` for an API whose actions fit the subset below. Shifter
-reads the routes and Ruby files under `app/` as text. It emits Go functions
+Use `native to-go` for the HTTP actions described below. Shifter reads the
+routes, Ruby source and selected HTML templates as text. It emits Go functions
 for the methods and binds every route. The server needs neither Ruby nor
 a running copy of the original application. If a declaration cannot be
 translated, the command exits with status 1 before writing the project.
@@ -99,6 +99,30 @@ responses, flat query and path values, request headers and bounded body
 reads. Use either raw body reads or the JSON parameters below. Dynamic receiver types are
 checked at request time. An unhandled failure or missing reply returns
 500. Earlier effects outside a transaction can persist.
+
+For controllers derived from `ActionController::Base`, install Action Pack.
+Shifter checks method names against that framework. Use only GET and HEAD.
+Every route to the same action must meet this rule. The compiler cannot
+reproduce request forgery protection and rejects other verbs. GET can
+still have side effects. Review callbacks and database operations.
+
+- End every branch with a supported `render` or `head`, or leave the action
+  empty or composed of assignments for implicit HTML rendering. Define the
+  action even if it is empty. Rescue handlers need explicit responses.
+- Use one `app/views/<controller>/<action>.html.erb` per implicit action.
+  Competing formats, variants and locales stop generation. Use no layout,
+  or a single static `app/views/layouts/application.html.erb` with exactly
+  one `<%= yield %>` and an ancestor named `ApplicationController`.
+- Use HTML text, escaped output such as `<%= @label %>`, `if`, `unless`,
+  `else` and `each do |item|` on arrays or relations. Read one loaded
+  column with `item.label`. Output values may be strings, symbols, integers,
+  booleans or nil. Unsupported values and missing columns fail at runtime.
+  Partials, helpers, raw output and general Ruby expressions are outside
+  this grammar.
+- Request HTML with format `html`, an empty Accept header, `*/*` or
+  `text/html`. Other explicit formats and other Accept values without
+  a format return 406. Full negotiation, session handling, browser security
+  headers and framework middleware are outside this translation.
 
 An API controller can use `include` with named modules that start with
 `extend ActiveSupport::Concern`. Shifter translates instance methods and

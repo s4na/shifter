@@ -87,7 +87,8 @@ stages with expected results. To reproduce a demo failure, follow the [demo guid
 
 With the gems above installed, run the same mutation tests that CI runs once
 on Ruby 3.3. The command first checks the detector on a temporary Go module.
-It also disables the survivor, assertion-message, exact test name and abnormal-exit checks one at
+It checks the package and test names against an independent list. It also
+disables the inventory, survivor, assertion-message, exact test name and abnormal-exit checks one at
 a time in temporary copies of the detector. Every change must trigger the
 expected test failure.
 
@@ -102,6 +103,8 @@ override, a prefixed path parameter that conflicts with a write, the shared
 size limit for embedded templates and side effects in a parse error guard.
 Other cases hide a failed action in the audit and empty the schema file.
 Two more remove checks for missing keywords and unsupported case patterns.
+The HTML checks allow a POST, drop available views from the audit and
+disable escaping, one change per run.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the
@@ -110,6 +113,7 @@ could not confirm the expected failure. Missing or skipped tests, crashes
 and build errors count as invalid. Any survivor or invalid result fails
 the command. To cover another regression, add a replacement, test name
 and expected failure to [the list of mutations](../scripts/check_mutations.rb).
+Add the package and test name to `complete_inventory?` in the same file.
 
 ## Protect the application
 

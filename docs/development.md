@@ -85,8 +85,9 @@ stages with expected results. To reproduce a demo failure, follow the [demo guid
 
 ## Check that tests catch missing validation
 
-With the gems above installed, run the same mutation tests that CI runs once
-on Ruby 3.3. The command first checks the detector on a temporary Go module.
+Install the gems and fetch the SQLite driver as shown above. The HTML
+mutation builds a generated server offline. CI runs these checks once on
+Ruby 3.3, after the conversion suite has built the driver. The command first checks the detector on a temporary Go module.
 It checks the package and test names against an independent list. It also
 disables the inventory, survivor, assertion-message, exact test name and abnormal-exit checks one at
 a time in temporary copies of the detector. Every change must trigger the

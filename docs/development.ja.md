@@ -26,7 +26,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-do
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | Go の SQLite 書き込み | `mutations to-rails` | レポートまたは Ruby のアダプター |
-| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`mutations`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
+| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
 
 各コマンドの前に `go run ./cmd/shifter` を付けます。
 `app`、`routes`、`records`、`mutations`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。

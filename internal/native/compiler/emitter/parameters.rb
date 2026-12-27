@@ -12,7 +12,12 @@ class MethodParameters
     end
     @required_keys = keywords.grep(Prism::RequiredKeywordParameterNode).map { |param| param.name.to_s }
     @optional_keys = keywords.grep(Prism::OptionalKeywordParameterNode).map { |param| param.name.to_s }
-    reject(params, "unsupported keyword parameters") unless (required_keys + optional_keys).uniq.size == keywords.size
+    reject(params, "unsupported keyword parameters") unless required_keys.size + optional_keys.size == keywords.size
+    # A repeated underscore name does not overwrite the first local in Ruby.
+    keywords.each do |param|
+      next unless param.name.to_s.start_with?("_")
+      reject(param, "repeated keyword parameter") unless param.respond_to?(:repeated_parameter?) && !param.repeated_parameter?
+    end
   end
 
   def check(node, arity)

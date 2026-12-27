@@ -16,6 +16,7 @@ func TestRejectUnsupportedMethodArguments(t *testing.T) {
 		"extra value":      "def show; mix(1, 2, 3, scale: 4); end",
 		"non-symbol key":   `def show; mix(1, "scale" => 2); end`,
 		"splat":            "def show; mix(1, **{scale: 2}); end",
+		"repeated keyword": "def show; helper(1); end; def helper(_x, _x: 2); _x; end",
 		"rest":             "def show(**options); end",
 		"unsupported body": "def show; helper(k: 1); end; def helper(k: missing); end",
 		"constructor":      "class Meter; def initialize(scale:); end; end; def show; Meter.new; end",

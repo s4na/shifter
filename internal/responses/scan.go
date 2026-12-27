@@ -217,6 +217,9 @@ func (s *scanner) block(b *ast.BlockStmt, h handler, p prefix) (prefix, bool) {
 func (s *scanner) record(stmt ast.Stmt, h handler, pre prefix) {
 	r, matched := s.response(stmt, h)
 	if !matched {
+		if s.usesWriter(stmt, h) {
+			s.issue(stmt, "unsupported terminal use of the response writer")
+		}
 		return
 	}
 	if !pre.apply(&r) {

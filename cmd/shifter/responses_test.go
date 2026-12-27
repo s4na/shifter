@@ -19,7 +19,10 @@ func routes(){http.HandleFunc("GET /private",checked)}`)
 	if err := run([]string{"responses", "to-go", root, library}); err == nil {
 		t.Fatal("accepted a Go package as Rails controller input")
 	}
-	if err := run([]string{"responses", "to-rails", root, library}); err != nil {
+	if err := run([]string{"responses", "to-rails", root, library}); err == nil {
+		t.Fatal("accepted a dynamic terminal response without review")
+	}
+	if err := run([]string{"responses", "--partial", "to-rails", root, library}); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "rails")

@@ -172,3 +172,22 @@ func TestFallthroughUsesOnlyReachingResponseState(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsupportedReturnRemainsVisibleBesideSuccess(t *testing.T) {
+	dir := fixture(t, `package web
+import("fmt";"net/http")
+func routes(){http.HandleFunc("POST /entry",func(w http.ResponseWriter,r *http.Request){
+ if r.Method=="POST"{fmt.Fprintf(w,"hello %s",r.Method);return}
+ w.WriteHeader(204)
+})}`)
+	report, err := Go(dir)
+	if err != nil || len(report.Responses) != 1 || report.Responses[0].Status != 204 || len(report.Issues) != 1 || report.Issues[0].Line != 4 {
+		t.Fatal(report, err)
+	}
+	if _, err := Generate(report, false); err == nil {
+		t.Fatal("dropped the unsupported branch")
+	}
+	if _, err := Generate(report, true); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -249,6 +250,12 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		case "raise":
 			if class, ok := arg(args, 0).(klass); ok {
 				raise(string(class))
+			}
+			if instance, ok := arg(args, 0).(*object); ok {
+				if !slices.Contains(v.lineage(instance.name), "StandardError") {
+					raise("TypeError")
+				}
+				raise(instance.name)
 			}
 			raise("RuntimeError")
 		case "request":

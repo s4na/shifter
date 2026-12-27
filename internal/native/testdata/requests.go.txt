@@ -165,3 +165,19 @@ func TestRefuseUnsupported(t *testing.T) {
 		}()
 	}
 }
+
+func TestRackHost(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://gauge.example:8080/", nil)
+	if req.Header.Get("Host") != "" {
+		t.Fatal("expected a promoted host")
+	}
+	v := runtimeFor(nil, "sqlite3", req)
+	key := []any{"HTTP_HOST"}
+	if v.web(requestView{}, "get_header", key) != "gauge.example:8080" || v.web(requestView{}, "has_header?", key) != true {
+		t.Fatal("lost Host")
+	}
+	req.Host = ""
+	if v.web(requestView{}, "get_header", key) != nil || v.web(requestView{}, "has_header?", key) != false {
+		t.Fatal("expected absent host")
+	}
+}

@@ -248,6 +248,13 @@ func (v *vm) web(recv any, name string, args []any) any {
 			}
 			key = strings.ReplaceAll(strings.TrimPrefix(key, "HTTP_"), "_", "-")
 			values := r.Header.Values(key)
+			// net/http promotes Host out of Header in incoming requests.
+			if key == "HOST" {
+				values = nil
+				if r.Host != "" {
+					values = []string{r.Host}
+				}
+			}
 			if name == "has_header?" {
 				return len(values) > 0
 			}

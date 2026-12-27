@@ -47,7 +47,10 @@ affect several layers. Do not add these counts together.
   They can keep the order of branches while you implement the missing steps.
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
   to select a different package for standalone queries and
-  [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions in a regular file. These options do not connect separate packages into a handler.
+  [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions
+  in a regular file. With `--sql-root`, you can also
+  [trace calls to SQL operations](sql-links.md). You must connect each
+  operation explicitly.
   If the server report has issues, Shifter also looks for [individual
   responses](responses.md) in the HTTP package, unless you use `--table`.
   Some responses may belong to routes that already work. Use them only

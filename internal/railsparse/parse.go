@@ -13,6 +13,14 @@ import (
 //go:embed syntax.rb
 var syntax string
 
+//go:embed controllers.rb
+var controllers string
+
+// WithControllers adds the static class index to a trusted syntax reader.
+func WithControllers(programs ...string) string {
+	return WithSyntax(controllers, strings.Join(programs, "\n"))
+}
+
 // WithSyntax shares the literal and HTTP status grammar between analyzers.
 // Pass embedded Ruby programs only.
 func WithSyntax(programs ...string) string {

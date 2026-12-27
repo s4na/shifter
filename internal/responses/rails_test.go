@@ -109,6 +109,47 @@ end`)
 	}
 }
 
+func TestRailsChecksAllDeclarationsBeforeExtractingReplies(t *testing.T) {
+	dir := controllerSource(t, `module Pages
+  class TilesController < ApplicationController
+    def show; head 200; end
+  end
+end
+class LabelsController < BaseController
+  def create; head 201; end
+end
+class NotesController < ApplicationController
+  include LocalReplies
+  def show; render plain: "fixed"; end
+end
+class ReadyController < ApplicationController
+  def show; head 204; end
+end`)
+	other := filepath.Join(dir, "app", "controllers")
+	if err := os.MkdirAll(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := os.WriteFile(filepath.Join(other, "overrides.rb"), []byte(`class Pages::TilesController
+  def head(status); render plain: "custom"; end
+end
+class BaseController < ApplicationController
+  def head(status); render plain: "custom"; end
+end
+module LocalReplies
+  def render(**options); super; end
+end`), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Rails(dir)
+	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "ReadyController" || len(r.Issues) != 4 {
+		t.Fatal(err, r)
+	}
+	if _, err := GenerateGo(r, false); err == nil {
+		t.Fatal("strict generation accepted a reopened controller")
+	}
+}
+
 func TestRailsReportsUnsupportedValuesAndDestinations(t *testing.T) {
 	dir := controllerSource(t, `class TilesController < ApplicationController
   def show

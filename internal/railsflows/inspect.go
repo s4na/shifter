@@ -58,6 +58,6 @@ var controllers string
 var steps string
 
 func Inspect(files map[string]string, pending []routes.Route, replies responses.RailsReport, filters params.Report) (Report, error) {
-	program := railsparse.WithSyntax(steps, controllers)
+	program := railsparse.WithControllers(steps, controllers)
 	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
 }

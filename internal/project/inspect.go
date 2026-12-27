@@ -96,17 +96,6 @@ func (p *Project) include(name string, part layers.Inspection) {
 }
 
 func (p *Project) goParts(opts Options) error {
-	// Fully translated servers already include each response. Route tables
-	// alone do not identify the Go handler that sends a response.
-	if opts.Table == "" && len(p.Application.Issues) > 0 {
-		parts, err := goparts.Handlers(opts.Root, p.Application)
-		if err != nil {
-			return err
-		}
-		for name, part := range parts {
-			p.include(name, part)
-		}
-	}
 	root := opts.SQLRoot
 	if root == "" {
 		root = opts.Root
@@ -114,6 +103,17 @@ func (p *Project) goParts(opts Options) error {
 	for _, name := range []string{"queries", "mutations"} {
 		if err := p.add(name, root); err != nil {
 			return err
+		}
+	}
+	// Fully translated servers already include each response. Route tables
+	// alone do not identify the Go handler that sends a response.
+	if opts.Table == "" && len(p.Application.Issues) > 0 {
+		parts, err := goparts.Handlers(opts.Root, p.Application, opts.SQLRoot, p.generators)
+		if err != nil {
+			return err
+		}
+		for name, part := range parts {
+			p.include(name, part)
 		}
 	}
 	if opts.Schema != "" {

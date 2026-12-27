@@ -4,14 +4,9 @@ class ControllerPlans
   include Syntax
 
   def read(files, pending, replies, filters)
-    @classes = Hash.new { |h, key| h[key] = [] }
+    @index = ControllerIndex.new(files)
     @filters = Array(filters)
     @replies = Array(replies).to_h { |reply| [reply.fetch("key"), reply] }
-    files.each do |file, text|
-      tree = Prism.parse(text)
-      abort "#{file}:#{tree.errors.first.location.start_line}: syntax error" unless tree.success?
-      collect(file, tree.value.statements, "")
-    end
     @plans, @issues = {}, []
     Array(pending).group_by { |r| r.values_at("method", "path", "target") }.each do |binding, routes|
       if routes.one?
@@ -25,21 +20,6 @@ class ControllerPlans
 
   private
 
-  def collect(file, body, prefix)
-    return unless body.is_a?(Prism::StatementsNode)
-    body.body.each do |node|
-      next unless node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
-      path = node.constant_path.slice
-      next unless path.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
-      name = path.start_with?("::") ? path.delete_prefix("::") : prefix + path
-      if node.is_a?(Prism::ClassNode)
-        @classes[name] << [file, node]
-      else
-        collect(file, node.body, name + "::")
-      end
-    end
-  end
-
   def issue(route, reason)
     @issues << { file: route["file"], line: route["line"], reason: }
   end
@@ -48,25 +28,17 @@ class ControllerPlans
     path, action = binding.last.split("#", 2)
     raise Unsupported, "expected a controller action" unless action
     controller = ActiveSupport::Inflector.camelize(path) + "Controller"
-    declarations = @classes[controller]
-    raise Unsupported, "missing or ambiguous controller" unless declarations.one?
-    file, node = declarations.first
-    raise Unsupported, "expected a controller superclass" unless node.superclass
-    method, helpers = methods_for(statements(node.body), action, file)
+    file, methods, visible = @index.lookup(controller)
+    method = methods[action]
+    unless method && visible[action] && !method.parameters && method.body
+      raise Unsupported, "expected a public action without arguments and with explicit statements"
+    end
+    helpers = filter_helpers(methods, file)
     source = [file, method.location.start_offset]
     @plans[source] ||= ActionSteps.new(file, @replies, helpers).plan(method)
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error
     issue(route, error.message)
-  end
-
-  def methods_for(body, action, file)
-    methods, visible = controller_methods(body)
-    method = methods[action]
-    unless method && visible[action] && !method.parameters && method.body
-      raise Unsupported, "expected a public action without arguments and with explicit statements"
-    end
-    [method, filter_helpers(methods, file)]
   end
 
   # Hints only. A matching filter does not establish where request values

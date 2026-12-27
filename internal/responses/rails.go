@@ -60,7 +60,7 @@ func Rails(root string) (RailsReport, error) {
 
 // InspectRails locates replies in the supplied controller snapshot.
 func InspectRails(files map[string]string) (RailsReport, error) {
-	program := railsparse.WithSyntax(replyReader)
+	program := railsparse.WithControllers(replyReader)
 	r, err := rubysource.Parse[RailsReport]("Rails response analysis", program, files)
 	if err != nil {
 		return RailsReport{}, err

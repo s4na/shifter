@@ -108,7 +108,10 @@ class APICompiler
     if ARRAY_CALLS.include?(key)
       call = node if node.is_a?(Prism::CallNode)
       # An application method can share a name with an array operation.
-      return if @instance_methods.include?(key) && !call&.block && !call&.receiver.is_a?(Prism::ArrayNode)
+      unless call&.block || call&.receiver.is_a?(Prism::ArrayNode)
+        return if @instance_methods.include?(key)
+        return if @records && arity.zero? && key.match?(/\A[a-z_]\w*\z/)
+      end
       reject(node, "unexpected array argument") unless arity.zero?
       reject(node, "expected array block") if ARRAY_ITERATORS.include?(key) && !call&.block
       # A symbol would forward the index as an extra method argument.

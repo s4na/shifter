@@ -14,6 +14,9 @@ class Sequence
     args = arguments(node).dup
     options = args.last.is_a?(Prism::KeywordHashNode) ? pairs(args.pop, options: true) : {}
     raise Unsupported, "expected callback symbols" if args.empty?
+    if operation == "skip" && kind == "before" && options.size == 1 && %w[if unless].include?(options.keys.first)
+      return skip_by_header(args, options.keys.first, options.values.first)
+    end
     allowed = operation == "skip" ? %w[only except raise] : %w[only except if unless]
     raise Unsupported, "dynamic callback options" unless (options.keys - allowed).empty?
     if options.key?("raise") && !options["raise"].is_a?(Prism::FalseNode)
@@ -52,6 +55,26 @@ class Sequence
   end
 
   private
+
+  # A conditional skip adds an inverse guard. Do not remove a registration
+  # just because a particular request could skip it.
+  def skip_by_header(args, condition, predicate)
+    method = symbol(single(args))
+    match = @entries.find { |entry| entry[:method] == method && entry[:kind] == "before" }
+    unless match && match[:guards].empty? && predicate.is_a?(Prism::LambdaNode) && !predicate.parameters
+      raise Unsupported, "unsupported conditional skip"
+    end
+    test = single(statements(predicate.body))
+    key = single(arguments(test))
+    receiver = test.receiver
+    unless test.name == :has_header? && test.call_operator_loc&.slice == "." &&
+        local_call?(receiver) && !receiver.receiver && receiver.name == :request && arguments(receiver).empty? &&
+        key.is_a?(Prism::StringNode) && key.unescaped.ascii_only? && key.unescaped.match?(/\AHTTP_X(?:_[A-Z0-9]+)+\z/)
+      raise Unsupported, "expected header presence test"
+    end
+    header = key.unescaped.delete_prefix("HTTP_").tr("_", "-")
+    match[:guards] = [{ condition: condition == "if" ? "unless" : "if", header: }]
+  end
 
   def applies?(options)
     match = true

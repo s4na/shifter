@@ -34,9 +34,14 @@ func TestGeneratedCallbacksAgainstRails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testGenerated(t, generated, expected, "testdata/check.go.txt")
+}
+
+func testGenerated(t *testing.T, generated map[string][]byte, expected []byte, probe string) {
+	t.Helper()
 	dir := t.TempDir()
 	generated["expected.json"] = expected
-	generated["check_test.go"] = read(t, "testdata/check.go.txt")
+	generated["check_test.go"] = read(t, probe)
 	generated["go.mod"] = []byte("module example.invalid/callbacks\n\ngo 1.26\n")
 	for file, data := range generated {
 		if err := os.WriteFile(filepath.Join(dir, file), data, 0600); err != nil {

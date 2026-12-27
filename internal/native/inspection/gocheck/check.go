@@ -40,7 +40,7 @@ func failureAt(fn *ast.FuncDecl, err error) *Failure {
 			"unknown function", "unsupported expression", "unsupported statement", "unknown assignment target",
 			"mutable package state", "unsupported use of opaque library result", "unsupported fixed array size",
 			"invalid fixed array indices", "unsupported array map key", "unsupported array conversion",
-			"unsupported pointer array range", "unsupported pointer array length",
+			"unsupported pointer array range", "unsupported pointer array length", "ambiguous constant array length",
 			"unresolved declaration", "missing composite type", "custom JSON, text or database conversion":
 			out.Reason = issue.Reason
 		}

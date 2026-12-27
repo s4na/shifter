@@ -146,6 +146,9 @@ stops request handling. Keep credentials out of the source and logs.
   with a depth limit of 32. A pointer or slice takes one slot. Assignments
   copy the array, retaining references inside it. Slicing, array conversions,
   array keys in maps and taking `len` or `range` on array pointers are unsupported.
+  For a constant array length, `len` and index-only loops skip evaluation
+  of the array expression. Nested built-ins with uncertain constant status
+  can stop translation.
 - `strconv.ParseInt` accepts base 0 (including Go prefixes and separators)
   or 2–36, and widths 1–64 or 0 for 64 bits. Overflow returns the nearest
   limit and an error. Check the error against nil or call `Error()`.

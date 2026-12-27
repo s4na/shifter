@@ -232,7 +232,11 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			if w.Functions[model.Key{Name: f.Name}] == nil && !slices.Contains([]string{"len", "append", "min", "max", "delete"}, f.Name) {
 				w.Reject(f, "unknown function")
 			}
-			if f.Name == "len" && len(c.Args) == 1 {
+			if f.Name == "len" && len(c.Args) == 1 && w.Functions[model.Key{Name: f.Name}] == nil {
+				if size := w.script.ArrayLength(c.Args[0]); size != "" {
+					w.expr(c.Args[0]) // Validate the operand without emitting it.
+					return size
+				}
 				typ := w.Underlying(w.Result(c.Args[0], 0))
 				if base, ptr := strings.CutPrefix(typ, "*"); ptr && schema.FixedArray(w.Underlying(base)) {
 					w.Reject(c, "unsupported pointer array length")

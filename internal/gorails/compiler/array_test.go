@@ -79,6 +79,7 @@ func TestFixedArrayRejections(t *testing.T) {
 		{"conversion", "_ = [2]int([]int{1,2})", "unsupported array conversion"},
 		{"named_conversion", "_ = Pair([]int{1,2})", "unsupported array conversion"},
 		{"pointer_range", "for range (&Pair{}) {}", "unsupported pointer array range"},
+		{"ambiguous", "a:=[]Pair{}; _ = len(a[len(a)])", "ambiguous constant array length"},
 		{"pointer_length", "_ = len(new(Pair))", "unsupported pointer array length"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,4 +92,28 @@ func exercise(){ ` + tt.body + ` }`})
 			}
 		})
 	}
+}
+
+func TestConstantArrayLength(t *testing.T) {
+	code, err := Compile(map[string]string{"example.go": arrayMount + `
+type Pair [2]int
+func next(count *int) Pair { *count += 1; return Pair{} }
+func exercise() (int, int, int, int, int) {
+ var rows []Pair
+ var ptr *Pair
+ n, calls := 0, 0
+ for i := range rows[int(0)] { n += i + 1 }
+ for range *ptr { n++ }
+ for i, _ := range next(&calls) { n += i }
+ return len(rows[0]), len(*ptr), n, len(next(&calls)), calls
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSynthetic(t, string(program.Files()["dispatch.rb"])+"\n"+code, `
+class ShiftedProgram
+ Mux = Class.new(Hash)
+end
+print ShiftedProgram.new.global("exercise").call.join(",")
+`, "2,2,6,2,2")
 }

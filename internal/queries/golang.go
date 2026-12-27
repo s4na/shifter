@@ -95,7 +95,7 @@ func goQuery(c *ast.CallExpr, method string, exprs map[ast.Expr]types.TypeAndVal
 	}
 	args := c.Args[idx+1:]
 	sql := constant.StringVal(val)
-	if !sqliteSelect(sql, len(args)) {
+	if !SQLiteSelect(sql, len(args)) {
 		return Query{}, "expected one supported SQLite SELECT with matching anonymous parameters"
 	}
 	q := Query{SQL: sql, Single: strings.HasPrefix(method, "QueryRow"), Args: make([]string, len(args))}
@@ -115,7 +115,8 @@ func goQuery(c *ast.CallExpr, method string, exprs map[ast.Expr]types.TypeAndVal
 // bindings, and function calls outside the supported set.
 var selectToken = regexp.MustCompile(`(?s)^(?:[ \t\r\n\f]+|'(?:''|[^'])*'|"(?:""|[^"])*"|` + "`(?:``|[^`])*`" + `|\[[^\]]*\]|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|[(),.*<>=!+/%|?-])`)
 
-func sqliteSelect(sql string, nargs int) bool {
+// SQLiteSelect checks the supported SQL grammar and the positional bind count.
+func SQLiteSelect(sql string, nargs int) bool {
 	if !utf8.ValidString(sql) || strings.IndexByte(sql, 0) >= 0 {
 		return false
 	}

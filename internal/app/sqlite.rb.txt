@@ -43,3 +43,14 @@
       raise ArgumentError
     end
   end
+
+  def integer_value(input)
+    return nil unless input.match?(/\A[ \t\r\n\v\f]*[-+]?[0-9]/)
+    value = input.to_i
+    value if (-(2**63)...2**63).cover?(value)
+  end
+
+  def boolean_value(input)
+    return nil if input.empty?
+    %w[0 f F false FALSE off OFF].include?(input) ? 0 : 1
+  end

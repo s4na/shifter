@@ -89,6 +89,24 @@ class ShiftedProgram
     raise Unsupported
   end
 
+  # A slice of arrays can exceed the allocation limit even when its
+  # length alone is small. Count inline fields, stopping at references.
+  def inline_slots(type, depth = 0)
+    raise Unsupported if depth > 32
+    kind = value_type(type)
+    @slots ||= {}
+    @slots[kind] ||= begin
+      count = if (fixed = /\A\[(\d+)\](.+)\z/.match(kind))
+                fixed[1].to_i * inline_slots(fixed[2], depth + 1)
+              elsif (fields = row_schema(kind))
+                fields.sum { |_, sub,| inline_slots(sub, depth + 1) }
+              else
+                1
+              end
+      [1, count].max
+    end
+  end
+
   def make_value(type, size = 0, capacity = size)
     raise Unsupported unless size.is_a?(Integer) && size.between?(0, 1_000_000) && capacity >= size
     kind = value_type(type)
@@ -96,6 +114,7 @@ class ShiftedProgram
     return "\0".b * size if %w[[]byte []uint8].include?(kind)
     raise Unsupported unless kind.start_with?("[")
     item = element(type)
+    raise Unsupported if size * inline_slots(item) > 1_000_000
     TypedList.new(type).tap { |a| size.times { a << zero(item) } }
   end
 
@@ -258,6 +277,8 @@ class ShiftedProgram
   end
 
   def pairs(obj)
+    # Range copies an array before iteration. Slices keep their backing store.
+    obj = copy_value(obj) if obj.is_a?(TypedList)
     item = element(obj.type) if obj.is_a?(TypedList) || obj.is_a?(TypedMap)
     case obj
     when nil then []
@@ -323,7 +344,7 @@ class ShiftedProgram
              actual.type == type || (%w[[]rune []int32].include?(type) && %w[[]rune []int32].include?(actual.type))
            end
          end
-    ok ? [v, true] : [zero(type), false]
+    ok ? [copy_value(v, type), true] : [zero(type), false]
   end
 
   def divide(x, y)

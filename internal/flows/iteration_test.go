@@ -135,9 +135,9 @@ end
 `
 
 func TestRangeCountersUseBindings(t *testing.T) {
-	for _, op := range []string{"++", "--"} {
+	for _, op := range []string{"++", "--", " = 42"} {
 		for _, shadow := range []bool{false, true} {
-			body := "i" + op
+			body := "n:=0;i" + op + ";n++;save(n)"
 			if shadow {
 				body = "i:=0;i" + op
 			}

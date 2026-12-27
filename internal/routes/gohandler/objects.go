@@ -36,7 +36,7 @@ func (s *Package) Replaced(body *ast.BlockStmt, obj types.Object) bool {
 				}
 			}
 		case *ast.IncDecStmt:
-			found = s.Same(x.X, obj)
+			found = found || s.Same(x.X, obj)
 		case *ast.RangeStmt:
 			if x.Tok == token.ASSIGN && (s.Same(x.Key, obj) || s.Same(x.Value, obj)) {
 				found = true

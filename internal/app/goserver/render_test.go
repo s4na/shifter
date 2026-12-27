@@ -19,6 +19,21 @@ func TestNoDatabaseForPlainResponse(t *testing.T) {
 	}
 }
 
+func TestOnlyLinkActionPlansWhenGenerated(t *testing.T) {
+	for _, link := range []bool{false, true} {
+		files, err := goserver.Render(nil, endpoint.RenderOptions{Manual: true, FlowBindings: link})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := files["handlers.go"]
+		if bytes.Contains(registry, []byte("/parts/flows")) != link ||
+			bytes.Contains(registry, []byte("[]FlowBinding{}")) != link ||
+			!bytes.Contains(registry, []byte("map[Binding]http.Handler{}")) {
+			t.Fatal(link, string(registry))
+		}
+	}
+}
+
 func TestRailsHealthUsesOneHandlerAcrossAliases(t *testing.T) {
 	check := endpoint.Spec{Kind: endpoint.RailsHealth, Status: 200}
 	files, err := goserver.Render([]endpoint.Spec{check, check}, endpoint.RenderOptions{})

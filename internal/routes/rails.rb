@@ -16,7 +16,7 @@ class RouteReader
   SCOPES = %i[namespace scope defaults controller collection member new nested shallow].freeze
   RESOURCES = %i[resources resource].freeze
   OPTIONS = %i[to as controller action via on path module param only except
-               path_names shallow shallow_path shallow_prefix format defaults].freeze
+               path_names shallow shallow_path shallow_prefix format defaults constraints].freeze
 
   def initialize
     @set = ActionDispatch::Routing::RouteSet.new
@@ -108,6 +108,12 @@ class RouteReader
     if options.key?(:format) && options[:format] != false
       raise Unsupported, "explicit format constraint"
     end
+    if options.key?(:constraints)
+      values = options[:constraints]
+      unless values.is_a?(Hash) && values.keys == [:format] && extension?(values[:format])
+        raise Unsupported, "expected a single literal format constraint"
+      end
+    end
     check_defaults(options[:defaults]) if options.key?(:defaults)
     [args, options]
   end
@@ -159,6 +165,10 @@ class RouteReader
     end
   end
 
+  def extension?(value)
+    (value.is_a?(String) || value.is_a?(Symbol)) && value.to_s.match?(/\A[A-Za-z0-9_]+\z/)
+  end
+
   def record(route, line)
     spec = route.path.spec.to_s
     path = spec.delete_suffix("(.:format)")
@@ -174,6 +184,12 @@ class RouteReader
     if verbs.empty? || path.match?(/[()]/) || path.match?(%r{\*[^/]+/}) || mixed_segment?(path)
       return issue(line, "unsupported route pattern")
     end
+    # A scope can have a format constraint without a suffix (for example
+    # a root route). That is a request constraint, not a path requirement.
+    extension = route.path.requirements[:format]
+    if route.constraints.key?(:format) || extension && (style != "rails" || !extension?(extension))
+      return issue(line, "unsupported request or format constraint")
+    end
     # Action Dispatch merges nested defaults at registration time.
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
@@ -181,6 +197,7 @@ class RouteReader
     verbs.each do |method|
       row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
+      row[:extension] = extension.to_s if extension
       @routes << row
     end
   rescue Unsupported => error

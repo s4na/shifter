@@ -70,7 +70,7 @@ func Register(m *Mux) {
 }
 
 func TestRejectStaleOrMixedRouter(t *testing.T) {
-	r := Report{Routes: []Route{{"GET", "/bands/:slug", "band", "", "api.go", 7, nil, ""}}, Issues: []Issue{{"api.go", 6, "unknown condition"}}}
+	r := Report{Routes: []Route{{"GET", "/bands/:slug", "band", "", "api.go", 7, nil, "", ""}}, Issues: []Issue{{"api.go", 6, "unknown condition"}}}
 	const source = "config/routes.rb"
 	for _, name := range []string{"code", "removed issue", "duplicate key", "old format", "extra", "link", "missing report", "wrong direction"} {
 		t.Run(name, func(t *testing.T) {
@@ -119,13 +119,15 @@ func TestRejectStaleOrMixedRouter(t *testing.T) {
 
 func TestValidateRouterBeforeEmission(t *testing.T) {
 	for _, bad := range []Route{
-		{"GET; abort", "/test", "show", "", "web.go", 8, nil, ""},
-		{"GET", "/:value;abort", "show", "", "web.go", 8, nil, ""},
-		{"GET", "/test", "show", "read\n", "web.go", 8, nil, ""},
-		{"GET", "/test", "show", "", "../web.go", 8, nil, ""},
-		{"GET", "/test", "show", "", "web.go", 0, nil, ""},
-		{"GET", "/test", "show", "", "web.go", 1, nil, "bad"},
-		{"GET", "/:format", "show", "", "config/routes.rb", 1, nil, railsFormat},
+		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: railsFormat, Extension: "json|html"},
+		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: goSegment, Extension: "json"},
+		{"GET; abort", "/test", "show", "", "web.go", 8, nil, "", ""},
+		{"GET", "/:value;abort", "show", "", "web.go", 8, nil, "", ""},
+		{"GET", "/test", "show", "read\n", "web.go", 8, nil, "", ""},
+		{"GET", "/test", "show", "", "../web.go", 8, nil, "", ""},
+		{"GET", "/test", "show", "", "web.go", 0, nil, "", ""},
+		{"GET", "/test", "show", "", "web.go", 1, nil, "bad", ""},
+		{"GET", "/:format", "show", "", "config/routes.rb", 1, nil, railsFormat, ""},
 	} {
 		if _, err := Generate("to-rails", Report{Routes: []Route{bad}}, false); err == nil {
 			t.Fatalf("accepted %+v", bad)

@@ -1,0 +1,78 @@
+# frozen_string_literal: true
+
+require "json"
+require "open3"
+require "tmpdir"
+
+# Give Go a private replacement for one source file, including go:embed inputs.
+Mutation = Data.define(:file, :before, :after, :package, :test, :assertion) do
+  def check
+    path = File.expand_path(file)
+    source = File.read(path)
+    return :invalid_site if before.empty? || before == after || source.scan(before).size != 1
+    return :invalid_baseline unless run == :passed
+
+    Dir.mktmpdir("shifter-mutation") do |dir|
+      replacement = File.join(dir, File.basename(path))
+      overlay = File.join(dir, "overlay.json")
+      File.write(replacement, source.sub(before) { after })
+      File.write(overlay, JSON.generate("Replace" => { path => replacement }))
+      result = run("-overlay", overlay)
+      result == :passed ? :survived : result
+    end
+  rescue SystemCallError, JSON::ParserError => error
+    warn "#{test}: #{error.class}"
+    :invalid_run
+  end
+
+  private
+
+  def run(*flags)
+    pattern = test.split("/").map { |name| "^#{Regexp.escape(name)}$" }.join("/")
+    env = { "GOMAXPROCS" => "1", "GOPROXY" => "off", "GOWORK" => "off" }
+    output, _, status = Open3.capture3(env, "go", "test", "-p=1", "-count=1", "-timeout=30s",
+                                      "-json", "-run", pattern, *flags, package)
+    events = output.lines.map { |line| JSON.parse(line) }
+    target = events.select { |event| event["Test"] == test }
+    actions = target.map { |event| event["Action"] } - ["output"]
+    return :passed if status.success? && actions == %w[run pass]
+
+    # A panic can emit a test failure too. Require normal package termination
+    # and the specific assertion from the selected test.
+    finished = events.any? { |event| !event["Test"] && event["Output"] == "FAIL\n" }
+    log = target.filter_map { |event| event["Output"] }.join
+    return :killed if status.exitstatus == 1 && actions == %w[run fail] && finished && assertion.match?(log)
+
+    :invalid_run
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  Dir.chdir(File.expand_path("..", __dir__))
+  mutations = [
+    Mutation.new(
+      file: "internal/routes/routes.go",
+      before: "if !r.validDigits() {", after: "if false {",
+      package: "./internal/routes", test: "TestNumericParametersMustBeWholeAndUnique",
+      assertion: /routes_test\.go:\d+: accepted \[id id\]$/
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/declarations.rb",
+      before: "send_action action_name action_name=", after: "send_action action_name=",
+      package: "./internal/native/compiler", test: "TestRejectUnsafeControllerConcerns/overridden_action_name",
+      assertion: /concerns_test\.go:\d+: want a source-free rejection, got "func .+", <nil>$/
+    ),
+    Mutation.new(
+      file: "internal/app/railsinput/write/record_write.rb",
+      before: 'part.end_with?(":" + key, "*" + key)', after: '[":" + key, "*" + key].include?(part)',
+      package: "./internal/app/railsinput", test: "TestRailsPrefixedWriteConflict",
+      assertion: /rails_write_test\.go:\d+: prefixed write conflict: got 3 endpoints, 0 issues$/
+    )
+  ]
+  results = mutations.map do |mutation|
+    result = mutation.check
+    puts "#{result} #{mutation.test}"
+    result
+  end
+  exit !results.empty? && results.all?(:killed)
+end

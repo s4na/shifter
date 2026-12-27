@@ -8,6 +8,7 @@ import (
 
 	"github.com/s4na/shifter/internal/gorails/program"
 	"github.com/s4na/shifter/internal/gorails/values"
+	"github.com/s4na/shifter/internal/gorails/web"
 )
 
 // Only execute output derived from this test's in-memory synthetic fixture.
@@ -149,9 +150,33 @@ func mount(db *sql.DB){
  db.QueryContext(r.Context(),prefix+strings.Repeat(",?",len(args)-1)+end,args...)
  })
 }`})
-	if err != nil || !strings.Contains(code, `"QueryContext"`) || !strings.Contains(code, "*v") {
-		t.Fatalf("expected a statement with bind parameters: %v %s", err, code)
+	if err != nil {
+		t.Fatal(err)
 	}
+	// Exercise the generated route and observe the adapter boundary without
+	// opening a database or depending on generated Ruby variable names.
+	support := string(program.Files()["dispatch.rb"]) + "\n" + string(web.Files()["lib/rack.rb"]) +
+		"\n" + string(web.Files()["lib/http.rb"]) + "\n"
+	runSynthetic(t, support+code, `
+class ShiftedProgram
+  def external_call(receiver, name, args)
+    @calls << [receiver, name, args]
+    [nil, nil]
+  end
+
+  def verify
+    @calls = []
+    db = Object.new
+    global("mount").call(db)
+    request = from_rack("REQUEST_METHOD" => "GET", "PATH_INFO" => "/ink")
+    @default_mux.fetch(["GET", "/ink"]).call(nil, request)
+    sql = "SELECT shade FROM paints WHERE code IN (?,?,?)"
+    raise unless @calls == [[db, "QueryContext", [request.context, sql, 1, 2, 3]]]
+    print "ok"
+  end
+end
+ShiftedProgram.new.verify
+`, "ok")
 }
 
 func TestRejectCustomConversionsForReferencedTypes(t *testing.T) {

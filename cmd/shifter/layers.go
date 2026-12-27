@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app"
+	"github.com/s4na/shifter/internal/associations"
 	"github.com/s4na/shifter/internal/mutations"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
@@ -42,6 +43,11 @@ func inspect(layer, direction, input, table string) (inspection, error) {
 		r, err := mutations.Go(input)
 		return inspection{r, len(r.Mutations), len(r.Issues), "書き込みは実行していません。認可とトランザクションは呼び出し元で管理してください。", func(partial bool) (map[string][]byte, error) {
 			return mutations.Generate(r, partial)
+		}}, err
+	case "associations":
+		r, err := associations.Rails(input)
+		return inspection{r, len(r.Associations), len(r.Issues), "関連先の読み取りだけを移します。認可や更新処理は含みません。", func(partial bool) (map[string][]byte, error) {
+			return associations.Generate(r, partial)
 		}}, err
 	case "params":
 		r, err := params.Rails(input)
@@ -103,7 +109,7 @@ func convertLayer(layer string, args []string) error {
 			return fmt.Errorf("使い方: shifter routes [--partial] --table 変数名 to-rails 入力 [新規ディレクトリ]")
 		}
 	}
-	only := map[string]string{"mutations": "to-rails", "params": "to-go"}[layer]
+	only := map[string]string{"mutations": "to-rails", "params": "to-go", "associations": "to-go"}[layer]
 	directions := only
 	if directions == "" {
 		directions = "(to-go | to-rails)"

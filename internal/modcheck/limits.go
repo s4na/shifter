@@ -9,12 +9,15 @@ import (
 // Keep afferent coupling and connected groups visible without gating on them:
 // a widely reused contract and several independent operations can be useful.
 type Limits struct {
+	ModuleLines   int
 	FileLines     int
 	FunctionLines int
 	Imports       int
 }
 
-func DefaultLimits() Limits { return Limits{FileLines: 500, FunctionLines: 100, Imports: 8} }
+func DefaultLimits() Limits {
+	return Limits{ModuleLines: 800, FileLines: 500, FunctionLines: 100, Imports: 8}
+}
 
 // Check allows existing excesses only while the same item stays at or below
 // its original value. Both reports must be measured by the current analyzer.
@@ -31,12 +34,14 @@ func (l Limits) Check(base, current Report) []string {
 	for name, n := range current.Functions {
 		check(name, "function lines", n, base.Functions[name], l.FunctionLines)
 	}
-	fanout := map[string]int{}
+	baseline := map[string]Module{}
 	for _, m := range base.Modules {
-		fanout[m.Name] = len(m.Imports)
+		baseline[m.Name] = m
 	}
 	for _, m := range current.Modules {
-		check(m.Name, "direct dependencies", len(m.Imports), fanout[m.Name], l.Imports)
+		previous := baseline[m.Name]
+		check(m.Name, "module lines", m.Lines, previous.Lines, l.ModuleLines)
+		check(m.Name, "direct dependencies", len(m.Imports), len(previous.Imports), l.Imports)
 	}
 	for _, edge := range current.Cycles {
 		if !slices.Contains(base.Cycles, edge) {

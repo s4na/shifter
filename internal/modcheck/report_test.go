@@ -49,7 +49,7 @@ func (i Item) Read(){}
 	}
 	a := lookup(t, r, "internal/a")
 	b := lookup(t, r, "internal/b")
-	if len(r.Files) != 4 || len(r.Modules) != 2 || len(r.Cycles) != 2 || len(a.Imports) != 1 || len(b.ImportedBy) != 1 || a.Groups != 2 || a.Definitions != 3 || b.Groups != 1 || a.Lines != 12 || r.Files["internal/b/source.go.txt"] != 1 {
+	if len(r.Files) != 4 || len(r.Modules) != 2 || len(r.Cycles) != 2 || len(a.Imports) != 1 || len(b.ImportedBy) != 1 || !slices.Equal(a.Sources, []string{"internal/a/first.go", "internal/a/next.go"}) || a.Groups != 2 || a.Definitions != 3 || b.Groups != 1 || a.Lines != 12 || r.Files["internal/b/source.go.txt"] != 1 {
 		t.Fatalf("unexpected boundaries: %+v", r)
 	}
 	if r.Functions["internal/a/first.go:internal/a.One"] != 3 {
@@ -83,7 +83,7 @@ end
 		t.Fatal(err)
 	}
 	m := lookup(t, r, "internal/sample.rb:Result")
-	if m.Groups != 2 || m.Definitions != 4 || len(m.Imports) != 1 || len(r.Cycles) != 2 || r.Functions[m.Name+"#read"] != 3 {
+	if !slices.Equal(m.Sources, []string{"internal/sample.rb"}) || m.Groups != 2 || m.Definitions != 4 || len(m.Imports) != 1 || len(r.Cycles) != 2 || r.Functions[m.Name+"#read"] != 3 {
 		t.Fatal(r)
 	}
 }

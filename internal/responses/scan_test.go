@@ -191,3 +191,28 @@ func routes(){http.HandleFunc("POST /entry",func(w http.ResponseWriter,r *http.R
 		t.Fatal(err)
 	}
 }
+
+func TestReportWriterEffectsAtExit(t *testing.T) {
+	for _, body := range []string{
+		`fmt.Fprintf(w, "hello %s", r.Method); log.Print("done")`,
+		`fmt.Fprintf(w, "hello %s", r.Method); log.Print("done"); return`,
+		`{w.WriteHeader(201)}; if r.Method=="GET" {return}; log.Print("done")`,
+		`if r.Method=="GET" { w.WriteHeader(201) } else {log.Print("done")}`,
+		`w.Header().Set("Content-Type","application/json"); w.WriteHeader(204)`,
+		`w.Header().Set("Content-Type","text/html"); w.WriteHeader(304)`,
+	} {
+		dir := fixture(t, `package web
+import("fmt";"log";"net/http")
+func routes(){http.HandleFunc("POST /entry",func(w http.ResponseWriter,r *http.Request){
+ if r.Header.Get("X-Early")!=""{http.Error(w,"denied",403);return}
+ `+body+`
+})}`)
+		got, err := Go(dir)
+		if err != nil || len(got.Responses) != 1 || got.Responses[0].Status != 403 || len(got.Issues) == 0 {
+			t.Errorf("%s: %+v %v", body, got, err)
+		}
+		if _, err := Generate(got, false); err == nil {
+			t.Errorf("generated without review: %s", body)
+		}
+	}
+}

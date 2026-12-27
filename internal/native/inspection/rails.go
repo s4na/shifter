@@ -1,0 +1,82 @@
+package inspection
+
+import (
+	_ "embed"
+	"os"
+
+	"github.com/s4na/shifter/internal/native"
+	"github.com/s4na/shifter/internal/native/compiler"
+	"github.com/s4na/shifter/internal/routes/discovery"
+	"github.com/s4na/shifter/internal/routes/router"
+	"github.com/s4na/shifter/internal/source/ruby"
+)
+
+//go:embed reader.rb
+var reader string
+
+type findings struct {
+	Pending        []int
+	Files, Types   int
+	MethodsChecked int `json:"methods_checked"`
+	Blocked        []int
+	Unchecked      map[string]int
+	Problems       []Problem
+}
+
+func (r *Report) rails(root string, dir *os.Root) {
+	rules, err := native.Inflections(dir)
+	if err == nil && rules != "" {
+		_, err = ruby.Parse[bool]("inflections", compiler.Reader()+"\nStaticInflections.read(JSON.parse(STDIN.read)); puts JSON.generate(true)", rules)
+	}
+	invalidRules := err != nil
+	if invalidRules {
+		rules = ""
+		r.problem("inflections", "unreadable or unsupported initializer")
+		r.Schema = "unchecked"
+	} else {
+		r.schema(native.CompileSchema(dir, rules))
+	}
+	actions := [][2]*string{}
+	reg, err := discovery.RailsRoutes(root, r.Production)
+	if err != nil {
+		r.problem("routes", "could not read route declarations")
+	} else {
+		r.Routes = len(reg.Routes)
+		for _, issue := range reg.Issues {
+			r.Problems = append(r.Problems, Problem{Stage: "routes", Line: issue.Line, Reason: "unsupported declaration"})
+		}
+		if _, err := router.Generate("to-go", reg.Report, false); err != nil {
+			r.problem("router", "router cannot be generated")
+		}
+		_, owners, err := native.Bind(reg, rules)
+		if err != nil || invalidRules {
+			r.problem("bindings", "could not resolve route bindings")
+		} else {
+			for _, route := range reg.Routes {
+				var pair [2]*string
+				if owner, ok := owners[route.Target]; ok {
+					pair = [2]*string{&route.Target, &owner}
+				}
+				actions = append(actions, pair)
+			}
+		}
+	}
+	files, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, "app")
+	if err != nil {
+		r.problem("source", "could not read Ruby files")
+		r.pendingRoutes()
+		return
+	}
+	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+reader, []any{files, actions, rules})
+	if err != nil {
+		r.problem("inspection", "unable to check Ruby declarations")
+		r.pendingRoutes()
+		return
+	}
+	r.SourceFiles, r.Types, r.MethodsChecked = report.Files, report.Types, report.MethodsChecked
+	r.Blocked, r.Pending, r.Unchecked = report.Blocked, report.Pending, report.Unchecked
+	r.Problems = append(r.Problems, report.Problems...)
+	if len(actions) == 0 {
+		r.pendingRoutes()
+	}
+}

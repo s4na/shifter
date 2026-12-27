@@ -19,8 +19,8 @@ module RouteRedirects
       elsif target &&
           node.is_a?(Prism::CallNode) && !node.receiver && node.name == :redirect
         redirect_endpoint(node)
-      elsif key == :constraints && verb == :scope && node.is_a?(Prism::HashNode)
-        scope_constraints(node)
+      elsif key == :constraints && node.is_a?(Prism::HashNode)
+        segment_constraints(node, verb)
       else
         literal(node)
       end

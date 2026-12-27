@@ -38,6 +38,8 @@ type Route struct {
 	PathStyle  string             `json:"path_style,omitempty"`
 	Extension  string             `json:"extension,omitempty"`
 	Extensions []string           `json:"extensions,omitempty"`
+	EmptyTail  bool               `json:"empty_tail,omitempty"`
+	Digits     []string           `json:"digits,omitempty"`
 }
 
 type Issue struct {
@@ -47,8 +49,9 @@ type Issue struct {
 }
 
 type Report struct {
-	Routes []Route `json:"routes"`
-	Issues []Issue `json:"issues"`
+	Production bool    `json:"production,omitempty"`
+	Routes     []Route `json:"routes"`
+	Issues     []Issue `json:"issues"`
 }
 
 // Registry keeps outbound Rails helpers out of the inbound router manifest.
@@ -101,6 +104,13 @@ func (r Route) Portable() bool {
 	default:
 		return false
 	}
+	if r.EmptyTail && (r.PathStyle != GoSegment || !strings.HasPrefix(r.Path, "/*") ||
+		len(r.Defaults) != 0 || r.Path == "/*controller" || r.Path == "/*action") {
+		return false
+	}
+	if !r.validDigits() {
+		return false
+	}
 	if r.Path == "/" {
 		return r.PathStyle != RailsFormat
 	}
@@ -118,6 +128,30 @@ func (r Route) Portable() bool {
 			return false
 		}
 		seen[part[1:]] = true
+	}
+	return true
+}
+
+// Numeric requirements apply to whole dynamic Rails segments only.
+// Never accept arbitrary patterns or silently ignore a stale constraint.
+func (r Route) validDigits() bool {
+	if r.Digits == nil {
+		return true
+	}
+	if len(r.Digits) == 0 || r.PathStyle != RailsFormat && r.PathStyle != RailsNoFormat {
+		return false
+	}
+	names := map[string]bool{}
+	for part := range strings.SplitSeq(r.Path, "/") {
+		if strings.HasPrefix(part, ":") {
+			names[part[1:]] = true
+		}
+	}
+	for _, key := range r.Digits {
+		if !names[key] || key == "format" {
+			return false
+		}
+		delete(names, key)
 	}
 	return true
 }

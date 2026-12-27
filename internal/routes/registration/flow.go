@@ -95,7 +95,7 @@ func (g *walker) canRegister(lit *ast.FuncLit) bool {
 // Retain candidates after a guard for explicit partial generation only.
 // One issue at the first exit covers all later registrations in this function.
 // Returns inside handler literals belong to a separate control flow.
-func (g *walker) checkExits(body *ast.BlockStmt) {
+func (g *walker) checkExits(body *ast.BlockStmt, fatal map[*ast.CallExpr]bool) {
 	var exit ast.Node
 	warned := false
 	ast.Inspect(body, func(node ast.Node) bool {
@@ -114,7 +114,7 @@ func (g *walker) checkExits(body *ast.BlockStmt) {
 				exit = n
 			}
 		case *ast.CallExpr:
-			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "panic" && exit == nil {
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "panic" && exit == nil && !fatal[n] {
 				exit = n
 			}
 			lit, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
@@ -129,7 +129,7 @@ func (g *walker) checkExits(body *ast.BlockStmt) {
 
 func (g *walker) walk(fn *ast.FuncDecl, env bindings) {
 	if _, seen := g.active[fn]; !seen {
-		g.checkExits(fn.Body)
+		g.checkExits(fn.Body, g.startupGuards(fn))
 	}
 	if g.active[fn] {
 		g.issue(fn, "recursive registration call")
@@ -299,7 +299,7 @@ func (g *walker) invokeLiteral(lit *ast.FuncLit, c *ast.CallExpr, env bindings) 
 		g.unsupported(lit)
 		return
 	}
-	g.checkExits(lit.Body)
+	g.checkExits(lit.Body, nil)
 	args := g.arguments(sig, c, env)
 	for binding, value := range env {
 		args[binding] = value

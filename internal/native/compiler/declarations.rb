@@ -50,7 +50,7 @@ module Declarations
       hooks = if member.receiver
         controller ? %i[new allocate action dispatch action_methods make_response!] : %i[new allocate instantiate instantiate_instance_of]
       elsif controller
-        %i[initialize dispatch process process_action send_action action_name= set_request! set_response!
+        %i[initialize dispatch process process_action send_action action_name action_name= set_request! set_response!
            run_callbacks _run_process_action_callbacks rescue_with_handler]
       else
         %i[initialize init_with init_with_attributes save save! valid? create_or_update

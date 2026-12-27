@@ -81,6 +81,31 @@ make lint BASE=origin/main
 Each starts with an independent handwritten example and compares all three
 stages with expected results. To reproduce a demo failure, follow the [demo guide](../demo/README.md).
 
+## Check that tests catch missing validation
+
+With the gems above installed, run the same mutation tests that CI runs once
+on Ruby 3.3. The command first checks the detector on a temporary Go module.
+It also disables the survivor, assertion-message and abnormal-exit checks one at
+a time in temporary copies of the detector. Every change must trigger the
+expected test failure.
+
+```sh
+make check-mutations
+```
+
+Each selected test must pass before the check changes one condition in a
+temporary copy. Go reads that copy with `-overlay` and leaves the checkout
+untouched. The checks cover numeric path parameters, an `action_name`
+override and a prefixed path parameter that conflicts with a write.
+
+Expect `killed` for each case. This means the expected assertion failed.
+`survived` means the test still passed. An `invalid_` result means the
+source no longer matches exactly once, the baseline failed or the test
+could not confirm the expected failure. Missing or skipped tests, crashes
+and build errors count as invalid. Any survivor or invalid result fails
+the command. To cover another regression, add a replacement, test name
+and expected failure to [the list of mutations](../scripts/check_mutations.rb).
+
 ## Protect the application
 
 Analysis reads the input locally without starting the app. Generated code

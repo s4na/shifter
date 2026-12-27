@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gopattern"
@@ -57,6 +58,7 @@ func (g *goScan) register(site registration.Site) {
 	p := g.pos.PositionFor(site.Node.Pos(), false)
 	parsed := gopattern.Parse(site.Pattern)
 	route := routes.Route{Method: parsed.Method, Path: parsed.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: routes.GoSegment}
+	route.EmptyTail = site.Router == "net/http" && strings.HasPrefix(route.Path, "/*")
 	if !route.Portable() {
 		g.issue(site.Node, "unsupported Go method or path")
 		return

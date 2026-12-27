@@ -11,20 +11,7 @@ import (
 // Neither process runs in a real application directory.
 func TestNativeRails(t *testing.T) {
 	const fixture = "../../testdata/native-go"
-	files, err := Generate(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dest := t.TempDir()
-	for file, data := range files {
-		name := filepath.Join(dest, file)
-		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dest := generatedAPI(t, fixture)
 	script, err := filepath.Abs("testdata/check.rb")
 	if err != nil {
 		t.Fatal(err)
@@ -68,4 +55,23 @@ func TestRejectAmbiguousFactories(t *testing.T) {
 			t.Errorf("accepted %s", body)
 		}
 	}
+}
+
+func generatedAPI(t *testing.T, fixture string) string {
+	t.Helper()
+	files, err := Generate(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	for file, data := range files {
+		name := filepath.Join(dest, file)
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dest
 }

@@ -9,6 +9,8 @@ a running copy of the original application. If a declaration cannot be
 translated, the command exits with status 1 before writing the project.
 Use [project](projects.md) to inspect partial coverage.
 
+For original Rails input, put `--production` after `native` to [select production routes](routes.md#select-production-routes).
+
 ## Try five routes
 
 Set up [Go, Ruby, Rails and a C compiler](development.md). Run this example
@@ -75,6 +77,16 @@ responses, flat query and path values, request headers and bounded body
 reads. Use either raw body reads or the JSON parameters below. Dynamic receiver types are
 checked at request time. An unhandled failure or missing reply returns
 500. Earlier effects outside a transaction can persist.
+
+An API controller can use `include` with named modules that start with
+`extend ActiveSupport::Concern`. Shifter translates instance methods and
+one optional `included` block with supported `before_action`,
+`skip_before_action` and `rescue_from` calls. Dependencies run first.
+Separate `include` calls keep their order. In `include A, B`, B runs first.
+A concern already included by a parent or another dependency runs only
+once. Generation stops for dynamic includes, cycles, conflicting methods,
+class methods, constants declared inside a concern or concerns that no
+API controller includes.
 
 For arrays, `items[index]` returns a single value and `items[start, length]`
 returns a shallow copy. Negative starts count from the end. A slice that

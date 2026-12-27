@@ -10,6 +10,7 @@ require "active_support/core_ext/string/inflections"
 class RouteReader
   include RouteRedirects
   include RackReplies
+  include RouteSegments
 
   FILE = "config/routes.rb"
   VERBS = %i[get post put patch delete options head].freeze
@@ -23,7 +24,8 @@ class RouteReader
   OPTIONS = %i[to as controller action via on path module param only except
                path_names shallow shallow_path shallow_prefix format defaults constraints].freeze
 
-  def initialize
+  def initialize(production)
+    @production = production
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @redirects = {}
@@ -31,6 +33,7 @@ class RouteReader
     @rack = {}
     @replies = {}
     @lines = []
+    @numeric = {}
     @routes = []
     @named_paths = {}
     @issues = []
@@ -46,9 +49,9 @@ class RouteReader
         issue(call.location.start_line, "expected Rails.application.routes.draw")
       end
     end
-    @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
+    @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i), i) }
     paths = standard_helpers(program)
-    { routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
+    { production: @production, routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
   end
 
   private
@@ -111,21 +114,6 @@ class RouteReader
     end
   end
 
-  # Recognize just this one grammar. Never compile an application's regexp.
-  WHOLE_SEGMENT = %r{[^/]+}
-
-  def scope_constraints(node)
-    pair = node.elements.first
-    if node.elements.one? && pair.is_a?(Prism::AssocNode) && pair.value.is_a?(Prism::RegularExpressionNode) &&
-        pair.value.slice == '%r{[^/]+}'
-      key = literal(pair.key)
-      if key.is_a?(Symbol) && key.match?(/\A[a-zA-Z_]\w*\z/) && !%i[controller action format].include?(key)
-        return { key => WHOLE_SEGMENT }
-      end
-    end
-    literal(node)
-  end
-
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
     options = {}
@@ -157,14 +145,7 @@ class RouteReader
     if options.key?(:format) && options[:format] != false
       raise RouteSyntaxError, "explicit format constraint"
     end
-    if options.key?(:constraints)
-      values = options[:constraints]
-      if values.is_a?(Hash) && values.values == [WHOLE_SEGMENT]
-        raise RouteSyntaxError, "expected format: false for segment" unless options[:format] == false
-      elsif !values.is_a?(Hash) || values.keys != [:format] || !extension?(values[:format])
-        raise RouteSyntaxError, "expected a single literal format constraint"
-      end
-    end
+    check_constraints(options)
     check_defaults(options[:defaults]) if options.key?(:defaults)
     [args, options]
   end
@@ -175,6 +156,10 @@ class RouteReader
       @declarations += 1
       abort "too many route declarations" if @declarations > 20_000
       line = call.location.start_line
+      if @production && (call.is_a?(Prism::IfNode) || call.is_a?(Prism::UnlessNode))
+        visit(production_branch(call), collections:)
+        next
+      end
       unless call.is_a?(Prism::CallNode) && !call.receiver
         issue(line, "conditional or dynamic route declaration")
         next
@@ -183,6 +168,26 @@ class RouteReader
     rescue RouteSyntaxError => error
       issue(line, error.message)
     end
+  end
+
+  # Only match an exact, unqualified environment test. The converter's
+  # own environment never controls which branches appear in the output.
+  def production_branch(node)
+    test = node.predicate
+    unless test.is_a?(Prism::CallNode) && %w[Rails.env.production? Rails.env.development? Rails.env.test?].include?(test.slice)
+      raise RouteSyntaxError, "unsupported environment condition"
+    end
+    active = test.name == :production?
+    if node.is_a?(Prism::UnlessNode)
+      active = !active
+      other = node.respond_to?(:else_clause) ? node.else_clause : node.consequent
+    else
+      other = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+    end
+    if !other || other.is_a?(Prism::ElseNode)
+      return active ? node.statements : other&.statements
+    end
+    raise RouteSyntaxError, "unsupported environment branch"
   end
 
   def expand(call, line, collections:)
@@ -205,6 +210,8 @@ class RouteReader
       @mapper.public_send(name, *args, **options) { visit(call.block.body, collections: allow) }
     else
       @mapper.public_send(name, *args, **options)
+      digits = options.fetch(:constraints, {}).select { |_, value| value == DIGITS }.keys
+      (first...@set.routes.size).each { |i| @numeric[i] = digits } if digits.any?
     end
     # Child declarations already marked their own routes, including those
     # declared before the default resource routes.
@@ -231,17 +238,11 @@ class RouteReader
     candidate.omitted.each { |node| issue(node.location.start_line, "untranslated resource sibling") }
   end
 
-  def mixed_segment?(path)
-    path.split("/").any? do |part|
-      part.match?(/[:*]/) && !part.match?(/\A[:*][a-zA-Z_]\w*\z/)
-    end
-  end
-
   def extension?(value)
     (value.is_a?(String) || value.is_a?(Symbol)) && value.to_s.match?(/\A[A-Za-z0-9_]+\z/)
   end
 
-  def record(route, line)
+  def record(route, line, route_index)
     spec = route.path.spec.to_s
     path = spec.delete_suffix("(.:format)")
     style = spec == path ? "rails-no-format" : "rails"
@@ -290,7 +291,8 @@ class RouteReader
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
-    remember_path(route.name, path) if defaults.empty? && !extension
+    digits = digit_segments(route, path, @numeric.fetch(route_index, []))
+    remember_path(route.name, path) if defaults.empty? && !extension && digits.empty?
     if rack
       name = "rack:#{@replies.size}"
       @replies[name] = rack
@@ -298,6 +300,7 @@ class RouteReader
     verbs.each do |method|
       row = { method:, path:, target: name || redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
+      row[:digits] = digits unless digits.empty?
       if alternatives
         row[:extensions] = alternatives
       elsif extension
@@ -320,6 +323,7 @@ class RouteReader
   end
 end
 
-result = Prism.parse(JSON.parse(STDIN.read))
+source, production = JSON.parse(STDIN.read)
+result = Prism.parse(source)
 abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
-puts JSON.generate(RouteReader.new.read(result.value))
+puts JSON.generate(RouteReader.new(production).read(result.value))

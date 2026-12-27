@@ -14,6 +14,7 @@ func projectCommand(args []string) error {
 	flags := flag.NewFlagSet("project", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var opts project.Options
+	flags.BoolVar(&opts.Production, "production", false, "select Rails production routes")
 	flags.StringVar(&opts.SQLRoot, "sql-root", "", "Go SQL package")
 	flags.StringVar(&opts.Schema, "schema", "", "SQLite schema file")
 	flags.StringVar(&opts.Table, "table", "", "Go route table")
@@ -31,7 +32,7 @@ func projectCommand(args []string) error {
 		return fmt.Errorf("--%s の値を指定してください", invalid)
 	}
 	if flags.NArg() < 2 || flags.NArg() > 3 || *partial && flags.NArg() != 3 {
-		return fmt.Errorf("使い方: shifter project [--partial] [--table 変数名] [--sql-root ディレクトリ] [--schema ファイル] (to-go | to-rails) 入力 [新規ディレクトリ]")
+		return fmt.Errorf("使い方: shifter project [--production] [--partial] [--table 変数名] [--sql-root ディレクトリ] [--schema ファイル] (to-go | to-rails) 入力 [新規ディレクトリ]")
 	}
 	opts.Direction, opts.Root = flags.Arg(0), flags.Arg(1)
 	p, err := project.Inspect(opts)

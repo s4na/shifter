@@ -224,3 +224,50 @@ func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 		t.Fatal(err, got.Endpoints, len(got.Issues))
 	}
 }
+
+func TestRailsPrefixedWriteConflict(t *testing.T) {
+	root := railsActionFiles(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  post "/~:group", to: "labels#create"
+  post "/~:label", to: "labels#create"
+  post "/item-:label", to: "labels#save"
+end`,
+		"app/controllers/labels_controller.rb": `class LabelsController < ActionController::API
+  def create
+    Label.create!(params.expect(label: [:name]))
+    head 204
+  end
+  def save
+    Label.create!(params.require(:label).permit(:name))
+    head 204
+  end
+end`,
+		"app/models/label.rb": "class Label < ActiveRecord::Base; end",
+		"db/schema.rb": `ActiveRecord::Schema[8.1].define do
+  create_table "labels" do |t|
+    t.string "name"
+  end
+end`,
+	})
+	reg, err := router.InspectRegistry("to-go", root)
+	if err != nil || len(reg.Routes) != 3 || len(reg.Issues) != 0 {
+		t.Fatal(reg, err)
+	}
+	p, err := Inspect(root, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Endpoints) != 1 || p.Endpoints[0].Route.Path != "/~:group" || len(p.Issues) != 2 {
+		t.Fatalf("prefixed write conflict: got %d endpoints, %d issues", len(p.Endpoints), len(p.Issues))
+	}
+	for _, issue := range p.Issues {
+		if !strings.Contains(issue.Reason, "ambiguous parameter root") {
+			t.Fatal(issue)
+		}
+	}
+	spec := p.Endpoints[0]
+	spec.Route = reg.Routes[1]
+	if err := spec.Validate(); err == nil {
+		t.Fatal("accepted a conflicting root in the generated plan")
+	}
+}

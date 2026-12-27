@@ -39,14 +39,28 @@ access. Keep all inputs and outputs private.
 
 ## Check the entry point
 
-Use a single Go package selected by the host build context. The compiler
-expects literal method and path registrations on one ServeMux, with no
-conditional registration, ambiguous patterns or startup mutations. A
-zero-argument factory can return the mux directly. A wrapper can return
-a handler closure. A simple main can register handlers and pass its mux
-to ListenAndServe. A separate main must finish with a direct call to
-ListenAndServe, optionally inside log.Fatal. Server aliases, context
-callbacks and multiple database fields on the receiver are unsupported.
+Use one Go package selected by the host build context. A factory with
+no arguments creates one ServeMux and returns it directly. A simple
+`main` can also register handlers and pass the mux to `ListenAndServe`.
+A separate `main` must end with a direct call to `ListenAndServe`,
+optionally inside `log.Fatal`.
+
+- Use constant method and path patterns. The compiler also recognizes
+  expressions such as `http.MethodGet + " /paint/{pigment}"`.
+- A helper function or method can take the new `*http.ServeMux` as
+  its only argument. A factory can also create a struct whose only
+  field holds the mux, as in `e := &Easel{mux: http.NewServeMux()}`.
+  Methods on that value can register routes on the field and call
+  other registration methods without arguments. Return `e.mux`.
+- Call each helper once, in order, with no conditions or startup
+  mutations. Each helper must contain only registrations or calls to
+  other helpers. A handler can pass through nested wrappers if each
+  wrapper simply returns a closure, optionally converted with
+  `http.HandlerFunc`. Keep captured arguments immutable.
+
+A root wildcard such as `GET /{piece...}` also accepts `/`, with an empty capture.
+Ambiguous patterns, custom routers, server aliases, context callbacks
+and multiple database fields on the factory receiver are unsupported.
 Unverified handoffs and unsupported declarations fail with status 1.
 Use a new output directory outside the source.
 

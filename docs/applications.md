@@ -8,6 +8,8 @@ the response. Conversion does not start the source app or connect to a database.
 
 Use [editable projects](projects.md) to export libraries with the server.
 
+For original Rails input, put `--production` after `app` to [select production routes](routes.md#select-production-routes).
+
 ## Generate a Go server from Rails
 
 Follow the [setup guide](development.md). Building the SQLite server requires
@@ -299,6 +301,12 @@ opens SQLite read-only and binds the captured path values.
   pointers to these types. SQLite values must have compatible types. Type
   conversion edge cases, custom serialization, JSON key order and other
   database drivers may behave differently.
+- When `main` sets up logging, reads settings with `os.Getenv` or parses
+  templates before a direct `http.ListenAndServe(address, nil)`, partial
+  conversion can still bind independent named functions passed to
+  `http.HandleFunc`. Review startup separately. The report keeps an
+  initialization issue even if all handlers are translated. A handler
+  built from a template or other captured state stays unimplemented.
 - Middleware, unknown calls, and additional headers are unsupported.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.

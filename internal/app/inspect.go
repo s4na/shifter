@@ -18,12 +18,21 @@ import (
 // Omitting one could silently direct its requests to a more general handler.
 type Plan struct {
 	endpoint.Report
+	Production bool              `json:"production,omitempty"`
 	Origin     string            `json:"origin"`
 	Routes     []routes.Route    `json:"routes"`
 	NamedPaths map[string]string `json:"-"`
 }
 
 func Inspect(direction, root string) (Plan, error) {
+	return InspectSource(direction, root, false)
+}
+
+// InspectSource selects production routes only for a fresh Rails application.
+func InspectSource(direction, root string, production bool) (Plan, error) {
+	if production && direction != "to-go" {
+		return Plan{}, fmt.Errorf("--production requires Rails input")
+	}
 	if direction != "to-go" && direction != "to-rails" {
 		return Plan{}, fmt.Errorf("expected to-go or to-rails")
 	}
@@ -36,13 +45,16 @@ func Inspect(direction, root string) (Plan, error) {
 		return Plan{}, fmt.Errorf("cannot reverse an editable Shifter project")
 	}
 	if result, ok, err := generated(dir, direction); ok || err != nil {
+		if production && ok {
+			return Plan{}, fmt.Errorf("--production requires original Rails routes")
+		}
 		return result, err
 	}
-	r, err := router.InspectRegistry(direction, root)
+	r, err := (router.Source{Production: production}).Registry(direction, root)
 	if err != nil {
 		return Plan{}, err
 	}
-	p := Plan{Routes: r.Routes, NamedPaths: r.NamedPaths}
+	p := Plan{Production: r.Production, Routes: r.Routes, NamedPaths: r.NamedPaths}
 	if direction == "to-rails" {
 		p.Origin = "go"
 		p.Report, err = goinput.Inspect(root, r.Report)

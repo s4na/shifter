@@ -4,10 +4,12 @@ class APICompiler
   include Syntax
   include Declarations
   include APIScope
+  include ControllerConcerns
 
   API = "ActionController::API"
   RECORD = "ActiveRecord::Base"
-  LIBRARIES = %w[digest net/http json uri redis active_support/core_ext/module/attribute_accessors_per_thread].freeze
+  LIBRARIES = %w[digest net/http json uri redis active_support/concern
+                 active_support/core_ext/module/attribute_accessors_per_thread].freeze
   SERVICES = {"JSON" => %w[parse generate], "Digest::SHA256" => %w[hexdigest], "Redis" => %w[new],
               "Net::HTTP" => %w[start], "ENV" => %w[fetch []]}.freeze
   BUILTINS = SERVICES.keys + %w[Net::HTTPSuccess String Hash Integer Array TrueClass FalseClass NilClass
@@ -38,11 +40,12 @@ class APICompiler
     @types.each_key do |owner|
       reject(@types[owner], "record inheritance is unsupported") if model?(@parents[owner])
     end
+    order = (@types.keys - @omitted.keys).sort_by { |owner| lineage(owner).size }
+    expanded = expand_concerns(order)
     @instance_methods = @methods.keys.reject { |_, static, _| static }.map(&:last)
     @records = @types.keys.any? { |owner| model?(owner) }
-    order = (@types.keys - @omitted.keys).sort_by { |owner| lineage(owner).size }
     order.each { |owner| register("define", owner, quote(@parents.fetch(owner))) }
-    order.each { |owner| install(owner, statements(@types[owner].body)) }
+    order.each { |owner| install(owner, expanded.fetch(owner) { statements(@types[owner].body) }) }
     actions&.each { |binding, owner| action(binding, owner) }
     code = @methods.map.with_index do |((owner, static, key), (node, visible)), i|
       identifier = "nativeMethod#{i}"
@@ -57,16 +60,18 @@ class APICompiler
     label = constant_name(node)
     # A compact class path (A::B) does not add A to Module.nesting.
     scope = owner
+    if (origin = @concern_scopes[node])
+      # A flattened concern cannot declare constants of its own.
+      owner, scope = origin, @enclosing.fetch(origin).delete_suffix("::")
+    end
     until scope.empty?
-      full = "#{scope}::#{label}"
-      check_boundary(node, full)
-      return full if @types.key?(full) || @values.key?(full)
+      full = scoped_constant(scope, label, node)
+      return full if full
       scope = @enclosing.fetch(scope).delete_suffix("::")
     end
     lineage(owner).drop(1).each do |base|
-      full = "#{base}::#{label}"
-      check_boundary(node, full)
-      return full if @types.key?(full) || @values.key?(full)
+      full = scoped_constant(base, label, node)
+      return full if full
     end
     # Framework and adapter exception classes may only appear in a rescue.
     check_boundary(node, label)
@@ -129,6 +134,18 @@ class APICompiler
   end
 
   private
+
+  # Once a namespace is bound, a missing member must not fall through to
+  # another module with the same name in an outer scope.
+  def scoped_constant(scope, label, node)
+    full = "#{scope}::#{label}"
+    check_boundary(node, full)
+    return full if @types.key?(full) || @values.key?(full)
+    return unless label.include?("::")
+    root = "#{scope}::#{label.partition("::").first}"
+    reject(node, "shadowed constant path") if @types.key?(root) || @values.key?(root)
+    nil
+  end
 
   def params?(value)
     value.is_a?(Prism::CallNode) && value.name == :params && !value.receiver

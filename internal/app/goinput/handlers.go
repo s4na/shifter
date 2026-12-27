@@ -41,5 +41,8 @@ func readHandlers(root string, registered []routes.Route, selects []queries.Quer
 			out.Issues = append(out.Issues, routes.Issue{File: p.Filename, Line: p.Line, Reason: "unsupported Go handler statements, query or response conversion"})
 		}
 	}
+	if pkg.Startup != nil {
+		out.Issues = append(out.Issues, *pkg.Startup)
+	}
 	return out, nil
 }

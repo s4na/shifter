@@ -1,7 +1,7 @@
 BASE ?= origin/main
 export BASE FOCUS
 
-.PHONY: lint lint-readmes lint-modules report-modules
+.PHONY: lint lint-readmes lint-modules report-modules check-mutations
 lint: lint-readmes lint-modules
 
 lint-readmes:
@@ -12,3 +12,8 @@ report-modules:
 
 lint-modules:
 	go run ./cmd/modcheck -base "$$BASE"
+
+check-mutations:
+	ruby scripts/check_mutations_test.rb
+	ruby scripts/check_detector.rb
+	ruby scripts/check_mutations.rb

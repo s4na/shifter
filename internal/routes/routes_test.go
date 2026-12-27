@@ -2,6 +2,24 @@ package routes
 
 import "testing"
 
+func TestNumericParametersMustBeWholeAndUnique(t *testing.T) {
+	r := Route{Method: "GET", Target: "show", Path: "/:band/:id/*tail", PathStyle: RailsFormat}
+	for _, keys := range [][]string{{}, {"id", "id"}, {"format"}, {"tail"}, {"stale"}, {"band", "absent"}} {
+		r.Digits = keys
+		if r.Portable() {
+			t.Errorf("accepted %v", keys)
+		}
+	}
+	r.Digits = []string{"id", "band"}
+	if !r.Portable() {
+		t.Fatal(r)
+	}
+	r.PathStyle = GoSegment
+	if r.Portable() {
+		t.Fatal("accepted a Rails constraint on a Go wildcard")
+	}
+}
+
 func TestPortablePathReservesOnlyApplicableRailsKeys(t *testing.T) {
 	for _, tc := range []struct {
 		style, path, ext string

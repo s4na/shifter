@@ -30,6 +30,21 @@ routes. Omit the destination to print a JSON report.
   routes can direct requests to a different handler. Verify permissions and
   responses against the original app before exposure.
 
+## Select production routes
+
+For original Rails input, put `--production` immediately after `routes`,
+`app`, `project` or `native`, as in `shifter routes --production to-go INPUT`.
+Put it before `--partial` when using both. This neither boots the application
+nor consults the converter's environment.
+
+For route declarations inside `if`, `unless`, `else` or a trailing condition,
+the reader treats `Rails.env.production?` as true and
+`Rails.env.development?` and `Rails.env.test?` as false. It inspects only the
+selected branch. Compound tests, custom environments, `elsif` and unsupported
+declarations in the selected branch still need review. The selection stays
+in `routes.json` as `production: true`. Omit the option on a return trip.
+Without this flag, environment tests in the original source need review.
+
 ## Read a Go route table
 
 Use `--table` when a Go package stores routes in a slice of structs with
@@ -142,6 +157,14 @@ The report records how the original route interprets dots in `path_style`.
 | `rails` | Rails added an optional `(.:format)`. A single segment like `a.b.c` cannot fill `:id`. A trailing `*path` captures `a.b` and sets `format` to `c`. |
 | `rails-no-format` | The Rails route has no optional extension, as with `format: false`. A dot still prevents a match on a regular `:id`, while `*path` keeps the whole value. |
 | `go` | A wildcard such as `{id}` keeps `a.b.c` as a single value through Rails and back. |
+
+An endpoint can restrict one or more whole parameters to ASCII digits with
+`constraints: { band: /\d+/, id: /[0-9]+/ }`. The report lists their names
+in `digits`. Both routers check the encoded path, so leading zeros survive
+and a percent-encoded digit does not match. Other regular expressions,
+constraints on a missing segment and numeric constraints on resources need
+review. A literal prefix such as `~:id` is supported on an unconstrained
+parameter. The prefix is required and is excluded from its value.
 
 A literal Rails constraint such as `constraints: { format: :json }` on a
 route or scope sets `extension` to `json` if the suffix is optional.
@@ -317,6 +340,20 @@ review. The [application converter](applications.md) checks each handler
 separately. It can translate a direct handler while leaving one that uses
 unknown middleware unimplemented. Review all issues before using partial output.
 
+## Go startup and root paths
+
+A top-level `if err != nil { panic(err) }` in `main` can abort startup before
+registration. For a single entry point with no preceding registrations,
+deferred calls or goroutines, the reader lists the routes reached on
+successful startup. It does not translate the initialization or error path.
+Early returns, shadowed functions and guards after registration still need
+review.
+
+For a package-level `http.Handle` or `http.HandleFunc` pattern like
+`GET /{piece...}`, the Rails route accepts `/` and supplies an empty string
+for the capture. The report marks this with `empty_tail: true`. This rule
+does not apply to custom routers or a wildcard below a fixed path.
+
 ## Supported routes
 
 - For Rails, Shifter parses `config/routes.rb` with Prism and expands literal
@@ -324,7 +361,7 @@ unknown middleware unimplemented. Review all issues before using partial output.
   include standard `resources`, `resource`, `namespace`, `scope`, `member` and
   `collection`. Custom inflections, API-only settings, named URL helpers, mount
   points and general regular expression constraints are outside this support.
-  The reader recognizes the whole-segment form above and the limited
+  The reader recognizes numeric parameters, the whole-segment form above and the limited
   [collection format list](#redirect-a-collection-without-reading-a-member-id).
 - For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
   current build settings. It follows direct registration calls, constant string
@@ -333,7 +370,7 @@ unknown middleware unimplemented. Review all issues before using partial output.
   calls are not followed.
 - Fixed segments can contain ASCII letters, digits, periods, hyphens,
   underscores and tildes. Variables occupy a whole segment except for the
-  prefixes supported by `--table`. Trailing slashes, empty wildcard matches,
+  prefixes supported by Rails declarations and `--table`. Trailing slashes, other empty wildcard matches,
   encoding, 405 responses and path normalization may differ.
 - Some declarations may be missing from the report entirely. Check actual
   startup registrations, conflicts with existing routes, access controls and

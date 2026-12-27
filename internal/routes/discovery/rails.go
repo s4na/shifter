@@ -6,6 +6,7 @@ import (
 
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/collection"
+	"github.com/s4na/shifter/internal/routes/segments"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
@@ -21,6 +22,11 @@ var railsScript string
 // Rails expands literal declarations with the installed Action Pack. The parser
 // receives source bytes, never an application path or an executable Ruby file.
 func Rails(root string) (routes.Registry, error) {
+	return RailsRoutes(root, false)
+}
+
+// RailsRoutes applies only the environment selected by the caller.
+func RailsRoutes(root string, production bool) (routes.Registry, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return routes.Registry{}, err
@@ -31,5 +37,5 @@ func Rails(root string) (routes.Registry, error) {
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	return ruby.Parse[routes.Registry]("Rails route analysis", collection.Source()+"\n"+redirects+"\n"+rack+"\n"+railsScript, files[file])
+	return ruby.Parse[routes.Registry]("Rails route analysis", collection.Source()+"\n"+segments.Source()+"\n"+redirects+"\n"+rack+"\n"+railsScript, []any{files[file], production})
 }

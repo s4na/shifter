@@ -15,6 +15,7 @@ import (
 // Go endpoints must be bound to the actual handler declaration. Names alone
 // cannot distinguish methods on unrelated receivers, aliases or shadowing.
 type Package struct {
+	Startup        *routes.Issue
 	Pos            *token.FileSet
 	Info           types.Info
 	funcs          map[types.Object]*ast.FuncDecl
@@ -97,7 +98,11 @@ func Load(root string) (*Package, error) {
 		if fn.Body == nil || referenced[obj] && fn != server.Factory {
 			continue
 		}
-		for _, entry := range u.registrations(fn) {
+		entries := u.registrations(fn)
+		if len(entries) == 0 {
+			entries = u.defaultStartup(fn)
+		}
+		for _, entry := range entries {
 			call := entry.call
 			pattern, ok := u.pattern(call.Args[0])
 			if !ok {

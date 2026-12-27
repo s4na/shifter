@@ -195,3 +195,20 @@ func add(m,other *Mux) {
 		t.Fatalf("%v %+v", err, r)
 	}
 }
+
+func TestReplacedRouterField(t *testing.T) {
+	for _, change := range []string{"s.mux = other", "alias := s; alias.mux = other", "replace(&s.mux)", "*s = next"} {
+		dir := t.TempDir()
+		goSource(t, dir, "api.go", `package api
+type Server struct { mux *Mux }
+func (s *Server) Init() {
+	s.mux.HandleFunc("GET /primary", page)
+	`+change+`
+	s.mux.HandleFunc("GET /replacement", page)
+}`)
+		r, err := Go(dir)
+		if err != nil || len(r.Routes) != 2 || len(r.Issues) == 0 {
+			t.Fatalf("%s: %v %+v", change, err, r)
+		}
+	}
+}

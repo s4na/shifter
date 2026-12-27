@@ -70,15 +70,16 @@ const goExpansionLimit = 100_000
 
 type goScan struct {
 	Report
-	pos         *token.FileSet
-	info        types.Info
-	mutable     map[types.Object]bool
-	helpers     map[types.Object]*ast.FuncDecl
-	active      map[*ast.FuncDecl]bool
-	steps       int
-	comparisons int
-	mux         string
-	receivers   map[types.Object]string
+	pos           *token.FileSet
+	info          types.Info
+	mutable       map[types.Object]bool
+	mutableFields map[string]bool
+	helpers       map[types.Object]*ast.FuncDecl
+	active        map[*ast.FuncDecl]bool
+	steps         int
+	comparisons   int
+	mux           string
+	receivers     map[types.Object]string
 }
 
 func (g *goScan) issue(n ast.Node, reason string) {
@@ -100,6 +101,7 @@ func (g *goScan) scan(files []*ast.File) {
 	g.active = map[*ast.FuncDecl]bool{}
 	g.receivers = map[types.Object]string{}
 	g.mutable = map[types.Object]bool{}
+	g.mutableFields = map[string]bool{}
 	g.helpers = map[types.Object]*ast.FuncDecl{}
 	callers := map[types.Object][]*ast.FuncDecl{}
 	var funcs, queue []*ast.FuncDecl
@@ -118,19 +120,16 @@ func (g *goScan) scan(files []*ast.File) {
 					}
 				case *ast.RangeStmt:
 					if v.Tok == token.ASSIGN {
-						if id, ok := v.Value.(*ast.Ident); ok {
-							g.mutable[g.info.Uses[id]] = true
-						}
+						g.markWrite(v.Key)
+						g.markWrite(v.Value)
 					}
 				case *ast.AssignStmt:
 					for _, x := range v.Lhs {
-						if id, ok := ast.Unparen(x).(*ast.Ident); ok && g.info.Uses[id] != nil {
-							g.mutable[g.info.Uses[id]] = true
-						}
+						g.markWrite(x)
 					}
 				case *ast.UnaryExpr:
-					if id, ok := ast.Unparen(v.X).(*ast.Ident); ok && v.Op == token.AND {
-						g.mutable[g.info.Uses[id]] = true
+					if v.Op == token.AND {
+						g.markWrite(v.X)
 					}
 				case *ast.CallExpr:
 					if registration(v) {
@@ -196,6 +195,21 @@ func (g *goScan) called(c *ast.CallExpr) types.Object {
 	return nil
 }
 
+// With external types unresolved, even a selector through a different
+// alias may replace the router. Conservatively invalidate the field name.
+func (g *goScan) markWrite(x ast.Expr) {
+	switch e := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		if obj := g.info.Uses[e]; obj != nil {
+			g.mutable[obj] = true
+		}
+	case *ast.SelectorExpr:
+		g.mutableFields[e.Sel.Name] = true
+	case *ast.StarExpr:
+		g.markWrite(e.X)
+	}
+}
+
 // Match receiver identities across helper calls. Different instances must not
 // silently turn into a single route table.
 func (g *goScan) receiver(x ast.Expr) string {
@@ -216,6 +230,9 @@ func (g *goScan) receiver(x ast.Expr) string {
 		}
 		return e.Name
 	case *ast.SelectorExpr:
+		if g.mutableFields[e.Sel.Name] {
+			return ""
+		}
 		if prefix := g.receiver(e.X); prefix != "" {
 			return prefix + "." + e.Sel.Name
 		}

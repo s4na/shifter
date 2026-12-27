@@ -135,7 +135,11 @@ func (w *writer) parameters(fields *ast.FieldList, param, receiver bool) []strin
 				// A factory can be invoked from the Rack host with a fresh Row.
 				w.line(name + " = " + ruby("receiver_ref", quote(typ[1:]), name))
 			} else if w.CopyByValue(typ) {
-				w.line(name + " = " + ruby("copy_value", name, quote(typ)))
+				source := name
+				if receiver {
+					source = ruby("deref", source)
+				}
+				w.line(name + " = " + ruby("copy_value", source, quote(typ)))
 			}
 			names = append(names, name)
 		}

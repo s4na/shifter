@@ -246,8 +246,15 @@ func (p *Program) Reachable() []Key {
 			switch x := n.(type) {
 			case *ast.SelectorExpr:
 				fields[x.Sel] = true
-				if p.Package(x.X, true) == "" {
+				pkg := p.Package(x.X, true)
+				if pkg == "" {
 					queue = append(queue, methods[x.Sel.Name]...)
+				}
+				switch pkg + "." + x.Sel.Name {
+				case "http.Error", "http.NotFound", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "json.NewEncoder", "io.WriteString", ".ExecuteTemplate":
+					for _, name := range []string{"Write", "Header", "WriteHeader", "WriteString"} {
+						queue = append(queue, methods[name]...)
+					}
 				}
 			case *ast.KeyValueExpr:
 				if id, ok := x.Key.(*ast.Ident); ok {

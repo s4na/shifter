@@ -56,7 +56,11 @@ end
 
 def compare_stages(dir, steps, results)
   requirements = File.join(dir, "requirements.json")
-  keys = steps.each_with_index.to_h { |(method,path,*),i| ["#{i+1} #{method} #{path}", %w[http sqlite]] }
+  keys = steps.each_with_index.to_h do |(method, path, _, _, expected, _), i|
+    fields = %w[/http/status sqlite]
+    fields.concat(%w[/http/body /http/content_type]) unless expected == :exception
+    ["#{i+1} #{method} #{path}", fields]
+  end
   File.write(requirements, JSON.generate(keys))
   results.combination(2) do |a,b|
     out, status = Open3.capture2("equiv", "traces", "--left", a, "--right", b, "--requirements", requirements)

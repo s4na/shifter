@@ -28,7 +28,7 @@ func Handlers(root string, application app.Plan) (map[string]plan.Inspection, er
 	if len(application.Issues) == 0 {
 		return parts, nil
 	}
-	replies, err := railsresponses.InspectFiles(files)
+	replies, err := railsresponses.InspectFiles(files, application.NamedPaths)
 	if err != nil {
 		return nil, err
 	}

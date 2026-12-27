@@ -14,7 +14,7 @@ var runtime string
 
 // The response package is optional. A branch may have only manual leaves.
 const replyImport = `"example.invalid/translated/parts/responses"`
-const sendReply = `handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: out.Choice, Origin: out.Choice})
+const sendReply = `handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: choice, Origin: choice, Segment: segment})
 			if err != nil { return unavailable }
 			return handler`
 
@@ -75,6 +75,12 @@ func (v *verifier) check(steps []Step, depth int) bool {
 	for _, step := range steps {
 		kind := v.hooks[step.Key]
 		delete(v.hooks, step.Key)
+		if step.Segment != "" {
+			if step.Op != "reply" || kind != "origin" || v.hooks[step.Segment] != "segment" {
+				return false
+			}
+			delete(v.hooks, step.Segment)
+		}
 		switch step.Op {
 		case "if", "unless":
 			if kind != "predicate" || !v.check(step.Then, depth+1) || !v.check(step.Else, depth+1) {

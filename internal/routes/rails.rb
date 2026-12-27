@@ -15,6 +15,10 @@ class RouteReader
   ENDPOINTS = ((VERBS - [:head]) + %i[match root]).freeze
   SCOPES = %i[namespace scope defaults controller collection member new nested shallow].freeze
   RESOURCES = %i[resources resource].freeze
+  # Named URL generation consumes these keys before substituting route
+  # segments. A path that accepts a request need not work in reverse.
+  URL_OPTIONS = (ActionDispatch::Routing::RouteSet::RESERVED_OPTIONS +
+                 %i[format path_params _recall]).map { |key| ":#{key}" }.freeze
   OPTIONS = %i[to as controller action via on path module param only except
                path_names shallow shallow_path shallow_prefix format defaults constraints].freeze
 
@@ -23,6 +27,7 @@ class RouteReader
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @lines = []
     @routes = []
+    @named_paths = {}
     @issues = []
     @declarations = 0
   end
@@ -37,10 +42,25 @@ class RouteReader
       end
     end
     @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
-    { routes: @routes, issues: @issues }
+    paths = standard_helpers(program)
+    { routes: @routes, issues: @issues, named_paths: paths }
   end
 
   private
+
+  # A direct helper can replace an outbound URL without registering an
+  # inbound route. Check conditional declarations even when visit skips them.
+  def standard_helpers(program)
+    rejected, pending = [], [program]
+    while (node = pending.pop)
+      pending.concat(node.compact_child_nodes)
+      next unless node.is_a?(Prism::CallNode) && node.name == :direct
+      arg = node.arguments&.arguments&.first
+      return {} unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+      rejected << arg.unescaped
+    end
+    @named_paths.except(*rejected)
+  end
 
   def issue(line, reason)
     @issues << { file: FILE, line:, reason: }
@@ -136,7 +156,6 @@ class RouteReader
 
   def expand(call, line)
     name = call.name
-    # Direct and polymorphic URL helpers do not register inbound routes.
     return if %i[direct resolve].include?(name)
     unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
       raise Unsupported, "unsupported route macro"
@@ -194,6 +213,7 @@ class RouteReader
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
+    remember_path(route.name, path) if defaults.empty? && !extension
     verbs.each do |method|
       row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
@@ -203,8 +223,18 @@ class RouteReader
   rescue Unsupported => error
     issue(line, error.message)
   end
+
+  # Support one whole parameter at most. A value for it must be supplied
+  # by the caller. Never call a URL helper from the source application.
+  def remember_path(name, path)
+    return unless name&.match?(/\A[a-z]\w*\z/) && path.count(":") <= 1
+    return unless path == "/" || path.split("/", -1).drop(1).all? { |part|
+      part.match?(/\A(?:[a-zA-Z0-9_-]+|:[a-zA-Z_]\w*)\z/) && !URL_OPTIONS.include?(part)
+    }
+    @named_paths[name.to_s] = path
+  end
 end
 
-result = Prism.parse(STDIN.read)
+result = Prism.parse(JSON.parse(STDIN.read))
 abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
 puts JSON.generate(RouteReader.new.read(result.value))

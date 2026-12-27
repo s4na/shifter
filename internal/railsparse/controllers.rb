@@ -18,6 +18,7 @@ class ControllerIndex
 
   def initialize(files)
     @declarations, @changed = {}, {}
+    @defined = Hash.new { |h, key| h[key] = {} }
     files.each do |file, source|
       parsed = Prism.parse(source)
       abort "#{file}:#{parsed.errors.first.location.start_line}: syntax error" unless parsed.success?
@@ -38,9 +39,9 @@ class ControllerIndex
     unless node.is_a?(Prism::ClassNode) && node.superclass
       raise Unsupported, "expected a controller superclass"
     end
-    review = []
-    methods, visible = inspect_ancestors(key, {}, review)
-    [file, methods, visible, review.first]
+    review, names = [], {}
+    methods, visible = inspect_ancestors(key, {}, review, names)
+    [file, methods, visible, review.first, names]
   end
 
   private
@@ -61,9 +62,17 @@ class ControllerIndex
     end
   end
 
+  # Include definitions in callbacks such as an included block. A helper
+  # can shadow a named route even when it is not itself an action.
+  def remember_method(prefix, name, node)
+    owner = prefix.delete_suffix("::")
+    @changed[owner] = true if RESPONSES.include?(name)
+    (@defined[owner][name] ||= []) << node
+  end
+
   def changes(node, prefix)
     if node.is_a?(Prism::DefNode)
-      @changed[prefix.delete_suffix("::")] = true if !node.receiver && RESPONSES.include?(node.name.to_s)
+      remember_method(prefix, node.name.to_s, node) unless node.receiver
       return
     end
     path = case node
@@ -72,9 +81,9 @@ class ControllerIndex
       if local_call?(node) && %i[attr attr_reader attr_accessor delegate class_attribute].include?(node.name)
         args = node.arguments&.arguments.to_a
         literals = args.select { |arg| arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode) }
-        if literals.any? { |arg| RESPONSES.include?(arg.unescaped) }
-          @changed[prefix.delete_suffix("::")] = true
-        end
+        literals.each { |arg| remember_method(prefix, arg.unescaped, node) }
+      elsif local_call?(node) && node.name.to_s.end_with?("=")
+        remember_method(prefix, node.name.to_s, node)
       end
       if MUTATIONS.include?(node.name) && local_call?(node)
         @changed[prefix.delete_suffix("::")] = true
@@ -120,12 +129,13 @@ class ControllerIndex
 
   # Check all plausible local constant matches. External libraries and
   # application initialization still require review before using a reply.
-  def inspect_ancestors(key, seen, review)
+  def inspect_ancestors(key, seen, review, names)
     return if seen[key]
     seen[key] = true
     file, node = declaration(key)
     body = statements(node.body)
     methods, visible = controller_methods(body)
+    names.merge!(@defined[key]) { |_, inherited, more| inherited + more }
     dependencies = node.is_a?(Prism::ClassNode) && node.superclass ? [node.superclass] : []
     inspect_body(file, body, dependencies, review)
     dependencies.each do |dependency|
@@ -136,7 +146,7 @@ class ControllerIndex
       scope = path.start_with?("::") ? [] : key.split("::")
       loop do
         candidate = (scope + [path.delete_prefix("::")]).join("::")
-        inspect_ancestors(candidate, seen, review) if @declarations.key?(candidate) || @changed[candidate]
+        inspect_ancestors(candidate, seen, review, names) if @declarations.key?(candidate) || @changed[candidate]
         break if scope.empty?
         scope.pop
       end

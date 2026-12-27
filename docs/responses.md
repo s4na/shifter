@@ -84,6 +84,8 @@ which calls run. Supply authentication, authorization, callbacks, validation,
 writes, cookies and other headers yourself. Check custom renderers,
 serializers and inherited methods before use. A [project](projects.md) can
 include the library under `parts/responses` without calling it automatically.
+Projects can also match [named redirects](rails-flows.md#redirect-to-a-named-route)
+against route declarations. Standalone `responses to-go` leaves those in `issues`.
 
 ## Reuse a Go reply in Rack
 

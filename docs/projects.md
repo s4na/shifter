@@ -48,7 +48,8 @@ affect several layers. Do not add these counts together.
   to select a different package for standalone queries and
   [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions
   in a regular file. With `--sql-root`, you can also
-  [trace calls to SQL operations](sql-links.md). You must connect each
+  [trace calls to SQL operations](sql-links.md), build arguments from
+  path inputs and locate references to returned fields. Connect each
   operation explicitly.
   If the server report has issues, Shifter also looks for [individual
   responses](responses.md) in the HTTP package, unless you use `--table`.

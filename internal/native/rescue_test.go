@@ -87,3 +87,26 @@ class MarksController < ActionController::API
 		}
 	}
 }
+
+func TestRejectCustomExceptionConstruction(t *testing.T) {
+	for _, declaration := range []string{
+		"def initialize(code:); @code = code; end",
+		"def self.exception; ArgumentError.new; end",
+		"def exception; ArgumentError.new; end",
+	} {
+		source := "class Fault < StandardError; " + declaration + `; end
+class MarksController < ActionController::API
+  def show
+    raise Fault
+  rescue Fault
+    head :ok
+  rescue ArgumentError
+    head :bad_request
+  end
+end`
+		code, err := compiler.CompileRoutes(map[string]string{"marks.rb": source}, map[string]string{"marks#show": "MarksController"})
+		if code != "" || err == nil || !strings.Contains(err.Error(), "unsupported exception construction") {
+			t.Fatalf("expected rejection of exception construction, got %v", err)
+		}
+	}
+}

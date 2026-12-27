@@ -62,6 +62,11 @@ module Declarations
 
   def install(owner, members)
     return if @abstract.key?(owner)
+    # The runtime carries exception classes, not custom exception objects.
+    if lineage(owner).last == "StandardError" &&
+       (lookup(owner, false, "initialize") || lookup(owner, true, "exception") || lookup(owner, false, "exception"))
+      reject(@types[owner], "unsupported exception construction")
+    end
     check_framework_overrides(owner, members)
     model(owner, members) if model?(owner)
     members.each do |node|

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
 )
@@ -22,6 +23,17 @@ func inspect(layer, direction, input string) (inspection, error) {
 		r, err := routes.Inspect(direction, input)
 		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return routes.Generate(direction, r, partial)
+		}}, err
+	case "queries":
+		var r queries.Report
+		var err error
+		if direction == "to-go" {
+			r, err = queries.Rails(input)
+		} else {
+			r, err = queries.Go(input)
+		}
+		return inspection{r, len(r.Queries), len(r.Issues), "検索式だけを移します。認証や呼び出し元の条件は含みません。", func(partial bool) (map[string][]byte, error) {
+			return queries.Generate(direction, r, partial)
 		}}, err
 	case "records":
 		info, err := os.Stat(input)

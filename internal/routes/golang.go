@@ -3,64 +3,21 @@ package routes
 import (
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/constant"
-	"go/parser"
 	"go/token"
 	"go/types"
-	"io"
-	"io/fs"
-	"os"
 	"strings"
+
+	"github.com/s4na/shifter/internal/source"
 )
 
 // Go scans one Go package, in the default build context. No module lookup,
 // package loading or application execution is needed.
 func Go(root string) (Report, error) {
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return Report{}, err
-	}
-	defer dir.Close()
-	entries, err := fs.ReadDir(dir.FS(), ".")
-	if err != nil {
-		return Report{}, err
-	}
-	ctx := build.Default
-	ctx.OpenFile = func(path string) (io.ReadCloser, error) { return dir.Open(path) }
 	g := goScan{pos: token.NewFileSet()}
-	var files []*ast.File
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
-			strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || entry.IsDir() {
-			continue
-		}
-		if !entry.Type().IsRegular() {
-			return Report{}, fmt.Errorf("expected a regular Go file: %s", name)
-		}
-		match, err := ctx.MatchFile(".", name)
-		if err != nil {
-			return Report{}, err
-		}
-		if !match {
-			continue
-		}
-		src, err := dir.ReadFile(name)
-		if err != nil {
-			return Report{}, err
-		}
-		f, err := parser.ParseFile(g.pos, name, src, parser.SkipObjectResolution)
-		if err != nil {
-			return Report{}, err
-		}
-		if len(files) != 0 && files[0].Name.Name != f.Name.Name {
-			return Report{}, fmt.Errorf("expected a single Go package")
-		}
-		files = append(files, f)
-	}
-	if len(files) == 0 {
-		return Report{}, fmt.Errorf("no buildable Go files")
+	files, err := source.GoFiles(root, g.pos)
+	if err != nil {
+		return Report{}, err
 	}
 	g.scan(files)
 	return g.Report, nil

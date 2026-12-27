@@ -16,6 +16,7 @@ if you already have Go and Ruby.
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Keep only permitted JSON fields | [Rails request parameters](parameters.md) |
+| Load related rows | [Rails associations](associations.md) |
 | Read one row by primary key | [SQLite records](records.md) |
 | Move a model scope or a SELECT statement | [SQLite queries](queries.md) |
 | Try a database write in a transaction | [SQLite writes](mutations.md) |

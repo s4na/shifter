@@ -8,6 +8,7 @@ require "active_support/core_ext/string/inflections"
 # Only this parser's own blocks run. The application's AST supplies data, never
 # calls, constants, blocks, regular expressions or interpolated strings.
 class RouteReader
+  include RouteRedirects
   class Unsupported < StandardError; end
 
   FILE = "config/routes.rb"
@@ -25,6 +26,7 @@ class RouteReader
   def initialize
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
+    @redirects = {}
     @lines = []
     @routes = []
     @named_paths = {}
@@ -102,7 +104,10 @@ class RouteReader
 
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
-    options = nodes.last.is_a?(Prism::KeywordHashNode) ? literal(nodes.pop) : {}
+    options = {}
+    if nodes.last.is_a?(Prism::KeywordHashNode)
+      options = call.name == :get ? get_options(nodes.pop) : literal(nodes.pop)
+    end
     args = nodes.map { |node| literal(node) }
     unless args.all? { |v| v.is_a?(String) || v.is_a?(Symbol) }
       raise Unsupported, "unsupported positional argument"
@@ -197,8 +202,15 @@ class RouteReader
     end
     verbs = route.verb.split("|")
     controller, action = route.defaults.values_at(:controller, :action)
-    if !controller || !action || !(route.segment_keys & %i[controller action]).empty?
+    redirect = @redirects[route.app.app] if route.app.respond_to?(:app)
+    if ((!controller || !action) && !redirect) || !(route.segment_keys & %i[controller action]).empty?
       return issue(line, "dynamic target")
+    end
+    if redirect
+      key = redirect.split(":", 4)[3]
+      if controller || action || verbs != ["GET"] || (key && !path.split("/").include?(":#{key}"))
+        return issue(line, "unresolved redirect binding")
+      end
     end
     if verbs.empty? || path.match?(/[()]/) || path.match?(%r{\*[^/]+/}) || mixed_segment?(path)
       return issue(line, "unsupported route pattern")
@@ -215,7 +227,7 @@ class RouteReader
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
     remember_path(route.name, path) if defaults.empty? && !extension
     verbs.each do |method|
-      row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
+      row = { method:, path:, target: redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
       row[:extension] = extension.to_s if extension
       @routes << row

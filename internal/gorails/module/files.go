@@ -18,7 +18,7 @@ import (
 // order. Files in a caller-supplied FileSet have synthetic names so a
 // diagnostic cannot accidentally reveal the directory or import path.
 func (m *Module) Files(pos *token.FileSet, importPath string) ([]*ast.File, error) {
-	if pos == nil || !m.Local(importPath) {
+	if pos == nil || !m.Local(importPath) || !validPath(importPath) {
 		return nil, errPackage
 	}
 	rel := "."

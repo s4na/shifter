@@ -83,10 +83,10 @@ func (m *Module) Entry() string {
 	return filepath.Join(m.root, filepath.FromSlash(m.entry))
 }
 
-// Local tests the module path boundary without consulting the filesystem.
-// Files separately checks the package and its ancestors.
+// Local checks ownership only. A path that cannot be read still belongs
+// to the module and must block generation, including for blank imports.
 func (m *Module) Local(importPath string) bool {
-	return validPath(importPath) && (importPath == m.name || strings.HasPrefix(importPath, m.name+"/"))
+	return importPath == m.name || strings.HasPrefix(importPath, m.name+"/")
 }
 
 func (m *Module) directory(rel string) (*os.Root, error) {

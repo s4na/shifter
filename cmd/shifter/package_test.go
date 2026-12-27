@@ -116,3 +116,17 @@ func TestLocalHelperArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableLocalImport(t *testing.T) {
+	root := moduleTree(t, "")
+	entry := filepath.Join(root, "cmd", "paint", "extra.go")
+	if err := os.WriteFile(entry, []byte(`package paint
+import _ "palette.example/studio/extra+"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "app")
+	err := run([]string{"native", "--package", "cmd/paint", "to-rails", root, out})
+	if err == nil {
+		t.Fatal("ignored an unreadable local dependency")
+	}
+}

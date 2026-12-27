@@ -84,7 +84,9 @@ func TestLocalFiles(t *testing.T) {
 func TestModuleBoundary(t *testing.T) {
 	root, m := sample(t)
 	for _, bad := range []string{"", "../outside", "cmd//api", "cmd/./api", "cmd/api/", "/cmd/api", "cmd/api/..", "cmd\\api", "cmd/../../x", "cmd/api@v2", "vendor/brush"} {
-		if _, err := Open(root, bad); err == nil || m.Local(modulePath+"/"+bad) {
+		imp := modulePath + "/" + bad
+		_, readErr := m.Files(token.NewFileSet(), imp)
+		if _, err := Open(root, bad); err == nil || !m.Local(imp) || readErr == nil {
 			t.Errorf("accepted invalid path %q", bad)
 		}
 	}

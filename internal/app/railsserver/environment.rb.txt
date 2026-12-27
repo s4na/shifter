@@ -16,9 +16,10 @@ end
 
 require_relative "../app/controllers/shifted_controller"
 
+# manual handlers
 actions = {
   # endpoints
   "unsupported" => ->(_env) { [501, {}, []] }
 }.freeze
-Rails.application.config.x.shifted_resolver = ->(route) { actions.fetch(route.fetch("target")) }
+Rails.application.config.x.shifted_resolver = ->(route) { # resolve handler }
 Rails.application.initialize!

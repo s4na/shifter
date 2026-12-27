@@ -10,7 +10,7 @@ import (
 
 func TestStaticBodyRemainsLiteral(t *testing.T) {
 	specs := []endpoint.Spec{{Status: 200, Kind: "text", Body: "#{answer}"}}
-	files, err := railsserver.Render(specs, true)
+	files, err := railsserver.Render(specs, endpoint.RenderOptions{GoOrigin: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestGoReadsRequireAnExplicitFailureResponse(t *testing.T) {
 	if err := specs[0].Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if files, err := railsserver.Render(specs, true); err == nil || files != nil {
+	if files, err := railsserver.Render(specs, endpoint.RenderOptions{GoOrigin: true}); err == nil || files != nil {
 		t.Fatal("inferred a response for a database error")
 	}
 }

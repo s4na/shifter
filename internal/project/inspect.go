@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/layers"
+	"github.com/s4na/shifter/internal/layers/storage"
 	"github.com/s4na/shifter/internal/project/goparts"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
@@ -128,6 +129,11 @@ func (p *Project) railsParts(root string) error {
 	}
 	defer dir.Close()
 	exists := func(path string) bool { _, err := dir.Lstat(path); return !errors.Is(err, fs.ErrNotExist) }
+	if exists("app/views") {
+		if err := p.add("views", root); err != nil {
+			return err
+		}
+	}
 	if exists("controller.rb") || exists("app/controllers") {
 		if err := p.add("params", root); err != nil {
 			return err
@@ -143,7 +149,7 @@ func (p *Project) railsParts(root string) error {
 	if err != nil || schema == nil {
 		return err
 	}
-	part, err := layers.Records(p.Target, schema)
+	part, err := storage.Records(p.Target, schema)
 	if err != nil {
 		return err
 	}

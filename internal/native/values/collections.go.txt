@@ -146,6 +146,8 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 	return nil, false
 }
 
+// Blocks may append to the receiver. Read its current length and backing
+// slice at each iteration, including after an append reallocates the slice.
 func listCall(values *list, name string, args []any, b block) (any, bool) {
 	key := arg(args, 0)
 	switch name {
@@ -168,7 +170,8 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 		if name == "any?" && len(args) != 0 || name == "include?" && len(args) != 1 {
 			return nil, false
 		}
-		for _, x := range *values {
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
 			if name == "include?" && valueEqual(x, key, 0) {
 				return true, true
 			}
@@ -187,7 +190,8 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 			return nil, false
 		}
 		out, index := array(), hash()
-		for _, x := range *values {
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
 			y := b(x)
 			if name == "index_by" {
 				index.Put(y, x)
@@ -216,7 +220,8 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 		if len(args) != 0 {
 			total = valueInt(key)
 		}
-		for _, x := range *values {
+		for i := 0; i < len(*values); i++ {
+			x := (*values)[i]
 			if b != nil {
 				x = b(x)
 			}

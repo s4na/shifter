@@ -128,6 +128,37 @@ func TestScalar(t *testing.T) {
 	failure(t, "RangeError", func() { call(int64(math.MinInt64), "-", int64(1)) })
 }
 
+func TestBlockVisitsAppendedElements(t *testing.T) {
+	for _, tc := range []struct{ method, visited, result string }{
+		{"each", "[4,6,8,10]", "[4,6,8,10]"},
+		{"map", "[4,6,8,10]", "[8,12,16,20]"},
+		{"index_by", "[4,6,8,10]", "{\"8\":4,\"12\":6,\"16\":8,\"20\":10}"},
+		{"any?", "[4,6,8]", "true"},
+		{"sum", "[4,6,8,10]", "56"},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			xs, visited := array(int64(4)), array()
+			result, ok := new(frame).primitive(xs, tc.method, nil, func(args ...any) any {
+				n := args[0].(int64)
+				call(visited, "<<", n)
+				if n < 10 {
+					call(xs, "<<", n+2)
+				}
+				if tc.method == "any?" {
+					return n == 8
+				}
+				return 2*n
+			})
+			if !ok || jsonText(xs) != "[4,6,8,10]" || jsonText(visited) != tc.visited || jsonText(result) != tc.result {
+				t.Fatalf("list %s, visited %s, result %s", jsonText(xs), jsonText(visited), jsonText(result))
+			}
+			if tc.method == "each" && result != xs {
+				t.Fatal("each must return the same list")
+			}
+		})
+	}
+}
+
 func TestCollections(t *testing.T) {
 	d := hash("a", false, sym("a"), nil)
 	if call(d, "fetch", sym("a"), true) != nil || call(d, "fetch", "a", true) != false {

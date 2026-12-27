@@ -6,24 +6,39 @@ class ActionSteps
   def initialize(file, replies, filters, paths, views)
     @views = views
     @format = nil
+    @negotiated = @review_media = false
     @file, @replies, @filters, @paths = file, replies, filters, paths
     @hooks, @useful = [], false
   end
 
   def plan(method)
     source = hook("around", method)
-    body = statements(method.body)
-    if (candidate = @views.implicit) && (body.empty? || body.last.is_a?(Prism::InstanceVariableWriteNode))
-      steps = sequence(method.body, false, 0)
-      steps << view_step(method, candidate)
-    else
-      steps = sequence(method.body, true, 0)
+    clauses = RescueClauses.new(method.body)
+    steps = normal_steps(method, clauses.body)
+    if clauses.any? && @hooks.none? { |h| %w[run predicate finish].include?(h[:kind]) }
+      raise Unsupported, "rescue requires an explicit operation"
     end
-    raise Unsupported, "no reusable branch, filter or terminal response" unless @useful
-    { source:, hooks: @hooks, steps:, bindings: [] }
+    # A media type selected before an exception can change even a literal
+    # rescue response. In that case leave every rescue reply to the caller.
+    @review_media = @negotiated
+    rescues = clauses.compile do |clause, classes, variable|
+      { source: at(clause), classes:, variable:, steps: sequence(clause.statements, true, 0) }.compact
+    end
+    raise Unsupported, "no reusable branch, filter or terminal response" unless @useful || rescues.any?
+    { source:, hooks: @hooks, steps:, rescues:, bindings: [] }
   end
 
   private
+
+  def normal_steps(method, statements_node)
+    body = statements(statements_node)
+    if (candidate = @views.implicit) && (body.empty? || body.last.is_a?(Prism::InstanceVariableWriteNode))
+      steps = sequence(statements_node, false, 0)
+      steps << view_step(method, candidate)
+    else
+      sequence(statements_node, true, 0)
+    end
+  end
 
   def view_step(node, candidate)
     @useful = true
@@ -68,6 +83,7 @@ class ActionSteps
   end
 
   def fixed?(node)
+    return false if @review_media
     node.is_a?(Prism::CallNode) && @replies.key?(at(node)) &&
       %i[head render redirect_to].include?(node.name)
   end
@@ -115,6 +131,7 @@ class ActionSteps
   end
 
   def formats(node, depth)
+    @negotiated = true
     b = node.block
     unless !node.arguments && b.is_a?(Prism::BlockNode) && b.parameters.is_a?(Prism::BlockParametersNode)
       raise Unsupported, "expected a simple respond_to block"
@@ -131,7 +148,7 @@ class ActionSteps
         raise Unsupported, "unsupported format selection"
       end
       outer, @format = @format, call.name
-      choices[call.name] = if @format == :json && !call.block && (candidate = @views.implicit)
+      choices[call.name] = if !@review_media && @format == :json && !call.block && (candidate = @views.implicit)
         [view_step(call, candidate)]
       else
         side(call, call.block&.body, true, depth, "implicit")
@@ -144,7 +161,7 @@ class ActionSteps
   end
 
   def manual(kind, node, expr)
-    if kind == "finish" && (!@format || @format == :json) && (candidate = @views.explicit(expr))
+    if !@review_media && kind == "finish" && (!@format || @format == :json) && (candidate = @views.explicit(expr))
       return view_step(node, candidate)
     end
     inputs = expr ? inspect_expression(expr, kind == "finish") : []

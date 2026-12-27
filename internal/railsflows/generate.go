@@ -21,8 +21,8 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters, Paths, Views bool
-	Data                           string
+	Replies, Filters, Paths, Views, Rescues bool
+	Data                                    string
 }
 
 func (l libraries) Inputs() bool { return l.Filters || l.Paths }
@@ -92,9 +92,10 @@ func Generate(report Report) (map[string][]byte, error) {
 			}
 		}
 		v := verifier{hooks: known}
-		if len(f.Steps) == 0 || !v.check(f.Steps, 0) || len(known) != 0 {
+		if !v.valid(f) {
 			return nil, fmt.Errorf("invalid action steps or hooks")
 		}
+		output.Rescues = output.Rescues || len(f.Rescues) != 0
 		output.Replies = output.Replies || v.replies
 	}
 	data, err := json.Marshal(report.Flows)
@@ -118,8 +119,27 @@ func Generate(report Report) (map[string][]byte, error) {
 }
 
 type verifier struct {
-	hooks   map[string]string
-	replies bool
+	hooks     map[string]string
+	replies   bool
+	operation bool
+}
+
+func (v *verifier) valid(f Flow) bool {
+	if len(f.Steps) == 0 || !v.check(f.Steps, 0) {
+		return false
+	}
+	if len(f.Rescues) > 0 && !v.operation {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, c := range f.Rescues {
+		if c.Source == "" || seen[c.Source] || len(c.Classes) == 0 || slices.Contains(c.Classes, "") ||
+			len(c.Steps) == 0 || !v.check(c.Steps, 0) {
+			return false
+		}
+		seen[c.Source] = true
+	}
+	return len(v.hooks) == 0
 }
 
 func (v *verifier) check(steps []Step, depth int) bool {
@@ -137,6 +157,7 @@ func (v *verifier) check(steps []Step, depth int) bool {
 		}
 		switch step.Op {
 		case "if", "unless":
+			v.operation = true
 			if kind != "predicate" || !v.check(step.Then, depth+1) || !v.check(step.Else, depth+1) {
 				return false
 			}
@@ -150,6 +171,7 @@ func (v *verifier) check(steps []Step, depth int) bool {
 				}
 			}
 		case "run", "finish":
+			v.operation = true
 			if kind != step.Op {
 				return false
 			}

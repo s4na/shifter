@@ -280,3 +280,30 @@ func setup() {
 		t.Fatalf("%v %+v", err, report)
 	}
 }
+
+func TestRouterInitializer(t *testing.T) {
+	for _, tt := range []struct {
+		decl           string
+		routes, issues int
+	}{
+		{"var mux = setup()", 1, 0},
+		{"var mux = (setup)(); var alias = setup", 1, 1},
+		{"var deferred = func() { if enabled { setup() } }", 0, 1},
+		{"var deferred = func() { var inner = setup(); _ = inner }", 0, 1},
+		{"var first, second = setup(), setup()", 1, 1},
+	} {
+		root := t.TempDir()
+		goSource(t, root, "routes.go", `package web
+type Mux struct{}
+func setup() *Mux {
+ m:=new(Mux)
+ m.HandleFunc("GET /public", page)
+ return m
+}
+`+tt.decl)
+		report, err := Go(root)
+		if err != nil || len(report.Routes) != tt.routes || len(report.Issues) != tt.issues {
+			t.Fatalf("%s: %v %+v", tt.decl, err, report)
+		}
+	}
+}

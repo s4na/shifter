@@ -106,12 +106,28 @@ func (g *goScan) scan(files []*ast.File) {
 	callers := map[types.Object][]*ast.FuncDecl{}
 	var funcs, queue []*ast.FuncDecl
 	var references []*ast.Ident
+	initializers := map[types.Object][]*ast.CallExpr{}
 	direct := map[ast.Expr]bool{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			fn, _ := decl.(*ast.FuncDecl)
 			if fn != nil {
 				funcs = append(funcs, fn)
+			} else if vars, ok := decl.(*ast.GenDecl); ok && vars.Tok == token.VAR {
+				// Only direct right-hand sides of package variables count. A
+				// closure stored in a variable may call a helper conditionally.
+				for _, spec := range vars.Specs {
+					for _, value := range spec.(*ast.ValueSpec).Values {
+						call, ok := ast.Unparen(value).(*ast.CallExpr)
+						if !ok {
+							continue
+						}
+						if obj := g.called(call); obj != nil {
+							direct[calleeID(call)] = true
+							initializers[obj] = append(initializers[obj], call)
+						}
+					}
+				}
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch v := n.(type) {
@@ -179,7 +195,14 @@ func (g *goScan) scan(files []*ast.File) {
 	var roots int
 	for _, fn := range funcs {
 		obj := g.info.Defs[fn.Name]
-		if g.helpers[obj] != nil && len(callers[obj]) == 0 && !indirect[fn] {
+		if g.helpers[obj] == nil {
+			continue
+		}
+		inits := initializers[obj]
+		if len(inits) > 1 || len(inits) > 0 && len(callers[obj]) > 0 {
+			g.issue(inits[0], "multiple calls to router initializer")
+		}
+		if len(callers[obj]) == 0 && (!indirect[fn] || len(inits) > 0) {
 			roots++
 			if roots == 2 {
 				g.issue(fn, "independent registration functions; order between them is unknown")

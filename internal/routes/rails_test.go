@@ -3,7 +3,7 @@ package routes
 import (
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"testing"
 )
 
@@ -40,19 +40,19 @@ end`))
 	}
 	const file = "config/routes.rb"
 	want := []Route{
-		{"GET", "/", "depot#landing", file, 2},
-		{"GET", "/desk/crates/ready", "courier/crates#ready", file, 5},
-		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", file, 6},
-		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", file, 8},
-		{"GET", "/desk/crates/:code", "courier/crates#show", file, 4},
-		{"PATCH", "/desk/crates/:code", "courier/crates#update", file, 4},
-		{"PUT", "/desk/crates/:code", "courier/crates#update", file, 4},
-		{"POST", "/calendar/:day", "shipping#show", file, 12},
-		{"GET", "/calendar/:day", "shipping#show", file, 12},
-		{"GET", "/open", "shipping#open", file, 13},
-		{"DELETE", "/trail/*rest", "shipping#erase", file, 14},
+		{"GET", "/", "depot#landing", file, 2, nil},
+		{"GET", "/desk/crates/ready", "courier/crates#ready", file, 5, nil},
+		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", file, 6, nil},
+		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", file, 8, nil},
+		{"GET", "/desk/crates/:code", "courier/crates#show", file, 4, nil},
+		{"PATCH", "/desk/crates/:code", "courier/crates#update", file, 4, nil},
+		{"PUT", "/desk/crates/:code", "courier/crates#update", file, 4, nil},
+		{"POST", "/calendar/:day", "shipping#show", file, 12, nil},
+		{"GET", "/calendar/:day", "shipping#show", file, 12, nil},
+		{"GET", "/open", "shipping#open", file, 13, nil},
+		{"DELETE", "/trail/*rest", "shipping#erase", file, 14, nil},
 	}
-	if !slices.Equal(report.Routes, want) {
+	if !reflect.DeepEqual(report.Routes, want) {
 		t.Fatalf("got %+v, want %+v", report.Routes, want)
 	}
 }
@@ -77,7 +77,10 @@ end`)
 	if len(report.Routes) != 1 || report.Routes[0].Target != "boxes#index" {
 		t.Fatal(report.Routes)
 	}
-	if len(report.Issues) != 8 {
+	if report.Routes[0].Defaults["format"] != (Default{Value: "json", Symbol: true}) {
+		t.Fatal(report.Routes)
+	}
+	if len(report.Issues) != 7 {
 		t.Fatal(report.Issues)
 	}
 	for i, issue := range report.Issues {
@@ -99,5 +102,27 @@ func TestRailsInputErrors(t *testing.T) {
 	}
 	if _, err := Rails(root); err == nil {
 		t.Fatal("followed external symlink")
+	}
+}
+
+func TestRailsRejectsUnrepresentableDefaults(t *testing.T) {
+	report, err := Rails(railsFixture(t, `Rails.application.routes.draw do
+  get "one", to: "entries#one", defaults: { edition: 3 }
+  get "two", to: "entries#two", defaults: { locale: ask }
+  get "three", to: "entries#three", defaults: { action: "override" }
+  defaults controller: "entries" do
+    get "four", to: "entries#four"
+  end
+  scope defaults: { "key" => "value" } do
+    get "five", to: "entries#five"
+  end
+  get "six", to: "entries#six", defaults: { view: "a\nb" }
+  get "seven", to: "entries#seven", defaults: { list: ["a"] }
+  get "eight", to: "entries#eight", defaults: { :"key;" => :x }
+  get "nine", to: "entries#nine", defaults: { view: :"x!" }
+  get "ok", to: "entries#start"
+end`))
+	if err != nil || len(report.Issues) != 9 || len(report.Routes) != 1 || report.Routes[0].Path != "/ok" {
+		t.Fatal(err, report)
 	}
 }

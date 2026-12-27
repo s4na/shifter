@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"maps"
+	"slices"
 	"strings"
 )
 
 //go:embed router.go.txt
 var goRouter []byte
+
+//go:embed defaults.go.txt
+var goDefaults string
 
 //go:embed router.rb.txt
 var railsRouter []byte
@@ -81,6 +86,7 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 // language tooling. The JSON report is for review and is never loaded at boot.
 func emitGoRoutes(routes []Route) ([]byte, error) {
 	var out strings.Builder
+	var useDefaults bool
 	for _, r := range routes {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
@@ -94,10 +100,24 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 			parts[1] = "{$}"
 		}
 		pattern := r.Method + " " + strings.Join(parts, "/")
-		fmt.Fprintf(&out, "mux.Handle(%q, bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d}))\n",
-			pattern, r.Method, r.Path, r.Target, r.File, r.Line)
+		handler := fmt.Sprintf("bind(Route{Method:%q, Path:%q, Target:%q, File:%q, Line:%d})",
+			r.Method, r.Path, r.Target, r.File, r.Line)
+		if len(r.Defaults) > 0 {
+			useDefaults = true
+			values := make(map[string]string)
+			for key, d := range r.Defaults {
+				values[key] = d.Value
+			}
+			handler = fmt.Sprintf("withDefaults(%s, %#v)", handler, values)
+		}
+		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
-	return format.Source([]byte(strings.Replace(string(goRouter), "// registrations", out.String(), 1)))
+	source := string(goRouter)
+	// Preserve byte-for-byte verification of routers without defaults.
+	if useDefaults {
+		source += goDefaults
+	}
+	return format.Source([]byte(strings.Replace(source, "// registrations", out.String(), 1)))
 }
 
 // Escape interpolation in double-quoted Ruby strings, including in source filenames.
@@ -118,6 +138,18 @@ func railsSource(routes []Route) []byte {
 		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d), format: false",
 			verb, rubyString(r.Path), via, rubyString(r.Method),
 			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line)
+		if len(r.Defaults) > 0 {
+			var pairs []string
+			for _, key := range slices.Sorted(maps.Keys(r.Defaults)) {
+				d := r.Defaults[key]
+				value := rubyString(d.Value)
+				if d.Symbol {
+					value = ":" + d.Value
+				}
+				pairs = append(pairs, key+": "+value)
+			}
+			fmt.Fprintf(&out, ", defaults: { %s }", strings.Join(pairs, ", "))
+		}
 		// A dot within a Go wildcard belongs to the value, not a format suffix.
 		var constraints []string
 		for _, part := range strings.Split(r.Path, "/") {

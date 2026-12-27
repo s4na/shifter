@@ -27,7 +27,7 @@ func TestRouterRoundTrip(t *testing.T) {
 	for _, tc := range []struct{ first, second, file, source string }{
 		{"to-go", "to-rails", "config/routes.rb", `Rails.application.routes.draw do
   get "lanes/open", to: "lanes#open"
-  get "lanes/:slug", to: "lanes#show"
+  get "lanes/:slug", to: "lanes#show", defaults: { format: :json, region: "west" }
   post ENV.fetch("OTHER"), to: "lanes#create"
 end`},
 		{"to-rails", "to-go", "router.go", `package api
@@ -70,7 +70,7 @@ func Register(m *Mux) {
 }
 
 func TestRejectStaleOrMixedRouter(t *testing.T) {
-	r := Report{Routes: []Route{{"GET", "/bands/:slug", "band", "api.go", 7}}, Issues: []Issue{{"api.go", 6, "unknown condition"}}}
+	r := Report{Routes: []Route{{"GET", "/bands/:slug", "band", "api.go", 7, nil}}, Issues: []Issue{{"api.go", 6, "unknown condition"}}}
 	const source = "config/routes.rb"
 	for _, name := range []string{"code", "removed issue", "duplicate key", "old format", "extra", "link", "missing report", "wrong direction"} {
 		t.Run(name, func(t *testing.T) {
@@ -119,13 +119,30 @@ func TestRejectStaleOrMixedRouter(t *testing.T) {
 
 func TestValidateRouterBeforeEmission(t *testing.T) {
 	for _, bad := range []Route{
-		{"GET; abort", "/test", "show", "web.go", 8},
-		{"GET", "/:value;abort", "show", "web.go", 8},
-		{"GET", "/test", "show", "../web.go", 8},
-		{"GET", "/test", "show", "web.go", 0},
+		{"GET; abort", "/test", "show", "web.go", 8, nil},
+		{"GET", "/:value;abort", "show", "web.go", 8, nil},
+		{"GET", "/test", "show", "../web.go", 8, nil},
+		{"GET", "/test", "show", "web.go", 0, nil},
 	} {
 		if _, err := Generate("to-rails", Report{Routes: []Route{bad}}, false); err == nil {
 			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}
+
+func TestValidateDefaultsBeforeEmission(t *testing.T) {
+	for _, defaults := range []map[string]Default{
+		{"controller": {Value: "override"}},
+		{"action": {Value: "run"}},
+		{"key; abort": {Value: "value"}},
+		{"edition": {Value: "one; abort", Symbol: true}},
+		{"label": {Value: "line\nbreak"}},
+	} {
+		r := Route{Method: "GET", Path: "/", Target: "items#index", File: "config/routes.rb", Line: 1, Defaults: defaults}
+		for _, direction := range []string{"to-go", "to-rails"} {
+			if _, err := Generate(direction, Report{Routes: []Route{r}}, false); err == nil {
+				t.Fatalf("accepted %+v", defaults)
+			}
 		}
 	}
 }

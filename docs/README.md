@@ -10,6 +10,7 @@ if you already have Go and Ruby.
 | I want to… | Start here |
 | --- | --- |
 | Set up the tools or run all checks | [Development and tests](development.md) |
+| Check dependencies and module sizes | [Module boundaries](modules.md) |
 | Translate a calculation and translate it back | [Go and Ruby functions](functions.md) |
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
 | Generate a Go or Rails server | [Application translation](applications.md) |

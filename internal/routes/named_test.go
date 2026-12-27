@@ -40,3 +40,15 @@ end`)
 		t.Fatal(err, r)
 	}
 }
+
+func TestConditionalDirectHelperDoesNotBecomeAStaticURL(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  get "/one", to: "notes#index", as: :one
+  get "/two", to: "cards#index", as: :two
+  direct(:one) { "/changed" } if feature_enabled?
+end`)
+	r, err := InspectRegistry("to-go", root)
+	if err != nil || len(r.Routes) != 2 || len(r.Issues) != 1 || !reflect.DeepEqual(r.NamedPaths, map[string]string{"two": "/two"}) {
+		t.Fatal(err, r)
+	}
+}

@@ -24,7 +24,6 @@ class RouteReader
     @lines = []
     @routes = []
     @named_paths = {}
-    @custom_helpers = []
     @issues = []
     @declarations = 0
   end
@@ -39,11 +38,25 @@ class RouteReader
       end
     end
     @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
-    paths = @custom_helpers.include?(nil) ? {} : @named_paths.except(*@custom_helpers)
+    paths = standard_helpers(program)
     { routes: @routes, issues: @issues, named_paths: paths }
   end
 
   private
+
+  # A direct helper can replace an outbound URL without registering an
+  # inbound route. Check conditional declarations even when visit skips them.
+  def standard_helpers(program)
+    rejected, pending = [], [program]
+    while (node = pending.pop)
+      pending.concat(node.compact_child_nodes)
+      next unless node.is_a?(Prism::CallNode) && node.name == :direct
+      arg = node.arguments&.arguments&.first
+      return {} unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+      rejected << arg.unescaped
+    end
+    @named_paths.except(*rejected)
+  end
 
   def issue(line, reason)
     @issues << { file: FILE, line:, reason: }
@@ -139,13 +152,7 @@ class RouteReader
 
   def expand(call, line)
     name = call.name
-    # Direct helpers can replace an outbound URL without registering a route.
-    if name == :direct
-      arg = call.arguments&.arguments&.first
-      @custom_helpers << (arg.unescaped if arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode))
-      return
-    end
-    return if name == :resolve
+    return if %i[direct resolve].include?(name)
     unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
       raise Unsupported, "unsupported route macro"
     end

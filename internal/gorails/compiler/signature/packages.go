@@ -10,7 +10,13 @@ func PackageResults(pkg, name string) []string {
 		return []string{"*template.Template", ""}
 	case "strconv.ParseInt":
 		return []string{"int64", "error"}
-	case "strconv.FormatInt":
+	case "url.QueryUnescape", "url.PathUnescape":
+		return []string{"string", "error"}
+	case "strings.Cut":
+		return []string{"string", "string", "bool"}
+	case "strings.EqualFold":
+		return []string{"bool"}
+	case "strconv.FormatInt", "url.QueryEscape", "url.PathEscape", "strings.ReplaceAll", "strings.TrimLeft":
 		return []string{"string"}
 	case "net.SplitHostPort":
 		return []string{"", "", ""}

@@ -65,6 +65,13 @@ class ShiftedProgram
     end
   end
 
+  def check_urls
+    %w[QueryEscape QueryUnescape PathEscape PathUnescape].each do |name|
+      reject_call { external_invoke("url", name, ["a", "b"]) }
+      reject_call { external_invoke("url", name, [nil]) }
+    end
+  end
+
   def check_integers
     reject_call { external_invoke("strconv", "ParseInt", ["9", 10]) }
     reject_call { external_invoke("strconv", "ParseInt", [9, 10, 8]) }
@@ -98,5 +105,6 @@ app = ShiftedProgram.new
 app.check_clock
 app.check_logs
 app.check_addresses
+app.check_urls
 app.check_integers
 app.check_references

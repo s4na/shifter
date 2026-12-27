@@ -4,8 +4,11 @@
 Rails.application.routes.draw do
   resolve_route = Rails.application.config.x.shifted_resolver
   raise ArgumentError, "missing shifted_resolver" unless resolve_route.respond_to?(:call)
-  bind = lambda do |method, path, target, file, line|
+  bind = lambda do |method, path, target, file, line{{if .}}, action = nil{{end}}|
     route = { "method" => method, "path" => path, "target" => target, "file" => file, "line" => line }
+    {{- if .}}
+    route["action"] = action if action
+    {{- end}}
     handler = resolve_route.call(route.freeze)
     raise ArgumentError, "missing Rack application" unless handler.respond_to?(:call)
     handler

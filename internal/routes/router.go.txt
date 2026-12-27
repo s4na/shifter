@@ -9,10 +9,13 @@ import (
 	"strings"
 )
 
-// Route describes the source binding. Target includes the controller and action.
+// Route describes the source binding.{{if .Actions}} Action carries any separate action name.{{else}} Target includes the controller and action.{{end}}
 type Route struct {
 	Method, Path, Target, File string
 	Line                       int
+	{{- if .Actions}}
+	Action string
+	{{- end}}
 }
 
 type entry struct {
@@ -24,7 +27,7 @@ type entry struct {
 
 type router struct {
 	entries []entry
-	{{- if .}}
+	{{- if .Styles}}
 	style string
 	{{- end}}
 }
@@ -42,7 +45,7 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			e.names = append(e.names, strings.TrimSuffix(name, "..."))
 			if strings.HasSuffix(name, "...") {
 				parts[i] = "(.+)"
-				{{- if .}}
+				{{- if .Styles}}
 				if mux.style == "rails" {
 					parts[i] = "(.+?)"
 				}
@@ -52,11 +55,17 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			} else {
 				parts[i] = "([^/.]+)"
 			}
+		{{- if .Prefixes}}
+		case strings.Contains(part, "{"):
+			prefix, key, _ := strings.Cut(part, "{")
+			e.names = append(e.names, strings.TrimSuffix(key, "}"))
+			parts[i] = regexp.QuoteMeta(prefix) + "([^/.]+)"
+		{{- end}}
 		default:
 			parts[i] = regexp.QuoteMeta(part)
 		}
 	}
-	{{- if .}}
+	{{- if .Styles}}
 	pattern = strings.Join(parts, "/")
 	if mux.style == "rails" {
 		pattern += `(?:\.([^/.]+))?`

@@ -44,10 +44,7 @@ func (g *goScan) issue(n ast.Node, reason string) {
 	g.Issues = append(g.Issues, Issue{File: p.Filename, Line: p.Line, Reason: reason})
 }
 
-// Follow only local functions that can reach a registration. Use declaration
-// identity to distinguish same-named methods and shadowed variables. External
-// dependencies deliberately stay unresolved.
-func (g *goScan) scan(files []*ast.File) {
+func (g *goScan) checkPackage(files []*ast.File) {
 	g.info = types.Info{
 		Defs:  map[*ast.Ident]types.Object{},
 		Uses:  map[*ast.Ident]types.Object{},
@@ -55,6 +52,13 @@ func (g *goScan) scan(files []*ast.File) {
 	}
 	conf := types.Config{Error: func(error) {}}
 	conf.Check("input", g.pos, files, &g.info)
+}
+
+// Follow only local functions that can reach a registration. Use declaration
+// identity to distinguish same-named methods and shadowed variables. External
+// dependencies deliberately stay unresolved.
+func (g *goScan) scan(files []*ast.File) {
+	g.checkPackage(files)
 	g.active = map[*ast.FuncDecl]bool{}
 	g.receivers = map[types.Object]string{}
 	g.mutable = map[types.Object]bool{}

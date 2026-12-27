@@ -105,7 +105,7 @@ func validLocation(file string, line int) bool {
 
 func validateReport(report Report) error {
 	for _, r := range report.Routes {
-		if !portable(r) || !validText(r.Target) || !validLocation(r.File, r.Line) {
+		if !portable(r) || !validText(r.Target) || r.Action != "" && !validText(r.Action) || !validLocation(r.File, r.Line) {
 			return fmt.Errorf("ルートまたは宣言位置が不正です")
 		}
 		for key, d := range r.Defaults {

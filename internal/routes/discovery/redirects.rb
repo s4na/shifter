@@ -1,3 +1,5 @@
+class RouteSyntaxError < StandardError; end
+
 # Recognize a routing endpoint, never a controller redirect or a user callback.
 # Keep the mapper object as the key so ordinary controller targets cannot claim
 # the behavior, including when a namespace changes the controller prefix.
@@ -7,9 +9,9 @@ module RouteRedirects
   def get_options(hash)
     options = {}
     hash.elements.each do |pair|
-      raise RouteReader::Unsupported, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
+      raise RouteSyntaxError, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
       key = literal(pair.key)
-      raise RouteReader::Unsupported, "duplicate route option" if options.key?(key)
+      raise RouteSyntaxError, "duplicate route option" if options.key?(key)
       node = pair.value
       options[key] = if (key == :to || key.is_a?(String)) &&
           node.is_a?(Prism::CallNode) && !node.receiver && node.name == :redirect
@@ -28,16 +30,16 @@ module RouteRedirects
     options = args.last.is_a?(Prism::KeywordHashNode) ? literal(args.pop) : {}
     status = options.fetch(:status, 301)
     unless (options.keys - [:status]).empty? && [301, 302, 303, 307, 308].include?(status)
-      raise RouteReader::Unsupported, "unsupported redirect status or options"
+      raise RouteSyntaxError, "unsupported redirect status or options"
     end
     path = if args.one? && !call.block && args.first.is_a?(Prism::StringNode)
       value = args.first.unescaped
-      raise RouteReader::Unsupported, "expected a fixed local redirect path" unless FIXED_PATH.match?(value)
+      raise RouteSyntaxError, "expected a fixed local redirect path" unless FIXED_PATH.match?(value)
       value
     elsif args.empty? && call.block.is_a?(Prism::BlockNode)
       redirect_path(call.block)
     else
-      raise RouteReader::Unsupported, "unsupported redirect"
+      raise RouteSyntaxError, "unsupported redirect"
     end
     endpoint = @mapper.redirect(path, status:)
     @redirects[endpoint] = "redirect:#{status}:#{path}"
@@ -64,7 +66,7 @@ module RouteRedirects
         end
       end
     end
-    raise RouteReader::Unsupported, "expected a mounted path and one route parameter"
+    raise RouteSyntaxError, "expected a mounted path and one route parameter"
   end
 
   def interpolated_call(node, receiver)

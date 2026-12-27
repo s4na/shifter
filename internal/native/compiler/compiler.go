@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"unicode/utf8"
 
+	"github.com/s4na/shifter/internal/native/compiler/controllers"
 	"github.com/s4na/shifter/internal/native/compiler/emitter"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
@@ -15,14 +16,16 @@ import (
 //go:embed declarations.rb
 var declarations string
 
-//go:embed scope.rb
-var scope string
-
-//go:embed concerns.rb
-var concerns string
-
 //go:embed compile.rb
 var compiler string
+
+// Reader defines the production compiler for generation and offline diagnostics.
+func Reader() string {
+	return emitter.Source() + "\n" + declarations + "\n" + controllers.Source() + "\n" + compiler + "\n"
+}
+
+//go:embed run.rb
+var run string
 
 // Compile emits declarations without requiring specific HTTP bindings.
 func Compile(files map[string]string) (string, error) {
@@ -37,7 +40,7 @@ func CompileRoutes(files map[string]string, actions map[string]string) (string, 
 			return "", errors.New("invalid Ruby source encoding")
 		}
 	}
-	reader := emitter.Source() + "\n" + declarations + "\n" + scope + "\n" + concerns + "\n" + compiler
+	reader := Reader() + run
 	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions})
 	if err != nil {
 		return "", err

@@ -50,7 +50,8 @@ def compare_traces(dir, original, migrated, http: 0, sqlite: 0)
   left, right = %w[left right].map { |side| File.join(dir, "#{side}.json") }
   File.write(left, JSON.generate(original))
   File.write(right, JSON.generate(migrated))
-  output, status = Open3.capture2("equiv", "traces", "--left", left, "--right", right)
+  output, status = Open3.capture2("equiv", "traces", "--left", left, "--right", right,
+                                 "--requirements", File.join(dir, "requirements.json"))
   expected = {
     "http" => { "match" => EXPECTED.size * 2 - http },
     "sqlite" => { "match" => 2 - sqlite }
@@ -67,6 +68,11 @@ rescue Errno::ENOENT => error
 end
 
 def check_equiv(dir, client, db, rails_rows)
+  plan = %w[rails go].flat_map do |source|
+    EXPECTED.keys.map { |path| ["#{source} #{path}", %w[/http/status /http/body]] } +
+      [["#{source} rows", ["sqlite"]]]
+  end.to_h
+  File.write(File.join(dir, "requirements.json"), JSON.generate(plan))
   original, migrated = {}, {}
   %w[rails go].each do |source|
     rails = JSON.parse(File.read("#{dir}/#{source}.json"))

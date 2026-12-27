@@ -54,10 +54,12 @@ module Syntax
     return 200 unless node
     code = case node
     when Prism::IntegerNode then node.value
-    when Prism::SymbolNode then Rack::Utils::SYMBOL_TO_STATUS_CODE[node.unescaped.to_sym]
+    when Prism::SymbolNode then Rack::Utils.status_code(node.unescaped.to_sym)
     end
     raise Unsupported, "unsupported HTTP status" unless code && (200..599).cover?(code)
     code
+  rescue ArgumentError
+    raise Unsupported, "unsupported HTTP status"
   end
 
   def literal(node)

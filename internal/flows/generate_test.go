@@ -97,10 +97,6 @@ func compare(t *testing.T, report flows.Report, replies responses.Report, source
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := responses.Generate(replies, true)
-	if err != nil {
-		t.Fatal(err)
-	}
 	data, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +114,13 @@ func compare(t *testing.T, report flows.Report, replies responses.Report, source
 	write("web.go", []byte(source))
 	write("expected.jsonl", run(t, dir, "go", "run", "web.go"))
 	write("flows/flows.rb", files["flows.rb"])
-	write("responses/responses.rb", parts["responses.rb"])
+	if len(replies.Responses) > 0 {
+		parts, err := responses.Generate(replies, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("responses/responses.rb", parts["responses.rb"])
+	}
 	write("report.json", data)
 	run(t, dir, "ruby", "-e", check)
 }

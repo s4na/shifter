@@ -22,7 +22,7 @@ Rails.application.routes.draw do
 end
 RUBY
 cat > "$out/src/controller.rb" <<'RUBY'
-class NotesController < ApplicationController
+class NotesController < ActionController::Base
   before_action :require_login
   def show
     return render(plain: "blocked", status: :forbidden) unless member?
@@ -51,6 +51,7 @@ import (
     "strconv"
     "testing"
 
+    "example.invalid/translated/parts/callbacks"
     "example.invalid/translated/parts/flows"
 )
 
@@ -60,12 +61,17 @@ func TestAccess(t *testing.T) {
         "missing": 501, "anonymous": 401, "visitor": 403, "member": 200,
     } {
         hooks := flows.Hooks{
-            Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
-                if role == "anonymous" {
-                    return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
-                }
-                return next()
-            },
+            Around: callbacks.Bind(key[2], callbacks.Hooks[flows.State]{
+                Before: map[string]func(*http.Request, flows.State) callbacks.Decision{
+                    "require_login": func(*http.Request, flows.State) callbacks.Decision {
+                        if role == "anonymous" {
+                            deny := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
+                            return callbacks.Decision{Stop: deny}
+                        }
+                        return callbacks.Decision{Continue: true}
+                    },
+                },
+            }),
             Steps: map[string]flows.Hook{
                 "controller.rb:4:64": func(*http.Request, flows.State) flows.Outcome {
                     return flows.Outcome{Choice: strconv.FormatBool(role == "member")}
@@ -90,6 +96,31 @@ Expect `TestAccess` to pass. A missing hook blocks the whole action with
 501. The wrapper rejects an anonymous caller with 401. A visitor gets 403
 and a member gets 200. These test roles are local values. In your own
 handler, check the authenticated identity and permissions on the server.
+
+## Check callback order
+
+`parts.callbacks.report.chains` groups unfinished routes by controller and
+action. Check the order, source locations and guards in `steps`. Each chain's
+`issues` are zero-based indexes into the same report's `issues` list.
+Unresolved declarations can change or remove any listed registration.
+
+- Shifter follows named `before_action`, `around_action`, `after_action`,
+  prepends, appends and static skips. It applies `only` and `except`.
+  Registering a method again for the same kind replaces the earlier entry.
+  It also reads parent classes and simple `ActiveSupport::Concern` inclusion blocks.
+- `converted` counts targets with fully resolved declarations and at least
+  one remaining step. If zero, there is no `parts/callbacks` package.
+  Dynamic settings, unknown class effects and callbacks defined as blocks
+  prevent a target from running.
+- Pass a reviewed `controller#action` to `callbacks.Bind` as above.
+  Implement the methods yourself. `Before` must return either a continuation
+  or a response. `Around` calls the next step synchronously once or returns
+  its own response. `After` runs in reverse order on the way back out,
+  unless a `Before` stopped the chain. Supply pure functions returning a
+  boolean and an error in `Conditions` for named `if` and `unless` guards.
+- An unknown target, a missing hook or a condition error produces 501.
+  Review authentication, initialization, exceptions, middleware and built-in
+  framework behavior separately. No route is enabled automatically.
 
 ## Read the plan and supply hooks
 

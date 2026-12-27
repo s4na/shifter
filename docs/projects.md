@@ -44,6 +44,7 @@ affect several layers. Do not add these counts together.
   Import `example.invalid/translated/parts/responses` and choose a response
   in your handler only after preserving the original conditions and effects.
   For incomplete routes, check `parts.flows` for [Rails action plans](rails-flows.md).
+  Inspect `parts.callbacks` for inherited registrations, their order and unresolved declarations.
   They can keep the order of branches while you implement the missing steps.
 - With `app/views`, Shifter also checks [Jbuilder JSON views](views.md).
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`

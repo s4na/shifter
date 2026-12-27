@@ -1,0 +1,136 @@
+package main
+
+import (
+	_ "embed"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+//go:embed testdata/rails_flows_test.go
+var actionProbe string
+
+// Only this hand-written fixture is run as a Rails application.
+func TestRailsFlowPreservesOrderAndReturns(t *testing.T) {
+	root := t.TempDir()
+	appFile(t, root, "config/routes.rb", `Rails.application.routes.draw do
+  get "preview", to: "samples#show"
+  get "copy", to: "samples#show"
+end`)
+	appFile(t, root, "controller.rb", `class SamplesController < ActionController::Base
+  before_action :check_user
+  def show
+    return head :forbidden unless member?
+    mark!
+    respond_to do |format|
+      format.json { render json: { ok: true } }
+      format.html { redirect_to "/next" }
+      format.text { render plain: "sample" }
+    end
+  end
+  private
+  def check_user
+    EVENTS << "around"
+    head :unauthorized if params[:role] == "anonymous"
+  end
+  def member?
+    EVENTS << "predicate"
+    params[:role] == "member"
+  end
+  def mark!
+    EVENTS << "run"
+  end
+end`)
+	dest := filepath.Join(t.TempDir(), "app")
+	if err := run([]string{"project", "--partial", "to-go", root, dest}); err != nil {
+		t.Fatal(err)
+	}
+	projectProcess(t, root, "ruby", "-e", `
+require "rails"
+require "action_controller/railtie"
+class Example < Rails::Application
+  config.root = Dir.pwd
+  config.load_defaults 8.1
+  config.eager_load = false
+  config.logger = Logger.new(File::NULL)
+  config.secret_key_base = SecureRandom.hex(64)
+end
+EVENTS = []
+require_relative "controller"
+Rails.application.initialize!
+client = Rack::MockRequest.new(Rails.application)
+matrix = %w[preview copy].product(%w[anonymous visitor member], %w[html json text])
+rows = matrix.map do |path, role, format|
+  EVENTS.clear
+  media = {"html"=>"text/html", "json"=>"application/json", "text"=>"text/plain"}.fetch(format)
+  res = client.get("/#{path}?role=#{role}", "HTTP_ACCEPT"=>media, "HTTP_HOST"=>"127.0.0.1")
+  {path: "/#{path}", role:, format:, status: res.status, media: res["Content-Type"].to_s,
+   location: res["Location"].to_s, body: res.body, events: EVENTS.dup}
+end
+File.write(ARGV.fetch(0), JSON.generate(rows))
+`, filepath.Join(dest, "expected.json"))
+	appFile(t, dest, "probe_test.go", actionProbe)
+	projectProcess(t, dest, "go", "test", "-count=1", "-mod=readonly", "./...")
+}
+
+func TestRailsFlowWithoutResponseLibrary(t *testing.T) {
+	root := t.TempDir()
+	appFile(t, root, "config/routes.rb", `Rails.application.routes.draw do
+  get "sample", to: "samples#show"
+end`)
+	appFile(t, root, "controller.rb", `class SamplesController < ApplicationController
+  def show
+    if present?
+      show_record
+    else
+      show_empty
+    end
+  end
+end`)
+	dest := filepath.Join(t.TempDir(), "app")
+	if err := run([]string{"project", "--partial", "to-go", root, dest}); err != nil {
+		t.Fatal(err)
+	}
+	code := projectFile(t, dest, "handlers.go")
+	appFile(t, dest, "handlers.go", strings.Replace(code, "map[Binding]http.Handler{}",
+		`map[Binding]http.Handler{{"GET", "/sample", "samples#show"}: sampleHandler()}`, 1))
+	appFile(t, dest, "finish.go", `package main
+import (
+  "net/http"
+  "example.invalid/translated/parts/flows"
+)
+func sampleHandler() http.HandlerFunc {
+  finish := func(status int) flows.Hook {
+    return func(*http.Request, flows.State) flows.Outcome {
+      return flows.Outcome{Stop: func(w http.ResponseWriter, _ *http.Request){ w.WriteHeader(status) }}
+    }
+  }
+  return flows.Bind(flows.Binding{"GET", "/sample", "samples#show"}, flows.Hooks{
+    Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+      return next()
+    },
+    Steps: map[string]flows.Hook{
+      "controller.rb:3:8": func(r *http.Request, _ flows.State) flows.Outcome {
+        return flows.Outcome{Choice:r.URL.Query().Get("present")}
+      },
+      "controller.rb:4:7": finish(200),
+      "controller.rb:6:7": finish(404),
+    },
+  })
+}`)
+	appFile(t, dest, "finish_test.go", `package main
+import (
+  "net/http/httptest"
+  "testing"
+)
+func TestFinish(t *testing.T) {
+  h, err := Handler(nil)
+  if err != nil { t.Fatal(err) }
+  for choice, status := range map[string]int{"true":200, "false":404, "unknown":501, "":501} {
+    w := httptest.NewRecorder()
+    h.ServeHTTP(w, httptest.NewRequest("GET", "/sample?present="+choice, nil))
+    if w.Code != status { t.Fatal(choice, w.Code) }
+  }
+}`)
+	projectProcess(t, dest, "go", "test", "-count=1", "-mod=readonly", "./...")
+}

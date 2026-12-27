@@ -1,12 +1,91 @@
-# Reuse a Go response in Rack
+# Reuse an HTTP response in Go or Rack
 
 **English** · [日本語](responses.ja.md) · [Guides](README.md)
 
-Keep the access checks and branch logic in your own handler. Use
-`responses to-rails` to turn a fixed reply into a Rack callable you can
-invoke after those checks. Shifter does not attach it to a route.
+Keep the access checks and branch logic in your own handler.
 
-## Try two replies
+## Reuse a Rails reply in Go
+
+Follow the [Rails setup](development.md), then run this from the repository
+root. The test supplies the result of a membership check.
+
+```sh
+out=$(mktemp -d)
+cat > "$out/controller.rb" <<'RUBY'
+class NotesController < ApplicationController
+  def show
+    return head :forbidden unless member?
+    render plain: "A note"
+  end
+end
+RUBY
+go run ./cmd/shifter responses to-go "$out"
+go run ./cmd/shifter responses to-go "$out" "$out/lib"
+cat > "$out/lib/example_test.go" <<'GO'
+package responses
+
+import (
+    "net/http/httptest"
+    "testing"
+)
+
+func TestAccess(t *testing.T) {
+    deny, err := Handler("controller.rb:3:12", Options{HeadFormat: "html"})
+    if err != nil { t.Fatal(err) }
+    show, err := Handler("controller.rb:4:5", Options{})
+    if err != nil { t.Fatal(err) }
+    for _, member := range []bool{false, true} {
+        w := httptest.NewRecorder()
+        r := httptest.NewRequest("GET", "/notes", nil)
+        if member { show(w, r) } else { deny(w, r) }
+        t.Log(w.Code, w.Body.String())
+    }
+}
+GO
+(cd "$out/lib" && go test -v responses.go example_test.go)
+```
+
+Expect two replies, no issues, then **403** with an empty body and
+**200** with `A note`. Both the membership decision and the choice of key
+belong to the caller. Never let a request choose a key. Review keys after
+editing the input.
+
+- Shifter reads `controller.rb` and `app/controllers` without loading
+  the app. It looks for direct calls in public controller methods without
+  parameters. Explicit `public def` and changes like `public :show` count.
+  The last visibility setting for a method wins. Shifter can follow calls
+  inside branches and simple `respond_to` blocks. Reopened classes, direct
+  `alias` or `undef` declarations, and known response overrides require
+  manual review. The scan checks local parents and included modules only
+  when their definitions are among the controller inputs.
+  Each reported `key` identifies the file, line and byte column.
+  Review the controller and action. A call site can be unreachable.
+- `head` needs a constant status. Pass the selected format as
+  `HeadFormat` (`html`, `json` or `text`) except for 204, 205 and 304.
+  `render plain:` accepts a fixed UTF-8 string. `render json:` accepts
+  literal values and sends a top-level string as is. HEAD omits the body.
+- `redirect_to` accepts a fixed root-relative path with ASCII letters,
+  digits, underscores, hyphens and single slashes. Use status 301, 302,
+  303, 307 or 308. Set `Origin` to a trusted HTTP(S) origin such as
+  `https://example.org`, never a request header. `Handler` returns an
+  error for missing context or an unknown key.
+- Check `issues` for dynamic values, unsupported options and unknown
+  destinations. Inspection exits 0 even with issues. After review, use
+  `responses --partial to-go` with a fresh destination to generate all supported replies.
+  Generation fails if there are no supported replies. Errors exit 1.
+
+Keep `responses.json` and `responses.go` private. The scan cannot determine
+which calls run. Supply authentication, authorization, callbacks, validation,
+writes, cookies and other headers yourself. Check custom renderers,
+serializers and inherited methods before use. A [project](projects.md) can
+include the library under `parts/responses` without calling it automatically.
+
+## Reuse a Go reply in Rack
+
+Use `responses to-rails` to turn a fixed reply into a Rack callable you can
+invoke after access checks. Shifter does not attach it to a route.
+
+### Try two replies
 
 Use [Go and Ruby](development.md) from the repository root. The example
 uses Ruby’s JSON library and needs no server. The input and output stay
@@ -52,7 +131,7 @@ Expect two responses, no issues and `[406, 200]`. The Ruby code makes the
 choice. Each callable returns the status, headers and body. HEAD omits the
 body. A missing key raises `KeyError`.
 
-## Review the report
+### Review the report
 
 Pass the directory of one Go package that registers handlers. Without an
 output directory, the command prints JSON. Inspection exits 0 even with
@@ -74,7 +153,7 @@ A new directory contains the report in `responses.json` and the standalone
 `responses.rb` library. Test both allowed and denied requests before linking
 your handler to [a route](routes.md) or [a project](projects.md).
 
-## What carries over
+### What carries over
 
 Shifter scans local HTTP handlers in ordinary Go registrations, including
 a single local wrapper. It looks for a direct call before a bare return

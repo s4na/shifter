@@ -12,6 +12,7 @@ import (
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/layers"
 	"github.com/s4na/shifter/internal/project/goparts"
+	"github.com/s4na/shifter/internal/project/railsparts"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -95,17 +96,6 @@ func (p *Project) include(name string, part layers.Inspection) {
 }
 
 func (p *Project) goParts(opts Options) error {
-	// Fully translated servers already include each response. Route tables
-	// alone do not identify the Go handler that sends a response.
-	if opts.Table == "" && len(p.Application.Issues) > 0 {
-		parts, err := goparts.Handlers(opts.Root, p.Application)
-		if err != nil {
-			return err
-		}
-		for name, part := range parts {
-			p.include(name, part)
-		}
-	}
 	root := opts.SQLRoot
 	if root == "" {
 		root = opts.Root
@@ -113,6 +103,17 @@ func (p *Project) goParts(opts Options) error {
 	for _, name := range []string{"queries", "mutations"} {
 		if err := p.add(name, root); err != nil {
 			return err
+		}
+	}
+	// Fully translated servers already include each response. Route tables
+	// alone do not identify the Go handler that sends a response.
+	if opts.Table == "" && len(p.Application.Issues) > 0 {
+		parts, err := goparts.Handlers(opts.Root, p.Application, opts.SQLRoot, p.generators)
+		if err != nil {
+			return err
+		}
+		for name, part := range parts {
+			p.include(name, part)
 		}
 	}
 	if opts.Schema != "" {
@@ -129,8 +130,12 @@ func (p *Project) railsParts(root string) error {
 	defer dir.Close()
 	exists := func(path string) bool { _, err := dir.Lstat(path); return !errors.Is(err, fs.ErrNotExist) }
 	if exists("controller.rb") || exists("app/controllers") {
-		if err := p.add("params", root); err != nil {
+		parts, err := railsparts.Handlers(root, p.Application)
+		if err != nil {
 			return err
+		}
+		for name, part := range parts {
+			p.include(name, part)
 		}
 	}
 	models := exists("app/models")

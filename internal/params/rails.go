@@ -3,9 +3,8 @@ package params
 
 import (
 	_ "embed"
-	"fmt"
-	"os"
 
+	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
@@ -39,21 +38,16 @@ type Field struct {
 //go:embed rails.rb
 var parser string
 
-// Rails reads controller source without requiring the application. Keep the
-// Ruby process outside the input tree and discard project startup hooks.
+// Rails reads controller source without requiring the application.
 func Rails(root string) (Report, error) {
-	dir, err := os.OpenRoot(root)
+	files, err := railsparse.Controllers(root)
 	if err != nil {
 		return Report{}, err
 	}
-	defer dir.Close()
-	scan := ruby.Scan{Suffix: ".rb", Optional: true}
-	files, err := scan.Read(dir, "app/controllers", "controller.rb")
-	if err != nil {
-		return Report{}, err
-	}
-	if len(files) == 0 {
-		return Report{}, fmt.Errorf("expected Ruby sources in app/controllers or controller.rb")
-	}
+	return InspectRails(files)
+}
+
+// InspectRails locates parameter filters in the supplied controller snapshot.
+func InspectRails(files map[string]string) (Report, error) {
 	return ruby.Parse[Report]("Rails parameter analysis", parser, files)
 }

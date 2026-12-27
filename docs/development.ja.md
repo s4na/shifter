@@ -27,6 +27,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | Rails の Strong Parameters | `params to-go` | レポートまたは JSON の入力項目を絞り込む Go コード |
 | Rails の関連先の読み取り | `associations to-go` | レポートまたは SQLite を読む Go コード |
+| Rails の HTTP 応答 | [`responses to-go`](responses.ja.md#rails-の応答を-go-で使う) | レポートまたは個別に呼び出せる Go の応答 |
 | Go の HTTP 応答 | [`responses to-rails`](responses.ja.md) | レポートまたは個別に呼び出せる Rack の応答 |
 | Rails または Go のプロジェクト | [`project`](projects.ja.md) に `to-go` または `to-rails` を続ける | レポートまたはライブラリ付きの編集可能なサーバー |
 | Go の SQLite 書き込み | `mutations to-rails` | レポートまたは Ruby のアダプター |

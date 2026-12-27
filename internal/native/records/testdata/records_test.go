@@ -1,0 +1,277 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+type klass string
+type object struct {
+	name      string
+	attrs     *dict
+	persisted bool
+	primary   string
+}
+type block func(...any) any
+type frame struct{ v *vm }
+type vm struct {
+	db      *sql.DB
+	ctx     context.Context
+	tx      *sql.Tx
+	dialect string
+	models  map[string]*modelSpec
+}
+
+func arg(args []any, i int) any {
+	if i >= len(args) {
+		return nil
+	}
+	return args[i]
+}
+func raise(name string) { panic(name) }
+func (v *vm) matches(err any, names []string) bool {
+	name, ok := err.(string)
+	return ok && slices.Contains(names, name)
+}
+func (c *frame) call(x any, name string, args ...any) any {
+	value, ok := c.record(x, name, args, nil)
+	if !ok {
+		panic(name)
+	}
+	return value
+}
+func fixture(t *testing.T) *frame {
+	db, err := sql.Open("sqlite3", "file::memory:?_txlock=immediate&_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE rooms (number INTEGER PRIMARY KEY,label TEXT,lit BOOLEAN);
+		CREATE TABLE lights (id INTEGER PRIMARY KEY,room INT REFERENCES rooms(number),position INT,lux INT CHECK(lux>=0));
+		CREATE TABLE tags (room INT REFERENCES rooms(number),code TEXT,caption TEXT,token TEXT UNIQUE,PRIMARY KEY(code,room));
+		INSERT INTO rooms VALUES(4,'arch',1),(8,'desk',0),(9,'shed',NULL);
+		INSERT INTO lights VALUES(10,4,2,80),(11,4,1,60),(12,8,1,30);
+		INSERT INTO tags VALUES(8,'x','original','reserved');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	v := &vm{db: db, ctx: ctx, dialect: "sqlite3"}
+	v.model("Room", "rooms", "number")
+	v.model("Light", "lights", "id")
+	v.model("Tag", "tags", "id")
+	v.association("Room", "lights", "has_many", "Light", "room", "position")
+	v.association("Room", "tags", "has_many", "Tag", "room", "")
+	v.association("Light", "area", "belongs_to", "Room", "room", "")
+	return &frame{v: v}
+}
+
+const dbError = "ActiveRecord::ActiveRecordError"
+
+func expect(t *testing.T, want string, f func()) {
+	t.Helper()
+	defer func() {
+		if got := recover(); got != want {
+			t.Fatalf("got %v, want %s", got, want)
+		}
+	}()
+	f()
+}
+func equal(t *testing.T, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+func TestRelations(t *testing.T) {
+	c := fixture(t)
+	room, light := klass("Room"), klass("Light")
+	scope := c.call(light, "where", hash(sym("room"), array(int64(8), int64(4))))
+	group := c.call(c.call(scope, "group", sym("room")), "count").(*dict)
+	equal(t, group.Data[int64(4)], int64(2))
+	equal(t, group.Data[int64(8)], int64(1))
+	q := c.call(c.call(scope, "where"), "not", hash("id", int64(11)))
+	q = c.call(c.call(q, "joins", sym("area")), "order", sym("lux"))
+	pairs := c.call(q, "pluck", sym("id"), "rooms.label")
+	equal(t, pairs, array(array(int64(12), "desk"), array(int64(10), "arch")))
+	equal(t, c.call(c.call(q, "limit", int64(1)), "pluck", sym("id")), array(int64(12)))
+	equal(t, c.call(scope, "count"), int64(3))
+	equal(t, c.call(c.call(light, "where", hash("id", array())), "exists?"), false)
+	equal(t, c.call(c.call(room, "where", hash("lit", array(false, nil))), "count"), int64(2))
+	rooms := c.call(room, "preload", sym("lights"))
+	index, ok := c.record(rooms, "index_by", nil, func(items ...any) any { return c.call(items[0], "number") })
+	if !ok {
+		t.Fatal("index")
+	}
+	book := index.(*dict).Data
+	equal(t, c.call(book[int64(4)], "lit"), true)
+	equal(t, c.call(book[int64(8)], "lit"), false)
+	equal(t, c.call(book[int64(9)], "lit"), nil)
+	first := c.call(c.call(light, "preload", sym("area")), "first")
+	c.v.db = nil // both directions were loaded, including the empty collection
+	equal(t, c.call(c.call(first, "area"), "label"), "arch")
+	equal(t, c.call(c.call(book[int64(9)], "lights"), "length"), int64(0))
+	only := hash(sym("only"), array(sym("lux")))
+	items := c.call(c.call(book[int64(4)], "lights"), "as_json", only)
+	equal(t, items, array(hash("lux", int64(60)), hash("lux", int64(80))))
+	expect(t, dbError, func() { c.call(room, "find", int64(4)) })
+}
+
+func TestRelationPresence(t *testing.T) {
+	c := fixture(t)
+	room := klass("Room")
+	found := c.call(room, "where", hash("label", "arch"))
+	missing := c.call(room, "where", hash("label", "absent"))
+	for _, method := range []string{"present?", "any?"} {
+		equal(t, c.call(found, method), true)
+		equal(t, c.call(missing, method), false)
+	}
+	equal(t, c.call(found, "blank?"), false)
+	equal(t, c.call(missing, "blank?"), true)
+	equal(t, c.call(missing, "presence"), nil)
+	if c.call(found, "presence") != found {
+		t.Fatal("lost the original relation")
+	}
+	if _, ok := c.record(room, "present?", nil, nil); ok {
+		t.Fatal("queried a class for presence")
+	}
+	pending := c.call(room, "limit", int64(1))
+	c.v.db = nil
+	if _, ok := c.record(pending, "any?", []any{room}, nil); ok {
+		t.Fatal("ignored a pattern")
+	}
+}
+
+func TestScopedWritesAndValidation(t *testing.T) {
+	c := fixture(t)
+	room := c.call(klass("Room"), "find", int64(4))
+	tags := c.call(room, "tags")
+	code := hash(sym("code"), "x")
+	equal(t, c.call(tags, "length"), int64(0))
+	c.call(tags, "insert", code)
+	c.call(tags, "insert", code)
+	equal(t, c.call(tags, "length"), int64(1))
+	attrs := hash("code", "x", "caption", "' quoted ?")
+	opts := hash(sym("update_only"), array(sym("caption")))
+	c.call(tags, "upsert", attrs, opts)
+	c.call(tags, "upsert", attrs, opts)
+	expect(t, dbError, func() {
+		c.call(tags, "upsert", hash("code", "new", "token", "reserved", "caption", "changed"), opts)
+	})
+	equal(t, c.call(tags, "pluck", sym("caption")), array("' quoted ?"))
+	equal(t, c.call(tags, "exists?", hash("caption", "' quoted ?")), true)
+	equal(t, c.call(c.call(tags, "where", code), "delete_all"), int64(1))
+	equal(t, c.call(klass("Tag"), "pluck", sym("caption")), array("original"))
+	for _, run := range []func(){
+		func() { c.call(tags, "insert", hash("room", int64(8), "code", "x")) },
+		func() { c.call(tags, "insert", hash("RoOm", int64(8), "code", "extra")) },
+		func() { c.call(tags, "insert", hash("code", "new", "CODE", "other")) },
+		func() { c.call(room, "update!", hash("NUMBER", int64(7))) },
+		func() { c.call(tags, "upsert", attrs, hash(sym("update_only"), array(sym("room")))) },
+		func() { c.call(tags, "pluck", "caption, code") },
+		func() { c.call(tags, "pluck", "other.caption") },
+		func() { c.call(tags, "where", hash("room OR 1", int64(4))) },
+		func() { c.call(tags, "order", "code;") },
+		func() { c.call(tags, "limit", int64(-1)) },
+		func() { c.call(klass("Tag"), "delete_all") },
+		func() { c.call(tags, "insert", hash("code", "x", sym("code"), "y")) },
+	} {
+		expect(t, dbError, run)
+	}
+}
+
+func TestSQLiteUpsertTargetsOnlyThePrimaryKey(t *testing.T) {
+	c := fixture(t)
+	tags := c.call(c.call(klass("Room"), "find", int64(8)), "tags").(*relation)
+	updates := array(sym("caption"))
+	opts := hash(sym("update_only"), updates)
+	data := hash("code", "other", "token", "reserved", "caption", "changed")
+	expect(t, dbError, func() { c.call(tags, "upsert", data, opts) })
+	equal(t, c.call(tags, "pluck", "code", "caption"), array(array("x", "original")))
+	query, _ := tags.insertSQL(data, updates)
+	if !strings.Contains(query, "ON CONFLICT (`code`, `room`) DO UPDATE") {
+		t.Fatal(query)
+	}
+	if _, err := c.v.db.Exec("CREATE TABLE labels(code TEXT UNIQUE, caption TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	c.v.model("Label", "labels", "id")
+	expect(t, dbError, func() { c.call(klass("Label"), "upsert", hash("code", "x", "caption", "test"), opts) })
+	equal(t, c.call(klass("Label"), "count"), int64(0))
+}
+
+func TestZeroChangesNeedTheExactKeyAndSelectedValues(t *testing.T) {
+	c := fixture(t)
+	tags := c.call(c.call(klass("Room"), "find", int64(8)), "tags").(*relation)
+	updates := array(sym("caption"))
+	tags.confirmUnchanged(hash("code", "x", "token", "ignored", "caption", "original"), updates)
+	for _, bad := range []*dict{
+		hash("caption", "original"),
+		hash("code", "different", "caption", "original"),
+		hash("code", "x", "caption", "different"),
+	} {
+		expect(t, dbError, func() { tags.confirmUnchanged(bad, updates) })
+	}
+}
+
+func TestTransactions(t *testing.T) {
+	c := fixture(t)
+	m := klass("Light")
+	x := c.call(m, "find", int64(11))
+	equal(t, c.call(m, "find_by", hash("id", int64(1))), nil)
+	expect(t, "ActiveRecord::RecordNotFound", func() { c.call(m, "find", int64(1)) })
+	expect(t, dbError, func() {
+		c.record(m, "transaction", nil, func(...any) any {
+			c.call(x, "update!", hash(sym("lux"), int64(20)))
+			c.call(x, "update!", hash(sym("lux"), int64(-1)))
+			return nil
+		})
+	})
+	equal(t, c.call(c.call(x, "reload"), "lux"), int64(60))
+	n, _ := c.record(m, "transaction", nil, func(...any) any {
+		locked := c.call(c.call(m, "lock"), "find", int64(11))
+		c.call(locked, "update!", hash("lux", int64(50)))
+		return c.call(c.call(x, "reload"), "slice", sym("lux"))
+	})
+	equal(t, n, hash("lux", int64(50)))
+	if c.v.tx != nil {
+		t.Fatal("transaction still bound")
+	}
+	c.record(m, "transaction", nil, func(...any) any {
+		c.call(x, "update!", hash("lux", int64(90)))
+		raise("ActiveRecord::Rollback")
+		return nil
+	})
+	equal(t, c.call(c.call(x, "reload"), "lux"), int64(50))
+}
+
+func TestMySQLStatements(t *testing.T) {
+	c := fixture(t)
+	c.v.dialect = "mysql"
+	tags := &relation{v: c.v, model: c.v.models["Tag"], scope: "room", scopeValue: int64(8)}
+	attrs := hash("code", "x", "caption", "side")
+	query, args := tags.insertSQL(attrs, array(sym("caption")))
+	if !strings.Contains(query, "ON DUPLICATE KEY UPDATE") || strings.Contains(query, "side") {
+		t.Fatal(query)
+	}
+	equal(t, args, []any{"x", "side", int64(8), int64(8), "side"})
+	lock := tags.chain("lock", nil)
+	s, p := lock.selectSQL(nil, false)
+	if !strings.HasSuffix(s, " FOR UPDATE") {
+		t.Fatal(s)
+	}
+	equal(t, p, []any{int64(8)})
+	equal(t, ormValue([]byte("1"), "TINYINT", true), true)
+	equal(t, ormValue([]byte("1"), "TINYINT", false), int64(1))
+}

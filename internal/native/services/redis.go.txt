@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// A bounded RESP2 client for GET and SETEX. No connection state is shared
+// between requests. The selected database and credentials stay out of logs.
+type cache struct {
+	address, host, user, password, db string
+	secure                            bool
+	timeout                           time.Duration
+}
+
+const redisFailure = "Redis::BaseError"
+
+func newCache(opts *dict) cache {
+	u, err := url.Parse(str(opts.Data[sym("url")]))
+	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
+		raise(redisFailure)
+	}
+	port := u.Port()
+	if port == "" {
+		port = "6379"
+	}
+	db := strings.TrimPrefix(u.Path, "/")
+	if db != "" {
+		if _, err := strconv.ParseUint(db, 10, 32); err != nil {
+			raise(redisFailure)
+		}
+	}
+	host := u.Hostname()
+	password, _ := u.User.Password()
+	return cache{net.JoinHostPort(host, port), host, u.User.Username(), password, db, u.Scheme == "rediss", seconds(opts.Data[sym("timeout")])}
+}
+func (r cache) do(parent context.Context, args ...string) any {
+	checkAddress(r.address)
+	ctx, cancel := context.WithTimeout(parent, r.timeout)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", r.address)
+	if err != nil {
+		raise(redisFailure)
+	}
+	defer conn.Close()
+	end, _ := ctx.Deadline()
+	if conn.SetDeadline(end) != nil {
+		raise(redisFailure)
+	}
+	if r.secure {
+		conn = tls.Client(conn, &tls.Config{ServerName: r.host, MinVersion: tls.VersionTLS12})
+	}
+	reader := bufio.NewReader(conn)
+	run := func(command ...string) any {
+		var out strings.Builder
+		fmt.Fprintf(&out, "*%d\r\n", len(command))
+		for _, a := range command {
+			fmt.Fprintf(&out, "$%d\r\n%s\r\n", len(a), a)
+		}
+		if _, err := io.WriteString(conn, out.String()); err != nil {
+			raise(redisFailure)
+		}
+		return reply(reader)
+	}
+	if r.user != "" {
+		if run("AUTH", r.user, r.password) != "OK" {
+			raise(redisFailure)
+		}
+	} else if r.password != "" && run("AUTH", r.password) != "OK" {
+		raise(redisFailure)
+	}
+	if r.db != "" && run("SELECT", r.db) != "OK" {
+		raise(redisFailure)
+	}
+	return run(args...)
+}
+func reply(reader *bufio.Reader) any {
+	line, err := reader.ReadSlice('\n')
+	if err != nil || len(line) < 4 || line[len(line)-2] != '\r' {
+		raise(redisFailure)
+	}
+	value := string(line[1 : len(line)-2])
+	switch line[0] {
+	case '+':
+		if value == "OK" {
+			return value
+		}
+	case '$':
+		n, err := strconv.Atoi(value)
+		if err != nil || n < -1 || n > responseLimit {
+			raise(redisFailure)
+		}
+		if n < 0 {
+			return nil
+		}
+		data := make([]byte, n+2)
+		if _, err := io.ReadFull(reader, data); err != nil || string(data[n:]) != "\r\n" {
+			raise(redisFailure)
+		}
+		return string(data[:n])
+	}
+	raise(redisFailure)
+	return nil
+}

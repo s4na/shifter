@@ -1,0 +1,209 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type httpSession struct {
+	authority string
+	client    *http.Client
+}
+type httpReply struct {
+	ok   bool
+	body string
+}
+
+func endpointURI(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		supported(false)
+	}
+	return u
+}
+func checkAddress(address string) {
+	for item := range strings.SplitSeq(os.Getenv("SHIFTER_NETWORK"), ",") {
+		if item != "" && item == address {
+			return
+		}
+	}
+	supported(false)
+}
+func seconds(val any) time.Duration {
+	if val == nil {
+		return 5 * time.Second
+	}
+	n, ok := val.(int64)
+	if !ok || n < 1 || n > 60 {
+		supported(false)
+	}
+	return time.Duration(n) * time.Second
+}
+func options(x any, allowed ...sym) *dict {
+	opts, ok := x.(*dict)
+	supported(ok)
+	for _, k := range opts.Keys {
+		key, ok := k.(sym)
+		supported(ok && slices.Contains(allowed, key))
+	}
+	return opts
+}
+
+func (c *frame) service(recv any, name string, args []any, b block) (any, bool) {
+	switch x := recv.(type) {
+	case klass:
+		switch x {
+		case "ENV":
+			if name == "fetch" || name == "[]" {
+				supported(len(args) == 1 || len(args) == 2 && name == "fetch" && b == nil)
+				value, found := os.LookupEnv(args[0].(string))
+				if found {
+					return value, true
+				}
+				if name == "fetch" && b != nil {
+					return b(args[0]), true
+				}
+				if name == "fetch" && len(args) == 1 {
+					raise("KeyError")
+				}
+				return arg(args, 1), true
+			}
+		case "Digest::SHA256":
+			if name == "hexdigest" {
+				sum := sha256.Sum256([]byte(args[0].(string)))
+				return hex.EncodeToString(sum[:]), true
+			}
+		case "Redis":
+			if name == "new" {
+				supported(len(args) == 1 && b == nil)
+				return newCache(options(args[0], "url", "timeout")), true
+			}
+		case "Net::HTTP":
+			if name == "start" && b != nil {
+				supported(len(args) == 2 || len(args) == 3)
+				address := net.JoinHostPort(args[0].(string), str(args[1]))
+				checkAddress(address)
+				openTimeout := 5 * time.Second
+				timeout := 10 * time.Second
+				if len(args) == 3 {
+					opts := options(args[2], "open_timeout", "read_timeout", "write_timeout")
+					openTimeout = seconds(opts.Data[sym("open_timeout")])
+					timeout = seconds(opts.Data[sym("read_timeout")]) + seconds(opts.Data[sym("write_timeout")])
+				}
+				return startSession(c.v.ctx, address, openTimeout, timeout, b), true
+			}
+		}
+	case *url.URL:
+		switch name {
+		case "host":
+			return x.Hostname(), true
+		case "path":
+			return x.EscapedPath(), true
+		case "port":
+			if x.Port() == "" {
+				return int64(80), true
+			}
+			port, err := strconv.ParseInt(x.Port(), 10, 32)
+			if err != nil {
+				supported(false)
+			}
+			return port, true
+		}
+	case httpSession:
+		if name == "post" {
+			supported((len(args) == 2 || len(args) == 3) && b == nil)
+			return x.post(c.v.ctx, args), true
+		}
+	case httpReply:
+		if name == "body" {
+			return x.body, true
+		}
+		if name == "is_a?" && arg(args, 0) == klass("Net::HTTPSuccess") {
+			return x.ok, true
+		}
+	case cache:
+		switch name {
+		case "get":
+			if len(args) == 1 {
+				return x.do(c.v.ctx, "GET", str(args[0])), true
+			}
+		case "setex":
+			if len(args) == 3 {
+				return x.do(c.v.ctx, "SETEX", str(args[0]), str(args[1]), str(args[2])), true
+			}
+		}
+	}
+	return nil, false
+}
+
+// Net::HTTP.start opens the connection before the first block effect.
+// Give that very socket to the first request, even if the block delays it.
+func startSession(ctx context.Context, address string, openTimeout, timeout time.Duration, b block) any {
+	dialer := net.Dialer{Timeout: openTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		if op, ok := err.(*net.OpError); ok {
+			if op.Timeout() {
+				raise("Timeout::Error")
+			}
+			if _, ok := op.Err.(*net.DNSError); ok {
+				raise("SocketError")
+			}
+		}
+		raise("SystemCallError")
+	}
+	defer conn.Close()
+	var first sync.Once
+	transport := &http.Transport{MaxResponseHeaderBytes: 65536, DialContext: func(ctx context.Context, network, remote string) (net.Conn, error) {
+		var initial net.Conn
+		first.Do(func() { initial = conn })
+		if initial != nil {
+			return initial, nil
+		}
+		return dialer.DialContext(ctx, "tcp", address)
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return b(httpSession{address, client})
+}
+
+const responseLimit = 8 << 20
+
+func (s httpSession) post(ctx context.Context, args []any) httpReply {
+	path := args[0].(string)
+	if !strings.HasPrefix(path, "/") {
+		supported(false)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://"+s.authority+path, bytes.NewBufferString(args[1].(string)))
+	if err != nil || req.URL.Host != s.authority || req.URL.User != nil {
+		supported(false)
+	}
+	if len(args) == 3 {
+		headers := args[2].(*dict)
+		for _, k := range headers.Keys {
+			req.Header.Set(str(k), str(headers.Data[k]))
+		}
+	}
+	res, err := s.client.Do(req)
+	if err != nil {
+		raise("IOError")
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
+	if err != nil || len(data) > responseLimit {
+		raise("IOError")
+	}
+	return httpReply{res.StatusCode/100 == 2, string(data)}
+}

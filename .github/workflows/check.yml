@@ -57,11 +57,12 @@ jobs:
         run: |
           go vet ./...
           go build ./...
+      - name: Cache the driver for generated programs and demos
+        run: (cd demo/go && go mod download github.com/mattn/go-sqlite3)
       - name: Check conversions with this Ruby version
         run: go test -count=1 ./...
       - name: Check generated apps and SQLite operations
         run: |
-          (cd demo/go && go mod download github.com/mattn/go-sqlite3)
           ruby demo/check.rb
           ruby demo/full.rb
           ruby demo/full.rb --related

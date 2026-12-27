@@ -25,6 +25,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A function source file | `to-ruby` or `to-go` | Translated source on standard output |
 | A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
 | A Rails app | `app to-go` | A report or a Go server |
+| A Rails API | [`native to-go`](native.md) | A Go server with generated actions for every route |
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
 | Rails Jbuilder | [`views to-go`](views.md) | A report or a Go JSON renderer |
 | Rails Strong Parameters | `params to-go` | A report or a Go filter for JSON requests |
@@ -64,7 +65,10 @@ Use GitHub Actions for the full suite. To investigate a failure, select
 the relevant commands below. Retry only the failed jobs after a temporary
 runner problem.
 
+Before running the suite, fetch the SQLite driver used by the [Rails API test](native.md). CI reuses that download for the demos.
+
 ```sh
+(cd demo/go && go mod download github.com/mattn/go-sqlite3)
 go test -count=1 -v ./...
 go vet ./...
 go build ./...

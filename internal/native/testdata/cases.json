@@ -1,0 +1,15 @@
+[
+  ["GET", "/ready", "", "", 200, "ready"],
+  ["GET", "/clock?minute=125&action=ignored&controller=other", "", "", 200, "{\"hour\":2}"],
+  ["GET", "/clock?minute=abc", "", "", 400, ""],
+  ["GET", "/clock", "red", "", 403, ""],
+  ["GET", "/tides/3", "", "", 403, ""],
+  ["GET", "/tides/3", "blue", "", 404, ""],
+  ["PATCH", "/tides/2", "red", "{\"offset\":9}", 403, ""],
+  ["GET", "/tides/2", "blue", "", 200, "{\"label\":\"Bay\",\"level\":7,\"samples\":[18,6]}"],
+  ["PATCH", "/tides/2", "blue", "?", 400, ""],
+  ["PATCH", "/tides/2", "blue", "{}", 400, ""],
+  ["PATCH", "/tides/2", "blue", "{\"offset\":2}", 200, "{\"label\":\"Bay\",\"level\":9,\"samples\":[18,6]}"],
+  ["PATCH", "/tides/2", "blue", "{\"offset\":-20}", 200, "{\"label\":\"Bay\",\"level\":9,\"samples\":[18,6]}"],
+  ["GET", "/tides/2", "blue", "", 200, "{\"label\":\"Bay\",\"level\":9,\"samples\":[18,6]}"]
+]

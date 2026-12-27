@@ -1,0 +1,155 @@
+# Declarations are inspected, never executed. Preserve registration order in
+# each class and put the superclass's registrations before its descendants'.
+module Declarations
+  def install(owner, members)
+    model(owner, members) if model?(owner)
+    members.each do |node|
+      case node
+      when Prism::ClassNode, Prism::ModuleNode, Prism::DefNode
+        next # registered separately
+      when Prism::ConstantWriteNode
+        check_initializer(node.value)
+        body = Function.new(self, owner, true).initializer(node.value)
+        register("constant", owner, "#{quote(node.name)}, #{body}")
+      when Prism::CallNode
+        declaration(owner, node)
+      else reject(node, "unsupported class declaration")
+      end
+    end
+  end
+
+  # Constants are lazy in the generated server. Do not postpone or discard a
+  # class-load write, remote call, or application-specific initialization.
+  def check_initializer(node)
+    case node
+    when Prism::CallNode
+      pair = [node.receiver&.slice, node.name]
+      unless [[nil, :URI], ["ENV", :fetch], ["ENV", :[]], ["Redis", :new]].include?(pair) ||
+          (node.name == :freeze && node.receiver.is_a?(Prism::HashNode))
+        reject(node, "unsupported constant initializer")
+      end
+    when Prism::ConstantReadNode
+      reject(node, "unsupported initializer reference") unless %i[ENV Redis].include?(node.name)
+    when Prism::IntegerNode, Prism::StringNode, Prism::SymbolNode, Prism::TrueNode,
+         Prism::FalseNode, Prism::NilNode, Prism::HashNode, Prism::AssocNode,
+         Prism::ArrayNode, Prism::KeywordHashNode, Prism::ArgumentsNode, Prism::StatementsNode,
+         Prism::InterpolatedStringNode, Prism::EmbeddedStatementsNode
+      # Recursively check the contents, including interpolations.
+    else reject(node, "unsupported initializer expression")
+    end
+    node.compact_child_nodes.each { |child| check_initializer(child) }
+  end
+
+  def declaration(owner, node)
+    args = node.arguments&.arguments.to_a
+    return if model?(owner) && %i[table_name= primary_key=].include?(node.name)
+    reject(node, "unsupported declaration receiver") if node.receiver
+    if node.name == :rescue_from && controller?(owner) && !args.empty? && node.block.is_a?(Prism::BlockNode)
+      classes = names(args.map { |arg| constant(owner, arg, exception: true) })
+      return register("rescue", owner, "#{classes}, #{Function.new(self, owner).callback(node.block)}")
+    end
+    reject(node, "unsupported declaration block") if node.block
+    case node.name
+    when :private, :public, :protected
+      reject(node, "expected bare visibility") unless args.empty?
+    when :before_action, :skip_before_action
+      reject(node, "expected API controller") unless controller?(owner)
+      before(owner, node, args.dup)
+    when :has_many, :belongs_to
+      reject(node, "expected record class") unless model?(owner)
+      association(owner, node, args)
+    when :thread_mattr_accessor
+      register("accessor", owner, quote(name(one(args, node))))
+    else reject(node, "unsupported class call")
+    end
+  end
+
+  def identifiers(arg)
+    return "nil" unless arg
+    values = arg.is_a?(Prism::ArrayNode) ? arg.elements : [arg]
+    reject(arg, "empty filter") if values.empty?
+    names(values.map { |item| name(item) })
+  end
+
+  def condition(owner, options)
+    arg = options["if"] || options["unless"]
+    return "nil" unless arg
+    expr = if arg.is_a?(Prism::LambdaNode)
+      "(#{Function.new(self, owner).callback(arg)})(c)"
+    else
+      key = name(arg)
+      check_method(owner, false, key, arg, 0)
+      "c.invoke(#{quote(key)}, nil, nil)"
+    end
+    expr = "!truth(#{expr})" if options["unless"]
+    "func(c *frame) any { return #{expr} }"
+  end
+
+  def before(owner, node, args)
+    options = {}
+    if args.last.is_a?(Prism::KeywordHashNode)
+      args.pop.elements.each do |pair|
+        reject(pair, "expected named options") unless pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode)
+        key = name(pair.key)
+        reject(pair, "unsupported filter option") unless %w[if unless only except].include?(key) && !options.key?(key)
+        options[key] = pair.value
+      end
+    end
+    if (options["if"] && options["unless"]) || (options["only"] && options["except"]) || args.empty?
+      reject(node, "unsupported filter combination")
+    end
+    skip = node.name == :skip_before_action
+    if skip && (options["if"] || options["unless"]) && (options["only"] || options["except"])
+      reject(node, "mixed callback skip conditions")
+    end
+    only, except = identifiers(options["only"]), identifiers(options["except"])
+    test = condition(owner, options)
+    args.each do |arg|
+      key = name(arg)
+      check_method(owner, false, key, arg, 0)
+      prior = lineage(owner).any? { |base| @filters[[base, key]] }
+      reject(arg, "missing or duplicate callback registration") unless prior == skip
+      @filters[[owner, key]] = true unless skip
+      register("before", owner, "#{quote(key)}, #{only}, #{except}, #{skip}, #{test}")
+    end
+  end
+
+  def model(owner, members)
+    settings = {}
+    members.grep(Prism::CallNode).each do |node|
+      next unless %i[table_name= primary_key=].include?(node.name)
+      unless node.receiver.is_a?(Prism::SelfNode) && !node.block && !settings.key?(node.name)
+        reject(node, "unsupported record setting")
+      end
+      settings[node.name] = name(one(node.arguments&.arguments.to_a, node))
+    end
+    table = settings[:table_name=] || ActiveSupport::Inflector.tableize(owner)
+    key = settings[:primary_key=] || "id"
+    reject(@types[owner], "unsupported record identifier") unless [table, key].all? { |s| s.match?(/\A[a-zA-Z_]\w*\z/) }
+    register("model", owner, "#{quote(table)}, #{quote(key)}")
+  end
+
+  def association(owner, node, args)
+    reject(node, "unsupported association options") unless args.one? || (node.name == :has_many && args.size == 2)
+    key = name(args.first)
+    reject(node, "duplicate association") if @links[[owner, key]]
+    @links[[owner, key]] = true
+    target = node.name == :has_many ? ActiveSupport::Inflector.classify(key) : ActiveSupport::Inflector.camelize(key)
+    reject(node, "missing associated model") unless model?(target)
+    foreign = node.name == :has_many ? ActiveSupport::Inflector.foreign_key(owner) : "#{key}_id"
+    order = ""
+    if (scope = args[1])
+      reject(scope, "expected static order") unless scope.is_a?(Prism::LambdaNode) && !scope.parameters
+      call = one(statements(scope.body), scope)
+      unless call.is_a?(Prism::CallNode) && !call.receiver && !call.block && call.name == :order
+        reject(call, "expected order by one column")
+      end
+      order = name(one(call.arguments&.arguments.to_a, call))
+    end
+    unless [key, foreign, order].all? { |s| s.empty? || s.match?(/\A[a-zA-Z_]\w*\z/) }
+      reject(node, "unsupported association identifier")
+    end
+    values = [key, node.name, target, foreign, order]
+    register("association", owner, values.map { |v| quote(v) }.join(","))
+  end
+end

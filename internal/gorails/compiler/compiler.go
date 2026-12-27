@@ -43,8 +43,9 @@ func (w *writer) local(id *ast.Ident) string {
 	return w.variables[id.Obj]
 }
 
-// Compile accepts one Go package and returns declarations for the Rails host.
-func Compile(files map[string]string) (result string, err error) {
+// Compile emits reachable declarations starting at the specified factories.
+// Without explicit roots, compile the functions with direct registrations.
+func Compile(files map[string]string, roots ...model.Key) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(model.Issue)
@@ -55,6 +56,14 @@ func Compile(files map[string]string) (result string, err error) {
 		}
 	}()
 	p := model.Parse(files)
+	if len(roots) > 0 {
+		for _, key := range roots {
+			if p.Functions[key] == nil {
+				return "", model.Issue{Reason: "unknown handler factory"}
+			}
+		}
+		p.Roots = roots
+	}
 	w := &writer{Program: p, body: &strings.Builder{}, globals: &strings.Builder{}, variables: map[*ast.Object]string{}, constants: map[string]bool{}}
 	for _, key := range p.Reachable() {
 		decl := p.Functions[key]

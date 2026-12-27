@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler"
+	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/factory"
 	"github.com/s4na/shifter/internal/gorails/program"
 	"github.com/s4na/shifter/internal/gorails/stdlib"
@@ -27,7 +28,7 @@ func Generate(root string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, err := compiler.Compile(entry.Files)
+	code, err := compiler.Compile(entry.Files, model.Key{Owner: entry.Owner, Name: entry.Name})
 	if err != nil {
 		return nil, err
 	}

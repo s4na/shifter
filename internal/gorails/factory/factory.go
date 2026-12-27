@@ -8,12 +8,12 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
+	"maps"
 	"slices"
-	"strconv"
 
 	"github.com/s4na/shifter/internal/routes"
-	"github.com/s4na/shifter/internal/routes/discovery"
 	"github.com/s4na/shifter/internal/routes/gopattern"
+	"github.com/s4na/shifter/internal/routes/registration"
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -23,30 +23,17 @@ type Entry struct {
 	Report      routes.Report
 }
 
-type location struct {
-	file       string
-	start, end int
-}
-
-func (l location) contains(file string, line int) bool {
-	return file == l.file && l.start <= line && line <= l.end
-}
-
 func Inspect(root string) (Entry, error) {
 	pos := token.NewFileSet()
 	files, err := source.GoFiles(root, pos)
 	if err != nil {
 		return Entry{}, err
 	}
-	report, err := discovery.Go(root)
-	if err != nil {
-		return Entry{}, err
-	}
 	e := Entry{Files: map[string]string{}}
-	var startup location
+	var startup, factory *ast.FuncDecl
 	var mainSource string
-	var factory location
-	var expected []gopattern.Pattern
+	idx := indexPackage(pos, files)
+	var expected []*ast.CallExpr
 	for _, file := range files {
 		name := pos.PositionFor(file.Pos(), false).Filename
 		var buf bytes.Buffer
@@ -59,24 +46,25 @@ func Inspect(root string) (Entry, error) {
 			if !ok || fn.Body == nil {
 				continue
 			}
-			where := location{name, pos.PositionFor(fn.Pos(), false).Line, pos.PositionFor(fn.End(), false).Line}
 			if fn.Name.Name == "main" && fn.Recv == nil {
-				startup = where
+				startup = fn
 				mainSource = e.Files[name]
 			}
 			if fn.Name.Name == "init" && fn.Recv == nil {
 				return Entry{}, fmt.Errorf("package initialization is unsupported")
 			}
-			calls := registrations(fn)
+			calls := idx.construction(fn)
 			if len(calls) == 0 {
 				continue
 			}
-			if e.Name != "" || fn.Type.Params.NumFields() != 0 {
+			if e.Name != "" {
 				return Entry{}, fmt.Errorf("expected one parameterless mux factory")
 			}
-			factory = where
 			e.Name = fn.Name.Name
 			if fn.Recv != nil {
+				if len(fn.Recv.List) != 1 {
+					return Entry{}, fmt.Errorf("invalid handler receiver")
+				}
 				typ := fn.Recv.List[0].Type
 				if ptr, ok := typ.(*ast.StarExpr); ok {
 					typ = ptr.X
@@ -87,13 +75,7 @@ func Inspect(root string) (Entry, error) {
 				}
 				e.Owner = id.Name
 			}
-			if err := construction(files, fn, calls); err != nil {
-				return Entry{}, err
-			}
-			expected, err = check(fn, calls)
-			if err != nil {
-				return Entry{}, err
-			}
+			factory, expected = fn, calls
 		}
 	}
 	if !directEntry(mainSource, e) {
@@ -102,82 +84,80 @@ func Inspect(root string) (Entry, error) {
 	if multipleDatabases(files, e.Owner) {
 		return Entry{}, fmt.Errorf("multiple database fields in handler receiver")
 	}
-	if len(expected) == 0 || len(expected) != len(report.Routes) {
-		return Entry{}, fmt.Errorf("expected all registrations in one factory")
+	if factory == nil {
+		return Entry{}, fmt.Errorf("expected one factory with unconditional ServeMux registrations and a direct handoff")
 	}
-	for i, r := range report.Routes {
-		if !factory.contains(r.File, r.Line) || r.Method != expected[i].Method || r.Path != expected[i].Path {
-			return Entry{}, fmt.Errorf("inconsistent route registration")
-		}
+	e.Report, err = idx.report(pos, files, startup, factory, expected)
+	if err != nil {
+		return Entry{}, err
 	}
-	// A caller may choose a trace mode or a listener. Its control flow
-	// does not alter the straight-line registrations inside a factory.
-	for _, issue := range report.Issues {
-		if factory == startup || !startup.contains(issue.File, issue.Line) {
-			return Entry{}, fmt.Errorf("unresolved registration at line %d", issue.Line)
-		}
-	}
-	e.Report = routes.Report{Routes: report.Routes, Issues: []routes.Issue{}}
 	return e, nil
 }
 
-func registrations(fn *ast.FuncDecl) []*ast.CallExpr {
-	var calls []*ast.CallExpr
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "HandleFunc" || sel.Sel.Name == "Handle") {
-				calls = append(calls, call)
-			}
+// The registration walker starts from the outermost caller. directEntry
+// has already verified the handoff, so stop that edge at the factory. Keep
+// every other reference visible to catch extra calls and indirect uses.
+func (idx *index) report(pos *token.FileSet, files []*ast.File, startup, factory *ast.FuncDecl, expected []*ast.CallExpr) (routes.Report, error) {
+	info := idx.info
+	var handoff *ast.Ident
+	for id, obj := range info.Uses {
+		if idx.functions[obj] != factory {
+			continue
 		}
-		return true
-	})
-	return calls
-}
+		if handoff != nil || startup == nil || startup == factory || id.Pos() < startup.Body.Pos() || id.End() > startup.Body.End() {
+			return routes.Report{}, fmt.Errorf("unexpected reference to mux factory")
+		}
+		handoff = id
+	}
+	if startup != nil && startup != factory {
+		if handoff == nil {
+			return routes.Report{}, fmt.Errorf("unverified server handoff")
+		}
+		info.Uses = maps.Clone(info.Uses)
+		delete(info.Uses, handoff)
+	}
 
-func check(fn *ast.FuncDecl, calls []*ast.CallExpr) ([]gopattern.Pattern, error) {
-	statements := fn.Body.List
-	direct := map[*ast.CallExpr]bool{}
-	for _, stmt := range statements {
-		if expr, ok := stmt.(*ast.ExprStmt); ok {
-			if call, ok := expr.X.(*ast.CallExpr); ok {
-				direct[call] = true
-			}
+	report := routes.Report{Issues: []routes.Issue{}}
+	var mux string
+	var patterns []gopattern.Pattern
+	var err error
+	issue := func(n ast.Node, reason string) {
+		if err == nil {
+			err = fmt.Errorf("registration at line %d: %s", pos.PositionFor(n.Pos(), false).Line, reason)
 		}
 	}
-	var patterns []gopattern.Pattern
-	for _, call := range calls {
-		if !direct[call] || len(call.Args) != 2 {
-			return nil, fmt.Errorf("expected unconditional route registration")
-		}
-		text, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || text.Kind != token.STRING {
-			return nil, fmt.Errorf("expected literal route pattern")
-		}
-		raw, err := strconv.Unquote(text.Value)
+	register := func(site registration.Site) {
 		if err != nil {
-			return nil, err
+			return
 		}
-		pattern := gopattern.Parse(raw)
-		if pattern.Method == "" || slices.ContainsFunc(patterns, func(prev gopattern.Pattern) bool { return prev.MayShadow(pattern) }) {
-			return nil, fmt.Errorf("unsupported or overlapping method and path")
+		i := len(report.Routes)
+		if i >= len(expected) || site.Node != expected[i] || site.LocalMethod || site.Router == "" || mux != "" && site.Router != mux {
+			issue(site.Node, "inconsistent ServeMux registration")
+			return
+		}
+		mux = site.Router
+		p := pos.PositionFor(site.Node.Pos(), false)
+		pattern := gopattern.Parse(site.Pattern)
+		target := registration.Target(pos, site.Handler)
+		r := routes.Route{Method: pattern.Method, Path: pattern.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: routes.GoSegment}
+		if !r.Portable() {
+			issue(site.Node, "unsupported method, path or handler")
+			return
+		}
+		// Match discovery's budget of two million pairwise comparisons.
+		if i >= 2000 || slices.ContainsFunc(patterns, func(prev gopattern.Pattern) bool { return prev.MayShadow(pattern) }) {
+			issue(site.Node, "too many or overlapping patterns")
+			return
 		}
 		patterns = append(patterns, pattern)
+		report.Routes = append(report.Routes, r)
 	}
-	if fn.Name.Name != "main" || fn.Recv != nil {
-		last, ok := statements[len(statements)-1].(*ast.ReturnStmt)
-		if !ok || len(last.Results) != 1 {
-			return nil, fmt.Errorf("expected a returned ServeMux")
-		}
-		result, ok := last.Results[0].(*ast.Ident)
-		if !ok {
-			return nil, fmt.Errorf("expected direct return of the registered mux")
-		}
-		for _, call := range calls {
-			id, ok := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
-			if !ok || id.Name != result.Name {
-				return nil, fmt.Errorf("mixed mux receivers")
-			}
-		}
+	registration.Analyze(files, &info).Walk(register, issue)
+	if err != nil {
+		return routes.Report{}, err
 	}
-	return patterns, nil
+	if len(report.Routes) != len(expected) {
+		return routes.Report{}, fmt.Errorf("expected all registrations in one factory")
+	}
+	return report, nil
 }

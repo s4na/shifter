@@ -295,6 +295,10 @@ func Static(u *binding.Package, h binding.Handler) *endpoint.Spec {
 		}
 	}
 	if len(body) == 0 {
+		// Rack forbids an explicit Content-Type on these responses.
+		if content != "" && (status == 204 || status == 304) {
+			return nil
+		}
 		ep.Kind, ep.Status, ep.ContentType = "empty", status, content
 		return ep
 	}
@@ -302,6 +306,11 @@ func Static(u *binding.Package, h binding.Handler) *endpoint.Spec {
 		return nil
 	}
 	if text, ok := plain(u, body[0], w); ok {
+		// net/http sniffs a type only if the wire body contains bytes.
+		if text == "" {
+			ep.Kind, ep.Status, ep.ContentType = "empty", status, content
+			return ep
+		}
 		if content == "" {
 			content = http.DetectContentType([]byte(text))
 		}

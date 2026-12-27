@@ -132,7 +132,9 @@ Multi-row queries, writes and methods with extra statements stay manual.
    hash in `state[key]` with the value and error under the reported names.
    Review the error branch. A missing row, NULL, type mismatch or database
    query error supplies an error and the scalar's zero value. Go driver
-   conversions and exact error types may differ.
+   conversions and exact error types may differ. If the error path has
+   a [shared response](flows.md#share-one-error-response), it receives
+   this same error. Review the mapping before sharing the response.
 4. Test denied access, missing rows, database failures and success before
    [binding the route](flows.md). A missing block, skipped lookup or
    missing connection leaves the request at 501. Bad arguments, repeated

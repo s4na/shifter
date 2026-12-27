@@ -39,6 +39,7 @@ affect several layers. Do not add these counts together.
   models and controllers. It can produce [records](records.md),
   [queries](queries.md), [association reads](associations.md) and
   [input filters](parameters.md).
+- With `app/views`, Shifter also checks [Jbuilder JSON views](views.md).
 - For Go, point to the HTTP package. Put `--sql-root DIR` before `to-rails`
   to select a different package for standalone queries and
   [writes](mutations.md). Add `--schema FILE` to supply SQLite definitions

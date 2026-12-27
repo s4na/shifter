@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"sync"
 
-	// response import
+	{{if .Filters}}"example.invalid/translated/parts/params"{{end}}
+	{{if .Replies}}"example.invalid/translated/parts/responses"{{end}}
 )
 
 // Binding is the original method, path pattern and controller target.
@@ -20,9 +21,16 @@ type Outcome struct {
 }
 
 type Hook func(*http.Request, State) Outcome
+{{if .Filters}}
+// Filter accepts a source location from this hook and a bounded JSON object.
+// It never reads or consumes the request body on its own.
+type Filter func(site string, body []byte) (any, error)
+type FilterHook func(*http.Request, State, Filter) Outcome
+{{end}}
 type Hooks struct {
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
+	{{if .Filters}}Filtered map[string]FilterHook{{end}}
 }
 
 type step struct {
@@ -31,16 +39,21 @@ type step struct {
 	Formats map[string][]step
 }
 
+type operation struct {
+	Key, Kind string
+	{{if .Filters}}Inputs []struct{ Kind, Source, Filter string }{{end}}
+}
+
 type action struct {
 	Bindings []Binding
-	Hooks []struct{ Key, Kind string }
+	Hooks []operation
 	Steps []step
 }
 
 var plans = readPlans()
 
 func readPlans() map[Binding]*action {
-	const source = // plan data
+	const source = {{printf "%q" .Data}}
 	var actions []action
 	if err := json.Unmarshal([]byte(source), &actions); err != nil {
 		return nil
@@ -58,6 +71,23 @@ func unavailable(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+{{if .Filters}}
+func (op operation) bindFilter(fn FilterHook) Hook {
+	if fn == nil { return nil }
+	rules := make(map[string]string)
+	for _, use := range op.Inputs {
+		if use.Kind == "filter" { rules[use.Source] = use.Filter }
+	}
+	if len(rules) == 0 { return nil }
+	apply := func(site string, body []byte) (any, error) {
+		name, ok := rules[site]
+		if !ok { return nil, params.ErrUnknown }
+		return params.Filter(name, body)
+	}
+	return func(r *http.Request, state State) Outcome { return fn(r,state,apply) }
+}
+{{end}}
+
 // Bind checks all paths before any hook can run. Never read keys from the request.
 func Bind(key Binding, h Hooks) http.HandlerFunc {
 	plan := plans[key]
@@ -65,12 +95,21 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
+	{{if .Filters}}bound := 0{{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
 		fn := h.Steps[required.Key]
+		{{if .Filters}}
+		if filtered, ok := h.Filtered[required.Key]; ok {
+			if _, manual := h.Steps[required.Key]; manual { return unavailable }
+			fn = required.bindFilter(filtered)
+			bound++
+		}
+		{{end}}
 		if fn == nil { return unavailable }
 		hooks[required.Key] = fn
 	}
+	{{if .Filters}}if bound != len(h.Filtered) { return unavailable }{{end}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
 			unavailable(w,r)
@@ -96,7 +135,11 @@ func choose(r *http.Request, state State, fn Hook) (string, http.HandlerFunc) {
 }
 
 func replyFor(s step, choice, segment string) http.HandlerFunc {
-	// send reply
+	{{if .Replies}}
+	handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: choice, Origin: choice, Segment: segment})
+	if err != nil { return unavailable }
+	return handler
+	{{else}}return unavailable{{end}}
 }
 
 // A nil result continues after an untaken or nonterminal branch.

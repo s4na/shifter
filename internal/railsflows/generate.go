@@ -1,22 +1,24 @@
 package railsflows
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"go/format"
-	"strconv"
-	"strings"
+	"text/template"
 )
 
 //go:embed flows.go.txt
 var runtime string
 
-// The response package is optional. A branch may have only manual leaves.
-const replyImport = `"example.invalid/translated/parts/responses"`
-const sendReply = `handler, err := responses.Handler(s.Reply, responses.Options{HeadFormat: choice, Origin: choice, Segment: segment})
-			if err != nil { return unavailable }
-			return handler`
+var flowTemplate = template.Must(template.New("actions").Parse(runtime))
+
+// Only import libraries that a plan can actually call.
+type libraries struct {
+	Replies, Filters bool
+	Data             string
+}
 
 // Generate serializes the control structure as data. No source expression
 // or request value can become a Go identifier or executable code.
@@ -25,7 +27,7 @@ func Generate(report Report) (map[string][]byte, error) {
 		return nil, fmt.Errorf("expected at least one action plan")
 	}
 	bindings := map[Binding]bool{}
-	imports, send := "", "return unavailable"
+	var output libraries
 	for _, f := range report.Flows {
 		if len(f.Bindings) == 0 || f.Source == "" || len(f.Hooks) == 0 || f.Hooks[0].Key != f.Source || f.Hooks[0].Kind != "around" {
 			return nil, fmt.Errorf("expected a binding and a required action wrapper")
@@ -42,21 +44,33 @@ func Generate(report Report) (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
+			sites := map[string]bool{}
+			for _, u := range h.Inputs {
+				if u.Kind != "filter" {
+					continue
+				}
+				if u.Source == "" || u.Filter == "" || sites[u.Source] {
+					return nil, fmt.Errorf("missing or ambiguous filter site")
+				}
+				sites[u.Source], output.Filters = true, true
+			}
 		}
 		v := verifier{hooks: known}
 		if len(f.Steps) == 0 || !v.check(f.Steps, 0) || len(known) != 0 {
 			return nil, fmt.Errorf("invalid action steps or hooks")
 		}
-		if v.replies {
-			imports, send = replyImport, sendReply
-		}
+		output.Replies = output.Replies || v.replies
 	}
 	data, err := json.Marshal(report.Flows)
 	if err != nil {
 		return nil, err
 	}
-	src := strings.NewReplacer("// response import", imports, "// send reply", send, "// plan data", strconv.Quote(string(data))).Replace(runtime)
-	code, err := format.Source([]byte(src))
+	output.Data = string(data)
+	var src bytes.Buffer
+	if err := flowTemplate.Execute(&src, output); err != nil {
+		return nil, err
+	}
+	code, err := format.Source(src.Bytes())
 	if err != nil {
 		return nil, err
 	}

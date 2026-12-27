@@ -30,6 +30,13 @@ end`, r)
 			t.Fatal(u)
 		}
 	}
+	if _, err := Generate(report); err != nil {
+		t.Fatal(err)
+	}
+	hooks[1].Inputs[1].Source = hooks[1].Inputs[0].Source
+	if _, err := Generate(report); err == nil {
+		t.Fatal("accepted two filters at one source location")
+	}
 }
 
 func TestUnresolvedFilterAloneDoesNotCreateAFlow(t *testing.T) {

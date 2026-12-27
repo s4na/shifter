@@ -82,44 +82,28 @@ func ormCastText(value any, sqlType string) any {
 }
 
 func (r *relation) updateRecord(x *object, data *dict) {
-	// Parameter filtering can legitimately leave nothing to change.
-	if len(data.Keys) == 0 {
-		return
-	}
-	keys, values := ormAttributes(data)
-	r.v.ormColumns(r.model)
-	changed := make([]string, 0, len(keys))
-	for _, key := range keys {
-		value, column := x.attrs.Data[key]
-		ormCheck(column && !strings.EqualFold(key, r.model.pk))
-		values[key] = ormCastText(values[key], r.model.columns[key])
-		if value != values[key] {
-			changed = append(changed, key)
-		} else {
-			delete(values, key)
-		}
-	}
-	if len(changed) == 0 {
+	if len(data.Keys) == 0 && len(r.model.dirty[x]) == 0 {
 		return
 	}
 	// An application-declared key alone cannot prove that only one row
 	// will be touched, especially on a keyless or composite join table.
 	primary := r.primaryColumns()
 	ormCheck(len(primary) == 1 && primary[0] == r.model.pk)
-	keys = r.updateTimes(x, changed, values)
+	id := ormScalar(ormAttr(x, r.model.pk))
+	ormCheck(id != nil && id == x.originalID)
+	keys, values := r.changedAttributes(x, data)
+	if len(keys) == 0 {
+		return
+	}
 	var sets []string
 	var args []any
 	for _, key := range keys {
 		sets = append(sets, ormQuote(key)+" = ?")
 		args = append(args, values[key])
 	}
-	id := ormScalar(ormAttr(x, r.model.pk))
-	ormCheck(id != nil && id == x.originalID)
 	query := "UPDATE " + ormQuote(r.model.table) + " SET " + strings.Join(sets, ", ") + " WHERE " + ormQuote(r.model.pk) + " = ?"
 	r.v.ormWrite(query, append(args, id))
-	for _, key := range keys {
-		x.attrs.Put(key, values[key])
-	}
+	delete(r.model.dirty, x)
 }
 
 func (r *relation) writable() {

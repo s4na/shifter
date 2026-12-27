@@ -163,3 +163,86 @@ func TestEmptyUpdateLeavesTimestampsIntact(t *testing.T) {
 	equal(t, c.call(c.call(x, "reload"), "updated_at"), past)
 	equal(t, c.call(x, "code"), "fixed")
 }
+
+func TestRollbackKeepsChangesForRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		retry *dict
+		size  int64
+		code  any
+	}{
+		{"same value", hash("size", int64(9)), 9, nil},
+		{"another field", hash("code", "green"), 9, "green"},
+		{"empty", hash(), 9, nil},
+		{"revert one field", hash("size", int64(6)), 6, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, m := lifecycleFixture(t)
+			const past = "2000-01-01 12:00:00"
+			x := c.call(m, "create!", hash("code", "red", "updated_at", past))
+			id := c.call(x, "id")
+			c.record(m, "transaction", nil, func(...any) any {
+				c.call(x, "update!", hash("size", int64(8)))
+				c.call(x, "update!", hash("size", int64(9), "code", nil))
+				raise("ActiveRecord::Rollback")
+				return nil
+			})
+			equal(t, c.call(x, "size"), int64(9))
+			equal(t, c.call(x, "code"), nil)
+			stamp := c.call(x, "updated_at")
+			stored := c.call(m, "find", id)
+			equal(t, c.call(stored, "size"), int64(6))
+			equal(t, c.call(stored, "code"), "red")
+			equal(t, c.call(stored, "updated_at"), past)
+			c.call(x, "update!", tc.retry)
+			stored = c.call(m, "find", id)
+			equal(t, c.call(stored, "size"), tc.size)
+			equal(t, c.call(stored, "code"), tc.code)
+			equal(t, c.call(stored, "updated_at"), stamp)
+		})
+	}
+}
+
+func TestReloadAndSuccessfulRetryClearDirtyFields(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	x := c.call(m, "create!", hash("code", nil))
+	id := c.call(x, "id")
+	rollback := func(code string) {
+		c.record(m, "transaction", nil, func(...any) any {
+			c.call(x, "update!", hash("code", code))
+			raise("ActiveRecord::Rollback")
+			return nil
+		})
+	}
+	rollback("pending")
+	other := c.call(m, "find", id)
+	c.call(other, "update!", hash("size", int64(12)))
+	c.record(m, "transaction", nil, func(...any) any {
+		c.call(x, "update!", hash())
+		return nil
+	})
+	c.call(other, "reload")
+	equal(t, c.call(other, "size"), int64(12))
+	equal(t, c.call(other, "code"), "pending")
+	c.call(other, "update!", hash("code", "stored"))
+	c.call(x, "update!", hash())
+	equal(t, c.call(c.call(m, "find", id), "code"), "stored")
+	rollback("discard")
+	c.call(x, "reload")
+	equal(t, c.call(x, "code"), "stored")
+	c.call(other, "update!", hash("code", "latest"))
+	c.call(x, "update!", hash("size", int64(14)))
+	equal(t, c.call(c.call(m, "find", id), "code"), "latest")
+}
+
+func TestFailedUpdateRetainsOtherAssignments(t *testing.T) {
+	c := fixture(t)
+	m := klass("Light")
+	x := c.call(m, "find", int64(11))
+	expect(t, dbError, func() { c.call(x, "update!", hash("position", int64(9), "lux", int64(-1))) })
+	equal(t, c.call(x, "lux"), int64(-1))
+	equal(t, c.call(x, "position"), int64(9))
+	equal(t, c.call(c.call(m, "find", int64(11)), "position"), int64(1))
+	c.call(x, "update!", hash("lux", int64(72)))
+	equal(t, c.call(c.call(m, "find", int64(11)), "position"), int64(9))
+}

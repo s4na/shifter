@@ -11,7 +11,7 @@ class PathSites
     @copies = {}
     return if definitions.key?("params") || definitions.key?("params=")
     common = routes.map { |route| segments(route) }.reduce(&:intersection)
-    return if common.empty? || opaque?(method.body)
+    return if !method.body || common.empty? || opaque?(method.body)
     @keys = common
   end
 

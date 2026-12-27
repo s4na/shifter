@@ -13,7 +13,7 @@ import (
 )
 
 // Handlers never promotes a partial action to a complete endpoint.
-func Handlers(root string, application app.Plan) (map[string]plan.Inspection, error) {
+func Handlers(root string, application app.Plan, views []string) (map[string]plan.Inspection, error) {
 	files, err := railsparse.Controllers(root)
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func Handlers(root string, application app.Plan) (map[string]plan.Inspection, er
 		return nil, err
 	}
 	parts["callbacks"] = plan.New(chains, len(ready), len(chains.Issues), "", func(bool) (map[string][]byte, error) { return callbacks.Generate(chains) })
-	report, err := railsflows.Inspect(files, pending, replies, filters)
+	report, err := railsflows.InspectWithViews(files, pending, replies, filters, views)
 	if err != nil {
 		return nil, err
 	}

@@ -3,28 +3,42 @@
 class ActionSteps
   include Syntax
 
-  def initialize(file, replies, filters, paths)
+  def initialize(file, replies, filters, paths, views)
+    @views = views
+    @format = nil
     @file, @replies, @filters, @paths = file, replies, filters, paths
     @hooks, @useful = [], false
   end
 
   def plan(method)
     source = hook("around", method)
-    steps = sequence(method.body, true, 0)
+    body = statements(method.body)
+    if (candidate = @views.implicit) && (body.empty? || body.last.is_a?(Prism::InstanceVariableWriteNode))
+      steps = sequence(method.body, false, 0)
+      steps << view_step(method, candidate)
+    else
+      steps = sequence(method.body, true, 0)
+    end
     raise Unsupported, "no reusable branch, filter or terminal response" unless @useful
     { source:, hooks: @hooks, steps:, bindings: [] }
   end
 
   private
 
+  def view_step(node, candidate)
+    @useful = true
+    key = hook("finish", node, "view", [], candidate)
+    { op: "finish", key: }
+  end
+
   def at(node)
     "#{@file}:#{node.location.start_line}:#{node.location.start_column + 1}"
   end
 
-  def hook(kind, node, suffix = nil, inputs = [])
+  def hook(kind, node, suffix = nil, inputs = [], view = nil)
     key = [at(node), suffix].compact.join(":")
     ending = "#{@file}:#{node.location.end_line}:#{node.location.end_column + 1}"
-    @hooks << { key:, end: ending, kind:, inputs: }
+    @hooks << { key:, end: ending, kind:, inputs:, view: }.compact
     key
   end
 
@@ -116,7 +130,13 @@ class ActionSteps
           !%i[any all].include?(call.name) && !choices.key?(call.name)
         raise Unsupported, "unsupported format selection"
       end
-      choices[call.name] = side(call, call.block&.body, true, depth, "implicit")
+      outer, @format = @format, call.name
+      choices[call.name] = if @format == :json && !call.block && (candidate = @views.implicit)
+        [view_step(call, candidate)]
+      else
+        side(call, call.block&.body, true, depth, "implicit")
+      end
+      @format = outer
     end
     raise Unsupported, "empty respond_to block" if choices.empty?
     @useful = true if choices.size > 1
@@ -124,6 +144,9 @@ class ActionSteps
   end
 
   def manual(kind, node, expr)
+    if kind == "finish" && (!@format || @format == :json) && (candidate = @views.explicit(expr))
+      return view_step(node, candidate)
+    end
     inputs = expr ? inspect_expression(expr, kind == "finish") : []
     { op: kind, key: hook(kind, node, nil, inputs) }
   end

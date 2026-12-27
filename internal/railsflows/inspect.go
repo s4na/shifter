@@ -27,7 +27,15 @@ type Flow struct {
 	Steps    []Step    `json:"steps"`
 }
 
+// View is a candidate for JSON requests only. The caller owns negotiation.
+type View struct {
+	Name     string `json:"name"`
+	Status   int    `json:"status"`
+	Implicit bool   `json:"implicit,omitempty"`
+}
+
 type Hook struct {
+	View   *View  `json:"view,omitempty"`
 	Key    string `json:"key"`
 	End    string `json:"end"`
 	Kind   string `json:"kind"`
@@ -56,6 +64,9 @@ type Step struct {
 //go:embed controllers.rb
 var controllers string
 
+//go:embed views.rb
+var viewSites string
+
 //go:embed steps.rb
 var steps string
 
@@ -66,6 +77,10 @@ var filterSites string
 var pathSites string
 
 func Inspect(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report) (Report, error) {
-	program := railsparse.WithControllers(filterSites, pathSites, steps, controllers)
-	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
+	return InspectWithViews(files, pending, replies, filters, nil)
+}
+
+func InspectWithViews(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report, names []string) (Report, error) {
+	program := railsparse.WithControllers(filterSites, pathSites, viewSites, steps, controllers)
+	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters, names})
 }

@@ -46,6 +46,10 @@ func arg(args []any, i int) any {
 	return args[i]
 }
 
+func (c *frame) send(x any, name string, args []any, b block) any {
+	return call(x, name, args...)
+}
+
 func call(x any, name string, args ...any) any {
 	value, ok := new(frame).primitive(x, name, args, nil)
 	if !ok {

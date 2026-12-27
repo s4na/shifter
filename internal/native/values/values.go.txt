@@ -73,9 +73,23 @@ func valueIsA(x any, candidate any) (any, bool) {
 	return ok, true
 }
 
+// Ruby collection comparisons short-circuit on identity before invoking
+// the left operand's ==. Keep the depth guard across nested containers.
+func (c *frame) equalMember(x, y any, depth int) bool {
+	if x == y {
+		return true
+	}
+	switch x.(type) {
+	case *list, *dict:
+		return c.valueEqual(x, y, depth)
+	default:
+		return truth(c.send(x, "==", []any{y}, nil))
+	}
+}
+
 // Compare arrays element by element. Hash insertion order affects JSON,
 // but does not affect Ruby equality.
-func valueEqual(x, y any, depth int) bool {
+func (c *frame) valueEqual(x, y any, depth int) bool {
 	if x == y {
 		return true
 	}
@@ -90,8 +104,8 @@ func valueEqual(x, y any, depth int) bool {
 		if !ok || len(*a) != len(*b) {
 			return false
 		}
-		for i, v := range *a {
-			if !valueEqual(v, (*b)[i], depth+1) {
+		for i := 0; i < len(*a); i++ {
+			if i >= len(*b) || !c.equalMember((*a)[i], (*b)[i], depth+1) {
 				return false
 			}
 		}
@@ -102,7 +116,7 @@ func valueEqual(x, y any, depth int) bool {
 			return false
 		}
 		for _, k := range a.Keys {
-			if v, exists := b.Data[k]; !exists || !valueEqual(a.Data[k], v, depth+1) {
+			if v, exists := b.Data[k]; !exists || !c.equalMember(a.Data[k], v, depth+1) {
 				return false
 			}
 		}
@@ -123,8 +137,10 @@ func (c *frame) primitive(recv any, name string, args []any, b block) (any, bool
 		return valueIsA(recv, arg(args, 0))
 	case "nil?":
 		return recv == nil, true
-	case "==", "!=":
-		return valueEqual(recv, arg(args, 0), 0) == (name == "=="), true
+	case "==":
+		return c.valueEqual(recv, arg(args, 0), 0), true
+	case "!=":
+		return !truth(c.send(recv, "==", args, nil)), true
 	case "!":
 		return !truth(recv), true
 	case "to_s":
@@ -145,7 +161,7 @@ func (c *frame) primitive(recv any, name string, args []any, b block) (any, bool
 			return jsonCall(name, args)
 		}
 	case *list:
-		return listCall(v, name, args, b)
+		return c.listCall(v, name, args, b)
 	case *dict:
 		return dictCall(v, name, args, b)
 	case int64:

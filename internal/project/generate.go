@@ -22,7 +22,11 @@ func (p *Project) Generate(partial bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := app.ProjectServer(p.Target, p.Application, partial)
+	options := app.ProjectOptions{
+		Partial:      partial,
+		FlowBindings: p.Target == "to-go" && p.generators["flows"].Count > 0,
+	}
+	files, err := app.ProjectServer(p.Target, p.Application, options)
 	if err != nil {
 		return nil, err
 	}

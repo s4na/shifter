@@ -122,15 +122,29 @@ Unresolved declarations can change or remove any listed registration.
   Review authentication, initialization, exceptions, middleware and built-in
   framework behavior separately. No route is enabled automatically.
 
-## Read the plan and supply hooks
+## Connect a reviewed route
 
 Each entry describes one action. Several routes can share it. `bindings`
 lists each original method, path pattern and target. Use the exact triple
-in code. Do not take keys or redirect origins from a request. In
-`handlers.go`, assign the result of `flows.Bind` to the corresponding
-[handler map entry](projects.md#connect-the-remaining-handlers). The router
-must select the path. The bound function checks the method, allowing HEAD
-for GET.
+in code. Do not take keys or redirect origins from a request.
+
+For the example above, write a function `noteHooks(target string) flows.Hooks`
+that checks real permissions on each request. Use `target` in the call to
+`callbacks.Bind`. In `manualHandlers` in `handlers.go`, replace the empty
+`actions` list with these lines.
+
+```go
+key := Binding{"GET", "/notes", "notes#show"}
+actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
+```
+
+The server calls `flows.Bind` at startup and uses the same key to select
+the handler. The router supplies path values and allows HEAD for GET.
+Register each alias separately. Repeating an action key or using it in
+both `actions` and the [manual handler map](projects.md#connect-the-remaining-handlers)
+returns **501** for that key without running either handler.
+
+## Read the plan and supply hooks
 
 `Around` is required even when the controller shows no callbacks. Review
 inherited behavior, authorization, middleware, exceptions and transactions.

@@ -5,8 +5,9 @@ import "encoding/json"
 // RenderOptions describes the source serialization convention and whether
 // the destination must expose explicit bindings for unresolved handlers.
 type RenderOptions struct {
-	GoOrigin bool
-	Manual   bool
+	GoOrigin     bool
+	Manual       bool
+	FlowBindings bool
 }
 
 func (e Spec) MediaType() string {

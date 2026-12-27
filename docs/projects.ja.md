@@ -59,7 +59,9 @@ go build -o "$out/shifter" ./cmd/shifter
 
 未移植のルートは処理を接続するまで **501** を返します。レポートにある元の HTTP メソッド、パスのパターン、呼び出し先の組を使います。
 
-- Go は `handlers.go` のマップに `Binding` と `http.Handler` を追加します。ライブラリのインポート先は `example.invalid/translated/parts/` に各部の名前を続けたものです。
+- Go は `handlers.go` の `handlers` に `Binding` と `http.Handler` を追加します。
+  `parts/flows` があれば、代わりに `actions` に[フックを登録](rails-flows.ja.md#確認した経路に接続する)できます。1 経路につき 1 回だけ登録してください。
+  ライブラリのインポート先は `example.invalid/translated/parts/` に各部の名前を続けたものです。
 - Rails は `config/handlers.rb` で 3 要素のキーに Rack アプリを割り当てます。生成されたライブラリを使うには、プロジェクト直下の `parts.rb` があれば読み込みます。Active Record の接続先とトランザクションは明示的に設定します。
 
 未移植の処理には認可、ミドルウェア、例外処理、副作用を実装してください。各ライブラリは操作単位で使えます。

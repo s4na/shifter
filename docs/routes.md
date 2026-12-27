@@ -229,6 +229,27 @@ For anonymous functions or repeated names, use the file, line, method and
 path to identify the handler. The Rack environment stores path values in
 `action_dispatch.request.path_parameters`.
 
+## Find registrations in a Go function that returns a router
+
+Shifter follows a call such as `build()` or `s.build()` when `main` ends
+with `http.ListenAndServe(addr, build())`. It also follows a direct call
+in the `Handler` field of a new `http.Server` when the next and final
+statement calls that server's `ListenAndServe()`. Either call to
+`ListenAndServe` can appear inside `log.Fatal`. Other server fields are
+limited to the address, read, write and idle timeouts, and header limits.
+Specify these values without function calls.
+
+The function or method must take no arguments, create a fresh router with
+`mux := http.NewServeMux()`, call only `mux.Handle` or `mux.HandleFunc`
+to register handlers and return `mux` as `http.Handler` or `*http.ServeMux`.
+The router cannot escape through a handler or another argument.
+
+If another call passes a separate router from the same function to a helper,
+Shifter lists the server's registrations once and flags the other call for
+review. The [application converter](applications.md) checks each handler
+separately. It can translate a direct handler while leaving one that uses
+unknown middleware unimplemented. Review all issues before using partial output.
+
 ## Supported routes
 
 - For Rails, Shifter parses `config/routes.rb` with Prism and expands literal

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/servermux"
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -89,9 +90,11 @@ func Load(root string) (*Package, error) {
 		})
 	}
 	sites := map[site][]ast.Expr{}
+	server := servermux.Find(files, &u.Info)
 	for obj, fn := range u.funcs {
 		// A router passed to another local function may be wrapped in middleware.
-		if fn.Body == nil || referenced[obj] {
+		// Accept the distinct mux constructed directly for the HTTP server.
+		if fn.Body == nil || referenced[obj] && fn != server.Factory {
 			continue
 		}
 		for _, entry := range u.registrations(fn) {

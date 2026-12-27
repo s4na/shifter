@@ -1,12 +1,14 @@
 # Go の SQLite 書き込みを Rails に移す
 
+[English](mutations.md) · **日本語** · [ガイド一覧](README.ja.md)
+
 `shifter mutations to-rails` は、Go の1パッケージから `Exec` と `ExecContext` を探します。出力先を省略すると、変換できる SQL と要確認の箇所を JSON で表示します。出力先を指定しても、変換時にはアプリと SQL を実行せず、DB に接続しません。
 
 生成した Ruby は、呼び出しごとに `allow_write: true` を指定し、Active Record と SQLite の両方でトランザクションが開いているときに書き込みます。実行前に SQL と引数の順番をレビューし、検証には本番から隔離した SQLite ファイルと合成データを使ってください。
 
 ## 変換前に確認する
 
-[README](README.md) の環境を用意して、リポジトリのルートで実行します。
+[開発ガイド](development.ja.md)の環境を用意して、リポジトリのルートで実行します。
 
 ```sh
 out=$(mktemp -d)
@@ -68,4 +70,4 @@ go test -count=1 -run '^TestMutationConversion$' ./cmd/shifter
 - SQLite ファイルとそのディレクトリへの権限を必要な範囲に制限します。`allow_write` は呼び出し側で明示します。リクエストから実行する文や許可の有無を選べるようにしないでください。
 - 認証、認可、テナント制限、値の計算、トランザクション境界、実行順、例外処理、ジョブは移しません。Active Record の接続で SQL を実行するため、モデルの検証やコールバックも動きません。DB の制約、トリガー、連鎖削除の影響を別途確認してください。
 - `args` の順に、Go で渡していた値を渡します。式と定数も引数に含まれます。`ExecContext` のコンテキストは移しません。使える値は符号付き64ビット整数、有限の浮動小数点数、真偽値、UTF-8 または US-ASCII の文字列、バイナリ文字列、`nil` です。バイナリには `.b` を使います。
-- `LastInsertId` や変更した行自体は返しません。[公開アプリで確認した範囲](EVALUATIONS.md) も参照してください。
+- `LastInsertId` や変更した行自体は返しません。[公開アプリで確認した範囲](../EVALUATIONS.md) も参照してください。

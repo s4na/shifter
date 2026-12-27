@@ -31,6 +31,41 @@ pull requests, reviews, attachments and CI output as public.
   behavior. Route correspondence alone cannot establish application equivalence.
   Run only trusted fixtures in isolation with synthetic data and no production
   services. Verify both directions where supported, including negative cases.
-- Run the relevant checks in README.md and go vet ./... before submitting code.
-  Update usage, prerequisites, limits and verification instructions with changes.
-  Report any skipped checks and the scope of the results.
+- Run the relevant [development checks](docs/development.md), including
+  `go vet ./...`, before submitting code. Report skipped checks and the
+  scope of the results.
+
+## Maintain the guides
+
+- Write the default README and guides in English. Keep the root README pair
+  near 40 lines. Use language a ten-year-old could follow, one copyable
+  example, the expected result and links to the next tasks. Keep the demo
+  README pair focused on setup, running the example and stopping it.
+- Document each procedure once per language. Put options, prerequisites,
+  supported behavior, limitations and verification steps in the relevant
+  [English guide](docs/README.md) and [Japanese guide](docs/README.ja.md).
+  Keep `EVALUATIONS.md` at the root as the sole page identifying evaluated
+  applications. Link to it without copying project details into guides.
+- Pair every English Markdown file under `docs/` with a sibling `.ja.md`.
+  The same applies to the root and demo README pairs. Add, update, rename
+  or remove both versions together. Link translations in both directions.
+  Each README must link to its guide index, and each index must list every
+  guide in its language. Use relative inline links and ATX headings. Update
+  incoming links whenever a page or heading moves.
+- When a command, output, dependency, supported behavior or test procedure
+  changes, update both guides in the same PR. Check that the instructions,
+  exit codes, limitations and safety notes agree. Keep fenced examples
+  identical. Run changed examples on synthetic inputs and check their output.
+- Before publishing, run `make lint-readmes BASE=origin/main`. It checks
+  paired changes, local links, heading targets and examples offline. Read
+  both translations and verify the procedures by hand as well.
+
+## Keep reviews and CI focused
+
+- Run checks for the affected features locally. Group related commits into
+  one reviewable change and push them together.
+- Use the language of the current guide for links to other guides, except
+  for the link to its translation. The offline check covers these links.
+- Check the latest revision's review and CI results before merging. Avoid
+  duplicate runs on unchanged code. Retry failed jobs when the failure was
+  transient.

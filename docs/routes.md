@@ -1,0 +1,141 @@
+# Move web routes between Rails and Go
+
+**English** · [日本語](routes.ja.md) · [Guides](README.md)
+
+Extract routes from an existing app and use them to dispatch requests in
+another language. Supply a handler for every translated route or startup
+fails. You remain responsible for authentication, database access, controller
+logic, views and middleware.
+
+## Inspect before generating files
+
+Follow the [setup guide](development.md). Expanding Rails declarations
+requires Prism and Action Pack 8.1. Shifter does not start the source app.
+Keep inputs and generated files local and outside version control.
+
+```sh
+go run ./cmd/shifter routes to-go testdata/rails
+go run ./cmd/shifter routes to-rails testdata/http-go
+```
+
+Pass the Rails root or the directory containing the Go package that registers
+routes. Omit the destination to print a JSON report.
+
+- `routes` includes the HTTP method, path, original target, file and line.
+  Rails defaults include each value and whether it is a symbol. `:key` captures
+  one segment and a trailing `*key` captures multiple segments.
+- `issues` flags unsupported declarations and possible ordering problems.
+  Any issue stops normal generation. After review, use `routes --partial to-go`
+  or `routes --partial to-rails` to generate a subset. Missing constraints or
+  routes can direct requests to a different handler. Verify permissions and
+  responses against the original app before exposure.
+
+## Generate a router
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter routes to-go testdata/rails "$out/shifted"
+go run ./cmd/shifter routes to-rails testdata/http-go "$out/rails"
+go build -o "$out/router.a" "$out/shifted/router.go"
+ruby -c "$out/rails/config/routes.rb"
+go test -count=1 -run '^TestRouter' ./cmd/shifter
+```
+
+Each new directory contains source and `routes.json` with two routes in
+this example. Registrations are written directly into the source. Startup
+does not read the JSON. The [integration tests](../cmd/shifter/routes_test.go)
+send requests through the generated routers.
+
+## Translate back
+
+Use an untouched output directory as the input. Continue in the same shell
+with `out` from the previous step.
+
+```sh
+go run ./cmd/shifter routes to-rails "$out/shifted" "$out/restored-rails"
+go run ./cmd/shifter routes to-go "$out/rails" "$out/restored-go"
+cmp "$out/shifted/routes.json" "$out/restored-rails/routes.json"
+cmp "$out/rails/routes.json" "$out/restored-go/routes.json"
+```
+
+Both `cmp` calls are silent and exit **0**. The report preserves registration
+order, methods, paths, original targets and locations, supported defaults and
+issues. If there were issues, the reverse conversion needs `--partial` too.
+The original source layout and handler code cannot be recovered.
+
+The same version of Shifter regenerates the router from the report and checks
+both source and JSON byte for byte. The generated source ends with the SHA-256
+of the full JSON, including issues. Edited files, extra files, links or old
+formats stop the conversion. Regenerate from the source application in those
+cases. This checks consistency only. Never run output from an unknown source.
+
+## Preserve Rails defaults
+
+For `GET /bins/west`, `zone` takes the path value `west` and `format` defaults
+to `json`. Query string values do not override either one.
+
+```ruby
+get "bins/:zone", to: "bins#show", defaults: { zone: "north", format: :json }
+```
+
+In Go, read both as strings with `r.PathValue("zone")` and `r.PathValue("format")`.
+After translating back to Rails, string and symbol defaults retain their types.
+Defaults do not enable URLs with extensions.
+
+Both `defaults:` options and `defaults` blocks are supported. Use symbol keys
+other than `controller` and `action`. Start keys and symbol values with an ASCII
+letter or underscore, then use ASCII letters, digits or underscores. String
+values must contain a non-whitespace character and no control characters.
+Unsupported defaults appear in `issues`. Partial generation skips routes from
+that declaration.
+
+## Connect Go handlers
+
+Add `router.go` as a separate package. Pass a resolver to `shifted.Bind`.
+Here `handlers` is a `map[string]http.Handler` that includes authentication.
+Read the path value with `r.PathValue("n")`.
+
+```go
+router, err := shifted.Bind(func(r shifted.Route) (http.Handler, error) {
+    return handlers[r.Target], nil
+})
+```
+
+Check the error at startup. Dispatch follows Rails declaration order and gives
+explicit HEAD routes priority over GET.
+
+## Connect Rails handlers
+
+Review the generated `config/routes.rb` before adding it to the destination.
+Set the resolver before loading routes. Here `handlers` maps handler names
+to Rack apps that include authentication.
+
+```ruby
+Rails.application.config.x.shifted_resolver = lambda do |route|
+  handlers.fetch(route.fetch("target"))
+end
+```
+
+For anonymous functions or repeated names, use the file, line, method and
+path to identify the handler. The Rack environment stores path values in
+`action_dispatch.request.path_parameters`. Implicit extensions are disabled.
+
+## Supported routes
+
+- For Rails, Shifter parses `config/routes.rb` with Prism and expands literal
+  declarations with an isolated Action Dispatch router. Supported declarations
+  include standard `resources`, `resource`, `namespace`, `scope`, `member` and
+  `collection`. Custom inflections, API-only settings, named URL helpers, mount
+  points and implicit extensions are not transferred.
+- For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
+  current build settings. It follows direct registration calls, constant string
+  concatenation and loops over fixed slices. It assumes routers defined in
+  the package match in registration order. External dependencies and dynamic
+  calls are not followed.
+- Fixed segments can contain ASCII letters, digits, periods, hyphens,
+  underscores and tildes. Variables must occupy a whole segment. Trailing
+  slashes, empty wildcard matches, encoding, extensions, 405 responses and
+  path normalization may differ.
+- Some declarations may be missing from the report entirely. Check actual
+  startup registrations, conflicts with existing routes, access controls and
+  handler behavior separately. See [public evaluation scope in Japanese](../EVALUATIONS.md).

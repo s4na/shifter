@@ -13,6 +13,7 @@ import (
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 	"github.com/s4na/shifter/internal/gorails/compiler/script"
+	"github.com/s4na/shifter/internal/gorails/module"
 	"github.com/s4na/shifter/internal/gorails/startup"
 )
 
@@ -51,12 +52,12 @@ func (w *writer) local(id *ast.Ident) string {
 // Compile emits reachable declarations starting at the specified factories.
 // Without explicit roots, compile the functions with direct registrations.
 func Compile(files map[string]string, roots ...model.Key) (string, error) {
-	return CompileServer(files, startup.Config{}, roots...)
+	return CompileServer(files, startup.Config{}, nil, roots...)
 }
 
-func CompileServer(files map[string]string, cfg startup.Config, roots ...model.Key) (result string, err error) {
+func CompileServer(files map[string]string, cfg startup.Config, src *module.Module, roots ...model.Key) (result string, err error) {
 	defer diagnostic.Catch(&err)
-	p := model.Parse(files, roots...)
+	p := model.ParseModule(files, src, roots...)
 	w := newWriter(p, cfg)
 	for _, key := range p.Reachable() {
 		w.register(key, p.Functions[key])

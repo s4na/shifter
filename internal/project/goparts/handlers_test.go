@@ -8,7 +8,7 @@ import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/project/goparts"
-	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 func TestPlansOnlyForMissingEndpoints(t *testing.T) {
@@ -26,7 +26,7 @@ func serve(w http.ResponseWriter,r *http.Request){
 	if err := os.WriteFile(filepath.Join(root, "web.go"), []byte(src), 0600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := routes.Go(root)
+	r, err := discovery.Go(root)
 	if err != nil || len(r.Routes) != 2 {
 		t.Fatal(err, r)
 	}

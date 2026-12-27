@@ -155,10 +155,10 @@ Rails に戻すと、既定値は元の文字列とシンボルの区別を保�
 `head :ok` を変換したコードでは `Content-Type` が異なることがあります。
 `path_style` がないレポートは従来の動作を保ちます。新しい規則を使う場合は元のソースから再生成してください。
 
-次のコマンドで、合成データを使った[リクエストのテスト](../internal/routes/formats_test.go)を実行できます。
+次のコマンドで、合成データを使った[リクエストのテスト](../internal/routes/router/formats_test.go)を実行できます。
 
 ```sh
-go test -count=1 -run '^TestPathStyles$' ./internal/routes
+go test -count=1 -run '^TestPathStyles$' ./internal/routes/router
 ```
 
 ## Go で受ける

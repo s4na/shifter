@@ -9,21 +9,29 @@ import (
 	"github.com/s4na/shifter/internal/app/goserver"
 	"github.com/s4na/shifter/internal/app/railsserver"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/router"
 )
 
 // The generated application uses literal bindings and statements. The plan
 // is for inspection only and is never read by the server.
 func Generate(direction string, p Plan, partial bool) (map[string][]byte, error) {
-	return generate(direction, p, partial, false)
+	return generate(direction, p, ProjectOptions{Partial: partial}, false)
+}
+
+// ProjectOptions controls incomplete routes and available project libraries.
+type ProjectOptions struct {
+	Partial      bool
+	FlowBindings bool
 }
 
 // ProjectServer emits a server intended for editing. It can expose the
 // unimplemented registrations for explicit binding in a partial project.
-func ProjectServer(direction string, p Plan, partial bool) (map[string][]byte, error) {
-	return generate(direction, p, partial, true)
+func ProjectServer(direction string, p Plan, options ProjectOptions) (map[string][]byte, error) {
+	return generate(direction, p, options, true)
 }
 
-func generate(direction string, p Plan, partial, project bool) (map[string][]byte, error) {
+func generate(direction string, p Plan, config ProjectOptions, project bool) (map[string][]byte, error) {
+	partial := config.Partial
 	if len(p.Endpoints) == 0 && !(project && partial) {
 		return nil, fmt.Errorf("処理全体を変換できるルートがありません")
 	}
@@ -34,7 +42,7 @@ func generate(direction string, p Plan, partial, project bool) (map[string][]byt
 	if err != nil {
 		return nil, err
 	}
-	router, err := routes.Generate(direction, routes.Report{Routes: bindings}, false)
+	output, err := router.Generate(direction, routes.Report{Routes: bindings}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -46,16 +54,20 @@ func generate(direction string, p Plan, partial, project bool) (map[string][]byt
 	if !project {
 		files["shifter.json"] = append(data, '\n')
 	}
-	options := endpoint.RenderOptions{GoOrigin: p.Origin == "go", Manual: project && len(p.Routes) > len(p.Endpoints)}
+	options := endpoint.RenderOptions{
+		GoOrigin:     p.Origin == "go",
+		Manual:       project && len(p.Routes) > len(p.Endpoints),
+		FlowBindings: config.FlowBindings,
+	}
 	var server map[string][]byte
 	switch direction {
 	case "to-go":
-		files["shifted/router.go"] = router["router.go"]
-		files["shifted/routes.json"] = router["routes.json"]
+		files["shifted/router.go"] = output["router.go"]
+		files["shifted/routes.json"] = output["routes.json"]
 		server, err = goserver.Render(p.Endpoints, options)
 	case "to-rails":
-		files["config/routes.rb"] = router["config/routes.rb"]
-		files["routes.json"] = router["routes.json"]
+		files["config/routes.rb"] = output["config/routes.rb"]
+		files["routes.json"] = output["routes.json"]
 		server, err = railsserver.Render(p.Endpoints, options)
 	default:
 		return nil, fmt.Errorf("unsupported application target")

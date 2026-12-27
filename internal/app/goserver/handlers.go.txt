@@ -5,6 +5,7 @@ package main
 import (
 	"net/http"
 
+	{{if .FlowBindings}}"example.invalid/translated/parts/flows"{{end}}
 	"example.invalid/translated/shifted"
 )
 
@@ -12,8 +13,34 @@ type Binding struct {
 	Method, Path, Target string
 }
 
-func manualHandler(route shifted.Route) http.Handler {
+{{if .FlowBindings}}
+// FlowBinding attaches hooks to a single reviewed route.
+type FlowBinding struct {
+	Key Binding
+	Hooks flows.Hooks
+}
+{{end}}
+
+type handlerTable map[Binding]http.Handler
+
+func manualHandlers() handlerTable {
 	handlers := map[Binding]http.Handler{}
+	{{if .FlowBindings}}
+	actions := []FlowBinding{}
+	for _, action := range actions {
+		key := action.Key
+		if _, registered := handlers[key]; registered {
+			// Preserve the conflict even if the same key appears again.
+			handlers[key] = nil
+			continue
+		}
+		handlers[key] = flows.Bind(flows.Binding{key.Method, key.Path, key.Target}, action.Hooks)
+	}
+	{{end}}
+	return handlers
+}
+
+func (handlers handlerTable) resolve(route shifted.Route) http.Handler {
 	if handler := handlers[Binding{route.Method, route.Path, route.Target}]; handler != nil {
 		return handler
 	}

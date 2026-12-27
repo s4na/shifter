@@ -1,4 +1,4 @@
-package routes
+package discovery
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/registration"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -14,31 +15,31 @@ import (
 // GoTable inspects the initializer of one explicitly selected package variable.
 // A table can take precedence over other route registrations or be used only
 // for diagnostics. Never mix its entries with Handle or HandleFunc calls.
-func GoTable(root, name string) (Report, error) {
+func GoTable(root, name string) (routes.Report, error) {
 	if !token.IsIdentifier(name) || name == "_" {
-		return Report{}, fmt.Errorf("expected a Go package variable name")
+		return routes.Report{}, fmt.Errorf("expected a Go package variable name")
 	}
-	g := goScan{pos: token.NewFileSet(), Report: Report{Routes: []Route{}, Issues: []Issue{}}}
+	g := goScan{pos: token.NewFileSet(), Report: routes.Report{Routes: []routes.Route{}, Issues: []routes.Issue{}}}
 	files, err := source.GoFiles(root, g.pos)
 	if err != nil {
-		return Report{}, err
+		return routes.Report{}, err
 	}
 	g.checkPackage(files)
 	values, table, err := g.tableLiteral(files, name)
 	if err != nil {
-		return Report{}, err
+		return routes.Report{}, err
 	}
 	typ := g.info.TypeOf(values)
 	if typ == nil {
-		return Report{}, fmt.Errorf("unknown route table type")
+		return routes.Report{}, fmt.Errorf("unknown route table type")
 	}
 	slice, ok := typ.Underlying().(*types.Slice)
 	if !ok || !types.AssignableTo(typ, table.Type()) {
-		return Report{}, fmt.Errorf("expected a slice of route structs")
+		return routes.Report{}, fmt.Errorf("expected a slice of route structs")
 	}
 	row, ok := slice.Elem().Underlying().(*types.Struct)
 	if !ok {
-		return Report{}, fmt.Errorf("expected a slice of route structs")
+		return routes.Report{}, fmt.Errorf("expected a slice of route structs")
 	}
 	for _, item := range values.Elts {
 		lit, ok := ast.Unparen(item).(*ast.CompositeLit)
@@ -120,7 +121,7 @@ func (g *goScan) tableEntry(lit *ast.CompositeLit, row *types.Struct) {
 			return
 		}
 		v, ok := registration.Constant(&g.info, pair.Value)
-		if !ok || !validText(v) {
+		if !ok || !routes.ValidText(v) {
 			g.issue(lit, "expected nonempty constant route fields")
 			return
 		}
@@ -128,12 +129,12 @@ func (g *goScan) tableEntry(lit *ast.CompositeLit, row *types.Struct) {
 	}
 	p := g.pos.PositionFor(lit.Pos(), false)
 	path, format := strings.CutSuffix(fields["Path"], "(.:format)")
-	style := railsNoFormat
+	style := routes.RailsNoFormat
 	if format {
-		style = railsFormat
+		style = routes.RailsFormat
 	}
-	r := Route{Method: fields["Method"], Path: path, Target: fields["Target"], Action: fields["Action"], File: p.Filename, Line: p.Line, PathStyle: style}
-	if !portable(r) {
+	r := routes.Route{Method: fields["Method"], Path: path, Target: fields["Target"], Action: fields["Action"], File: p.Filename, Line: p.Line, PathStyle: style}
+	if !r.Portable() {
 		g.issue(lit, "unsupported table method, path or target")
 		return
 	}

@@ -1,10 +1,12 @@
-package routes
+// Package discovery reads source registrations without loading an application.
+package discovery
 
 import (
 	"go/ast"
 	"go/token"
 	"go/types"
 
+	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gopattern"
 	"github.com/s4na/shifter/internal/routes/registration"
 	"github.com/s4na/shifter/internal/source"
@@ -12,11 +14,11 @@ import (
 
 // Go scans one Go package, in the default build context. No module lookup,
 // package loading or application execution is needed.
-func Go(root string) (Report, error) {
+func Go(root string) (routes.Report, error) {
 	g := goScan{pos: token.NewFileSet()}
 	files, err := source.GoFiles(root, g.pos)
 	if err != nil {
-		return Report{}, err
+		return routes.Report{}, err
 	}
 	g.checkPackage(files)
 	registration.Analyze(files, &g.info).Walk(g.register, g.issue)
@@ -24,7 +26,7 @@ func Go(root string) (Report, error) {
 }
 
 type goScan struct {
-	Report
+	routes.Report
 	pos         *token.FileSet
 	info        types.Info
 	comparisons int
@@ -33,7 +35,7 @@ type goScan struct {
 
 func (g *goScan) issue(n ast.Node, reason string) {
 	p := g.pos.PositionFor(n.Pos(), false)
-	g.Issues = append(g.Issues, Issue{File: p.Filename, Line: p.Line, Reason: reason})
+	g.Issues = append(g.Issues, routes.Issue{File: p.Filename, Line: p.Line, Reason: reason})
 }
 
 func (g *goScan) checkPackage(files []*ast.File) {
@@ -54,8 +56,8 @@ func (g *goScan) register(site registration.Site) {
 	}
 	p := g.pos.PositionFor(site.Node.Pos(), false)
 	parsed := gopattern.Parse(site.Pattern)
-	route := Route{Method: parsed.Method, Path: parsed.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: goSegment}
-	if !portable(route) {
+	route := routes.Route{Method: parsed.Method, Path: parsed.Path, Target: target, File: p.Filename, Line: p.Line, PathStyle: routes.GoSegment}
+	if !route.Portable() {
 		g.issue(site.Node, "unsupported Go method or path")
 		return
 	}

@@ -2,10 +2,12 @@
 package goserver
 
 import (
+	"bytes"
 	_ "embed"
 	"fmt"
 	"go/format"
 	"strings"
+	"text/template"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
@@ -13,6 +15,8 @@ import (
 
 //go:embed handlers.go.txt
 var handlers string
+
+var handlerTemplate = template.Must(template.New("handlers").Parse(handlers))
 
 //go:embed server.go.txt
 var goServer string
@@ -138,10 +142,19 @@ h,err:=build(db)`
 		build = ""
 	}
 	if target.Manual {
-		files["handlers.go"] = []byte(handlers)
+		var registry bytes.Buffer
+		if err := handlerTemplate.Execute(&registry, target); err != nil {
+			return nil, err
+		}
+		formatted, err := format.Source(registry.Bytes())
+		if err != nil {
+			return nil, err
+		}
+		files["handlers.go"] = formatted
+		build += "\nhandlers:=manualHandlers()"
 		manual = `if original,ok:=strings.CutPrefix(route.Target,"manual:");ok {
  route.Target=original
- return manualHandler(route),nil
+ return handlers.resolve(route),nil
  }
 `
 	}

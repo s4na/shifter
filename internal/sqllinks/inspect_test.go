@@ -11,8 +11,8 @@ import (
 	"github.com/s4na/shifter/internal/mutations"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/responses"
-	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
+	"github.com/s4na/shifter/internal/routes/discovery"
 	"github.com/s4na/shifter/internal/sqllinks"
 )
 
@@ -102,7 +102,7 @@ func inspect(t *testing.T, web, db string) project {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := routes.Go(w)
+	r, err := discovery.Go(w)
 	if err != nil {
 		t.Fatal(err)
 	}

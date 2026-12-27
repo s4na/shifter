@@ -1,4 +1,4 @@
-package routes
+package router
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/s4na/shifter/internal/routes"
 )
 
 func saveRouter(t *testing.T, files map[string][]byte) string {
@@ -21,6 +23,11 @@ func saveRouter(t *testing.T, files map[string][]byte) string {
 		}
 	}
 	return dir
+}
+
+func railsFixture(t *testing.T, source string) string {
+	t.Helper()
+	return saveRouter(t, map[string][]byte{"config/routes.rb": []byte(source)})
 }
 
 func TestRouterRoundTrip(t *testing.T) {
@@ -40,13 +47,13 @@ func Register(m *Mux) {
 		t.Run(tc.first, func(t *testing.T) {
 			// Handwritten applications can have their own routes.json.
 			root := saveRouter(t, map[string][]byte{tc.file: []byte(tc.source), "routes.json": []byte("{}")})
-			first, err := Inspect(tc.first, root)
+			first, err := Inspect(tc.first, root, "")
 			if err != nil || len(first.Routes) != 2 || len(first.Issues) != 1 {
 				t.Fatal(err, first)
 			}
 			var generated map[string][]byte
 			for i, direction := range []string{tc.first, tc.second, tc.first} {
-				report, err := Inspect(direction, root)
+				report, err := Inspect(direction, root, "")
 				if err != nil || !reflect.DeepEqual(first, report) {
 					t.Fatal(err, report)
 				}
@@ -70,7 +77,7 @@ func Register(m *Mux) {
 }
 
 func TestRejectStaleOrMixedRouter(t *testing.T) {
-	r := Report{Routes: []Route{{"GET", "/bands/:slug", "band", "", "api.go", 7, nil, "", ""}}, Issues: []Issue{{"api.go", 6, "unknown condition"}}}
+	r := routes.Report{Routes: []routes.Route{{Method: "GET", Path: "/bands/:slug", Target: "band", File: "api.go", Line: 7}}, Issues: []routes.Issue{{File: "api.go", Line: 6, Reason: "unknown condition"}}}
 	const source = "config/routes.rb"
 	for _, name := range []string{"code", "removed issue", "duplicate key", "old format", "extra", "link", "missing report", "wrong direction"} {
 		t.Run(name, func(t *testing.T) {
@@ -83,7 +90,7 @@ func TestRejectStaleOrMixedRouter(t *testing.T) {
 			case "code":
 				files[source] = bytes.Replace(files[source], []byte("/bands/"), []byte("/other/"), 1)
 			case "removed issue":
-				clean, err := Generate("to-rails", Report{Routes: r.Routes}, false)
+				clean, err := Generate("to-rails", routes.Report{Routes: r.Routes}, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -110,7 +117,7 @@ func TestRejectStaleOrMixedRouter(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got, err := Inspect(direction, root); err == nil {
+			if got, err := Inspect(direction, root, ""); err == nil {
 				t.Fatalf("accepted altered files: %+v", got)
 			}
 		})
@@ -118,34 +125,34 @@ func TestRejectStaleOrMixedRouter(t *testing.T) {
 }
 
 func TestValidateRouterBeforeEmission(t *testing.T) {
-	for _, bad := range []Route{
-		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: railsFormat, Extension: "json|html"},
-		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: goSegment, Extension: "json"},
-		{"GET; abort", "/test", "show", "", "web.go", 8, nil, "", ""},
-		{"GET", "/:value;abort", "show", "", "web.go", 8, nil, "", ""},
-		{"GET", "/test", "show", "read\n", "web.go", 8, nil, "", ""},
-		{"GET", "/test", "show", "", "../web.go", 8, nil, "", ""},
-		{"GET", "/test", "show", "", "web.go", 0, nil, "", ""},
-		{"GET", "/test", "show", "", "web.go", 1, nil, "bad", ""},
-		{"GET", "/:format", "show", "", "config/routes.rb", 1, nil, railsFormat, ""},
+	for _, bad := range []routes.Route{
+		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: routes.RailsFormat, Extension: "json|html"},
+		{Method: "GET", Path: "/bins", Target: "bins#show", File: "config/routes.rb", Line: 1, PathStyle: routes.GoSegment, Extension: "json"},
+		{Method: "GET; abort", Path: "/test", Target: "show", File: "web.go", Line: 8},
+		{Method: "GET", Path: "/:value;abort", Target: "show", File: "web.go", Line: 8},
+		{Method: "GET", Path: "/test", Target: "show", Action: "read\n", File: "web.go", Line: 8},
+		{Method: "GET", Path: "/test", Target: "show", File: "../web.go", Line: 8},
+		{Method: "GET", Path: "/test", Target: "show", File: "web.go", Line: 0},
+		{Method: "GET", Path: "/test", Target: "show", File: "web.go", Line: 1, PathStyle: "bad"},
+		{Method: "GET", Path: "/:format", Target: "show", File: "config/routes.rb", Line: 1, PathStyle: routes.RailsFormat},
 	} {
-		if _, err := Generate("to-rails", Report{Routes: []Route{bad}}, false); err == nil {
+		if _, err := Generate("to-rails", routes.Report{Routes: []routes.Route{bad}}, false); err == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
 }
 
 func TestValidateDefaultsBeforeEmission(t *testing.T) {
-	for _, defaults := range []map[string]Default{
+	for _, defaults := range []map[string]routes.Default{
 		{"controller": {Value: "override"}},
 		{"action": {Value: "run"}},
 		{"key; abort": {Value: "value"}},
 		{"edition": {Value: "one; abort", Symbol: true}},
 		{"label": {Value: "line\nbreak"}},
 	} {
-		r := Route{Method: "GET", Path: "/", Target: "items#index", File: "config/routes.rb", Line: 1, Defaults: defaults}
+		r := routes.Route{Method: "GET", Path: "/", Target: "items#index", File: "config/routes.rb", Line: 1, Defaults: defaults}
 		for _, direction := range []string{"to-go", "to-rails"} {
-			if _, err := Generate(direction, Report{Routes: []Route{r}}, false); err == nil {
+			if _, err := Generate(direction, routes.Report{Routes: []routes.Route{r}}, false); err == nil {
 				t.Fatalf("accepted %+v", defaults)
 			}
 		}

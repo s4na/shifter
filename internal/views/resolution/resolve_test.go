@@ -1,4 +1,4 @@
-package views_test
+package resolution_test
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/views"
+	"github.com/s4na/shifter/internal/views/resolution"
 )
 
 // Exercise the portable program directly. No source parser or Ruby install
@@ -19,7 +20,7 @@ func TestResolveRenderAndGenerate(t *testing.T) {
 		"broken": {Op: "partial", View: "absent"},
 		"loop":   {Op: "partial", View: "loop"},
 	}}
-	r.Resolve()
+	resolution.Resolve(&r)
 	if !slices.Equal(r.Names(), []string{"item", "main"}) || len(r.Issues) != 2 {
 		t.Fatal(r)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/s4na/shifter/internal/source/ruby"
 	"github.com/s4na/shifter/internal/views"
+	"github.com/s4na/shifter/internal/views/resolution"
 )
 
 //go:embed expression.rb
@@ -34,6 +35,6 @@ func Inspect(root string) (views.Report, error) {
 	if err != nil {
 		return views.Report{}, err
 	}
-	report.Resolve()
+	resolution.Resolve(&report)
 	return report, nil
 }

@@ -119,7 +119,11 @@ class LabelsController < BaseController
   def create; head 201; end
 end
 class NotesController < ApplicationController
-  include LocalReplies
+  self.include LocalReplies
+  def show; render plain: "fixed"; end
+end
+class ItemsController < ApplicationController
+  self.prepend LocalReplies
   def show; render plain: "fixed"; end
 end
 class ReadyController < ApplicationController
@@ -142,11 +146,33 @@ end`), 0600)
 		t.Fatal(err)
 	}
 	r, err := Rails(dir)
-	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "ReadyController" || len(r.Issues) != 4 {
+	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "ReadyController" || len(r.Issues) != 5 {
 		t.Fatal(err, r)
 	}
 	if _, err := GenerateGo(r, false); err == nil {
 		t.Fatal("strict generation accepted a reopened controller")
+	}
+}
+
+func TestRailsReportsUnknownDeclarationsBeforePartialUse(t *testing.T) {
+	dir := controllerSource(t, `class ParentController < ApplicationController
+  configure_display
+end
+class NotesController < ParentController
+  def show; head 200; end
+  def edit; head 201; end
+end`)
+	r, err := Rails(dir)
+	if err != nil || len(r.Responses) != 2 || !r.Responses[0].ReviewDeclarations || !r.Responses[1].ReviewDeclarations ||
+		len(r.Issues) != 1 || r.Issues[0].Line != 2 || r.Issues[0].Controller != "NotesController" {
+		t.Fatal(err, r)
+	}
+	if _, err := GenerateGo(r, true); err != nil {
+		t.Fatal(err)
+	}
+	r.Issues = nil
+	if _, err := GenerateGo(r, false); err == nil {
+		t.Fatal("generated unreviewed replies in strict mode")
 	}
 }
 

@@ -18,15 +18,16 @@ import (
 // RailsReply identifies a call site. A method name alone cannot determine
 // which response should be sent or whether the user is allowed to receive it.
 type RailsReply struct {
-	Key        string `json:"key"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Column     int    `json:"column"`
-	Controller string `json:"controller"`
-	Action     string `json:"action"`
-	Kind       string `json:"kind"`
-	Status     int    `json:"status"`
-	Value      string `json:"value,omitempty"`
+	Key                string `json:"key"`
+	File               string `json:"file"`
+	Line               int    `json:"line"`
+	Column             int    `json:"column"`
+	Controller         string `json:"controller"`
+	Action             string `json:"action"`
+	Kind               string `json:"kind"`
+	Status             int    `json:"status"`
+	Value              string `json:"value,omitempty"`
+	ReviewDeclarations bool   `json:"review_declarations,omitempty"`
 }
 
 type RailsIssue struct {
@@ -104,6 +105,9 @@ func GenerateGo(r RailsReport, partial bool) (map[string][]byte, error) {
 	code.WriteString(goReplies)
 	seen := map[string]bool{}
 	for _, reply := range r.Responses {
+		if reply.ReviewDeclarations && !partial {
+			return nil, fmt.Errorf("応答を使う前にコントローラーの宣言を確認してください")
+		}
 		if !reply.valid() || seen[reply.Key] {
 			return nil, fmt.Errorf("応答の内容または宣言位置が不正です")
 		}

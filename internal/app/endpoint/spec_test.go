@@ -46,3 +46,29 @@ func TestResponsesKeepSourceSerialization(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRailsHealthHasNoFixedBodyOrQuery(t *testing.T) {
+	e := endpoint.Spec{
+		Kind: endpoint.RailsHealth, Status: 200,
+		Route: routes.Route{Method: "GET", Path: "/ready", Target: endpoint.HealthTarget, PathStyle: "rails"},
+	}
+	if err := e.Validate(); err != nil || e.MediaType() != "" {
+		t.Fatal(err, e.MediaType())
+	}
+	for _, change := range []func(*endpoint.Spec){
+		func(e *endpoint.Spec) { e.Route.Method = "POST" },
+		func(e *endpoint.Spec) { e.Route.Target = "checks#show" },
+		func(e *endpoint.Spec) { e.Route.Path = "/ready/:format" },
+		func(e *endpoint.Spec) { e.Route.PathStyle = "go" },
+		func(e *endpoint.Spec) { e.Status = 202 },
+		func(e *endpoint.Spec) { e.Body = true },
+		func(e *endpoint.Spec) { e.SQL = "SELECT 1" },
+		func(e *endpoint.Spec) { e.ContentType = "text/html" },
+	} {
+		bad := e
+		change(&bad)
+		if bad.Validate() == nil {
+			t.Errorf("accepted %#v", bad)
+		}
+	}
+}

@@ -17,6 +17,9 @@ var handlers string
 //go:embed server.go.txt
 var goServer string
 
+//go:embed health.go.txt
+var healthHandler string
+
 const driverImport = `"net/url"
 "path/filepath"
 _ "github.com/mattn/go-sqlite3"`
@@ -42,10 +45,18 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 	goOrigin := target.GoOrigin
 	files := map[string][]byte{}
 	var bindings, actions strings.Builder
-	database, writes := false, false
+	database, writes, health := false, false, false
 	var filters params.Report
 	for i, e := range endpoints {
 		fmt.Fprintf(&bindings, "case \"endpoint%d\":", i)
+		if e.Kind == endpoint.RailsHealth {
+			if goOrigin {
+				return nil, fmt.Errorf("expected a Rails health source")
+			}
+			health = true
+			bindings.WriteString("return http.HandlerFunc(app.railsHealth), nil\n")
+			continue
+		}
 		if e.SQL != "" || e.Kind == "write" {
 			database = true
 			bindings.WriteString("if app.db==nil{return nil,errors.New(\"missing SQLite connection\")};")
@@ -66,6 +77,9 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
 		}
 		actions.WriteString("}\n")
+	}
+	if health {
+		actions.WriteString(healthHandler)
 	}
 	mod := goModule
 	imports, open := "", ""

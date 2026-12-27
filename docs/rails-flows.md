@@ -233,7 +233,10 @@ The generated selector runs when `Around` calls `next`, before action steps.
    HTML, JSON, plain text, YAML and Turbo Stream. Check that the original
    application uses the matching MIME registrations. A generated `head`
    that sets Content-Type requires HTML, JSON or plain text. Without a header
-   or with a browser list such as `application/json, */*`, the selector uses HTML.
+   or with a browser list such as `application/json, */*`, the selector checks
+   for an extension on the original escaped path. For a wildcard route with
+   `format: false`, `/bundle/item.json` selects JSON here, while an explicit
+   `Accept: text/plain` takes priority. With no extension it uses HTML.
    A bare `*/*` selects the first declared `respond_to` branch. The report
    records this choice as `wildcard`. A standalone `head` uses HTML for `*/*`.
 3. The action picks the first requested format it supports. An unreadable
@@ -250,7 +253,7 @@ synthetic controller.
 go test -count=1 ./cmd/shifter -run '^TestRailsFlowPreservesOrderAndReturns$'
 ```
 
-Expect `ok`. The test compares 28 GET and POST requests with Rails, both
+Expect `ok`. The test compares 32 GET and POST requests with Rails, both
 with manual hooks and with these options. It checks execution order, status,
 Content-Type, Location and body.
 

@@ -48,6 +48,28 @@ func TestQueryAndHeaderBoundaries(t *testing.T) {
 	}
 }
 
+func TestUncapturedExtensionUsesEscapedPath(t *testing.T) {
+	for _, tc := range []struct{ path, accept, want string }{
+		{"sample.json", "", "json"},
+		{"sample%2Ejson", "", "html"},
+		{"sample.json", "application/json, */*;q=0.3", "json"},
+		{"sample.json", "text/plain", "text"},
+		{"sample.json", "*/*", "*/*"},
+		{"sample.json?format=html", "text/plain", "html"},
+		{"sample.json/next", "", "html"},
+		{"sample.txt", "", "text"},
+		{"sample.xml", "", ""},
+	} {
+		r := httptest.NewRequest("GET", "/bundle/"+tc.path, nil)
+		if tc.accept != "" {
+			r.Header.Set("Accept", tc.accept)
+		}
+		if got := strings.Join(Select(r), ","); got != tc.want {
+			t.Errorf("%s Accept %q got %q, want %q", tc.path, tc.accept, got, tc.want)
+		}
+	}
+}
+
 type trackedBody struct {
 	io.Reader
 	closed bool

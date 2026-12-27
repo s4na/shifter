@@ -17,6 +17,7 @@ func TestRailsFlowPreservesOrderAndReturns(t *testing.T) {
   get "preview", to: "samples#show"
   get "copy", to: "samples#show"
   post "submit", to: "samples#show"
+  get "bundle/*file", to: "samples#show", format: false
 end`)
 	appFile(t, root, "controller.rb", `class SamplesController < ActionController::Base
   before_action :check_user
@@ -66,6 +67,10 @@ matrix = %w[preview copy].product(%w[anonymous visitor member], media.keys).map 
   [path, role, format, media.fetch(format)]
 end
 matrix += [
+  ["bundle/*file", "member", "json", nil],
+  ["bundle/*file", "member", "json", "application/json, */*;q=0.3"],
+  ["bundle/*file", "member", "text", "text/plain"],
+  ["bundle/*file", "member", "html", "text/plain", "", "html"],
   ["copy", "member", "json", "*/*"],
   ["copy", "visitor", "html", "*/*"],
   ["copy", "member", "html", nil],
@@ -80,7 +85,7 @@ matrix += [
 rows = matrix.map do |path, role, format, accept, suffix, query, kind, input|
   EVENTS.clear
   method = input ? "POST" : "GET"
-  url = "/#{path}#{suffix}?role=#{role}"
+  url = "/#{path.sub('*file', 'item.json')}#{suffix}?role=#{role}"
   url += "&format=#{query}" if query
   env = {"HTTP_ACCEPT"=>accept, "HTTP_HOST"=>"127.0.0.1", "CONTENT_TYPE"=>kind, input:}.compact
   res = client.request(method, url, env)

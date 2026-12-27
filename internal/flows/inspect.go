@@ -34,6 +34,9 @@ type Flow struct {
 }
 
 type Hook struct {
+	// Guard identifies the wrapper declaration and, for methods, the
+	// receiver variable at registration. No access rule is inferred.
+	Guard *Guard `json:"guard,omitempty"`
 	// Responder is an optional local declaration the caller may implement
 	// once in place of individual finish hooks. Its body remains manual.
 	Responder string `json:"responder,omitempty"`
@@ -128,6 +131,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
 	if wrapped {
 		b.flow.Wrapper = b.hook("around", site.Handler.Pos(), site.Handler.End(), "")
+		b.flow.Hooks[0].Guard = b.guard(site.Handler)
 	}
 	steps, falls, err := b.block(h.Body.List, 0)
 	if err != nil {

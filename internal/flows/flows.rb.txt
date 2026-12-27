@@ -11,7 +11,7 @@ FLOW_DATA
 SHIFTER_FLOWS
   private_constant :PLANS
 
-  def self.bind(binding, hooks = {}, responders = {})
+  def self.bind(binding, hooks = {}, responders = {}, wrappers = {})
     unavailable = ->(_env) { [501, {}, []] }
     plan = PLANS[binding]
     return unavailable unless plan
@@ -20,7 +20,10 @@ SHIFTER_FLOWS
     shared = {}
     plan.fetch("hooks").each do |hook|
       key = hook.fetch("key")
-      if hook.key?("responder") && !hooks.key?(key)
+      if hook.key?("guard") && !hooks.key?(key)
+        calls[key] = around(plan.fetch("binding"), hook.fetch("guard"), wrappers)
+        return unavailable unless calls[key]
+      elsif hook.key?("responder") && !hooks.key?(key)
         shared[key] = responders.fetch(hook.fetch("responder"), nil)
         return unavailable unless shared[key].respond_to?(:call)
       else
@@ -37,6 +40,23 @@ SHIFTER_FLOWS
   rescue KeyError
     unavailable
   end
+
+  # A shared declaration is never enough to grant access. Require an
+  # explicit rule for this binding, even for a hash with a default.
+  def self.around(binding, guard, wrappers)
+    return unless wrappers.is_a?(Hash)
+    group = guard.values_at("declaration", "receiver").compact
+    config = wrappers.fetch(group, nil)
+    return unless config.is_a?(Hash)
+    run = config.fetch(:call, nil)
+    policies = config.fetch(:policies, nil)
+    return unless run.respond_to?(:call) && policies.is_a?(Hash)
+    policy = policies.fetch(binding, nil)
+    return if policy.nil?
+
+    ->(env, state, inner) { run.call(binding, policy, env, state, inner) }
+  end
+  private_class_method :around
 
   class Request
     def initialize(env, calls, replies, shared)

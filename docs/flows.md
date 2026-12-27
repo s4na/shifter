@@ -91,6 +91,42 @@ An absent result key or a non-boolean decision stops the request at that
 point with 501. Earlier effects are not rolled back. Hook exceptions
 propagate to the caller.
 
+## Share a wrapper with a rule for each route
+
+A local wrapper can serve several routes. Each route still needs an
+explicit policy. Try the [synthetic Go and Rack example](../internal/flows/guard_test.go)
+with the development tools.
+
+```sh
+go test -count=1 -run '^TestWrapperPoliciesAreBoundPerRoute$' ./internal/flows
+```
+
+Expect a passing test. GET and POST use different roles. DELETE uses
+another wrapper. The test compares nine status codes, including refusals.
+It also checks that an unlisted route cannot use a shared policy.
+The role header in the test is only for synthetic requests.
+
+1. Find an `around` hook with a `guard`. Review the wrapper body and
+   every caller. Use `[declaration]` from the guard for a local function
+   or `[declaration, receiver]` for a method. The latter requires the
+   wrapper and the handler to use the same local variable. The receiver
+   location identifies a declaration. Check the actual object, captured
+   state and work at registration separately.
+2. In a `wrappers` hash, map each reviewed key to
+   `{call: implementation, policies: rules}`. In `rules`, map each exact
+   route binding to its own non-nil policy. Use immutable values.
+   The implementation receives the fixed binding, policy, Rack
+   environment, request state and `inner`. Authenticate the caller and
+   check access for this request before calling `inner.call`. Return the
+   complete Rack response, including refusals.
+3. Call `ShiftedFlows.bind(binding, hooks, responders, wrappers)`. Pass
+   an empty hash for any unused group. A missing implementation or
+   policy leaves the route at 501 before any hook runs. A local `around`
+   entry takes priority. Even an invalid local entry blocks fallback.
+
+When the report has no `guard`, or the callers have different startup
+effects, keep individual `around` hooks.
+
 ## Share one error response
 
 Some `finish` hooks list a `responder` location. This points to a local

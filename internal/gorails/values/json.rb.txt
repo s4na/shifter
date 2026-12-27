@@ -1,0 +1,350 @@
+# frozen_string_literal: true
+
+require "json"
+require "strscan"
+
+class ShiftedProgram
+  # Keep object entries in input order, even with repeated names. Numbers
+  # retain their spelling so decoding a decimal into an integer can fail.
+  class WireObject < Array; end
+  class WireNumber < String; end
+  WireNode = Struct.new(:value, :source, :start, :length) do
+    def raw
+      source.byteslice(start, length)
+    end
+  end
+
+  class WireReader
+    def initialize(text)
+      @input = StringScanner.new(text.dup.force_encoding(Encoding::UTF_8).scrub)
+    end
+
+    def read(stream: false)
+      result = read_next
+      raise ArgumentError unless result
+      spaces
+      raise ArgumentError unless stream || @input.eos?
+      result
+    end
+
+    def read_next
+      spaces
+      read_node(0) unless @input.eos?
+    end
+
+    private
+
+    def spaces
+      @input.skip(/[ \t\r\n]*/)
+    end
+
+    def read_string
+      token = @input.scan(/"(?:[^"\\\x00-\x1f]++|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/)
+      raise ArgumentError unless token
+      # Match encoding/json's replacement of lone UTF-16 surrogates.
+      if token.include?("\\u")
+        token = token.gsub(/\\\\|\\u[dD][89aAbB]..\\u[dD][c-fC-F]..|\\u[dD][89a-fA-F]../) do |escape|
+          escape.size == 6 ? "\\ufffd" : escape
+        end
+      end
+      JSON.parse(token)
+    end
+
+    def read_node(depth)
+      raise ArgumentError if depth > 128
+      spaces
+      start = @input.pos
+      value = if @input.scan(/\{/)
+                read_entries(depth, true)
+              elsif @input.scan(/\[/)
+                read_entries(depth, false)
+              elsif @input.peek(1) == '"'
+                read_string
+              elsif (n = @input.scan(/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/))
+                # An unfinished fraction or exponent belongs to this value.
+                raise ArgumentError if @input.check(/\./) && !n.match?(/[.eE]/)
+                raise ArgumentError if @input.check(/[eE]/) && !n.match?(/[eE]/)
+                WireNumber.new(n)
+              elsif @input.scan(/true/)
+                true
+              elsif @input.scan(/false/)
+                false
+              elsif !@input.scan(/null/)
+                raise ArgumentError
+              end
+      WireNode.new(value, @input.string, start, @input.pos - start)
+    end
+
+    def read_entries(depth, object)
+      result = object ? WireObject.new : []
+      closing = object ? /\}/ : /\]/
+      spaces
+      return result if @input.scan(closing)
+      loop do
+        if object
+          key = read_string
+          spaces
+          raise ArgumentError unless @input.scan(/:/)
+          result << [key, read_node(depth + 1)]
+        else
+          result << read_node(depth + 1)
+        end
+        spaces
+        break if @input.scan(closing)
+        raise ArgumentError unless @input.scan(/,/)
+        spaces
+      end
+      result
+    end
+  end
+
+  JsonField = Struct.new(:name, :path, :type, :options, :tagged)
+
+  def json_candidates(type, path = [], seen = [])
+    return [] if seen.include?(type)
+    row_schema(type).flat_map do |name, sub, tag, embedded|
+      next [] if tag == "-"
+      child = sub.delete_prefix("*")
+      promoted = embedded && row_schema(child)
+      next [] unless promoted || name.match?(/\A\p{Lu}/)
+      label, *options = tag.to_s.split(",")
+      # encoding/json checks the declared kind after one pointer step.
+      # Use the same effective options for both directions.
+      if options.include?("string")
+        kind = value_type(child)
+        options.delete("string") unless int_range(kind) || %w[bool string float32 float64].include?(kind)
+      end
+      tagged = !label.to_s.empty?
+      if promoted && !tagged
+        json_candidates(child, path + [name], seen + [type])
+      else
+        [JsonField.new(tagged ? label : name, path + [name], sub, options, tagged)]
+      end
+    end
+  end
+
+  # The shortest path wins, then an explicit tag. Omit ambiguous names.
+  # Emit the surviving fields in declaration order rather than key order.
+  def json_layout(type)
+    @json_layouts ||= {}
+    @json_layouts[type] ||= begin
+      all = json_candidates(type)
+      by_name = all.group_by(&:name).transform_values do |group|
+        level = group.group_by { |f| f.path.length }.min_by(&:first).last
+        level = level.select(&:tagged) if level.any?(&:tagged)
+        level.first if level.one?
+      end
+      all.select { |field| by_name[field.name].equal?(field) }
+    end
+  end
+
+  def json_parent(row, field, create: false)
+    field.path[0...-1].each do |key|
+      child = deref(row.fields.fetch(key))
+      if child.nil?
+        return unless create
+        entry = row_schema(row.type).find { |name,| name == key }
+        raise ArgumentError unless key.match?(/\A\p{Lu}/)
+        row.fields[key] = new_reference(element(entry[1]))
+        child = deref(row.fields[key])
+      end
+      row = child
+    end
+    row
+  end
+
+  def encode_json(value)
+    escape_json(json_wire(value, 0))
+  end
+
+  def escape_json(text)
+    text.gsub(/[<>&\u2028\u2029]/) { |char| format("\\u%04x", char.ord) }
+  end
+
+  def json_wire(value, depth)
+    raise Unsupported if depth > 128
+    case value
+    when Ref
+      json_wire(value.read.call, depth + 1)
+    when Row
+      fields = json_layout(value.type).filter_map do |field|
+        row = json_parent(value, field)
+        next unless row
+        item = row.fields.fetch(field.path.last)
+        next if omit_json?(field, item)
+        body = json_wire(item, depth + 1)
+        body = JSON.generate(escape_json(body)) if field.options.include?("string") && !item.nil?
+        JSON.generate(field.name) + ":" + body
+      end
+      "{" + fields.join(",") + "}"
+    when Hash
+      fields = value.sort_by { |k, _| k.to_s.b }.map do |key, item|
+        raise Unsupported unless key.is_a?(Integer) || key.is_a?(String)
+        JSON.generate(key.to_s) + ":" + json_wire(item, depth + 1)
+      end
+      "{" + fields.join(",") + "}"
+    when Array
+      "[" + value.map { |item| json_wire(item, depth + 1) }.join(",") + "]"
+    when RawMessage
+      raw = WireReader.new(value).read.raw
+      raw.gsub(/"(?:[^"\\]++|\\.)*"|[ \t\r\n]+/) { |part| part.start_with?('"') ? part : "" }
+    when String
+      JSON.generate(value.encoding == Encoding::BINARY ? [value].pack("m0") : value.scrub)
+    when Float
+      json_float(value)
+    when Integer, TrueClass, FalseClass, NilClass
+      JSON.generate(value)
+    else
+      raise Unsupported
+    end
+  end
+
+  def json_float(number)
+    raise Unsupported unless number.finite?
+    mantissa, exponent = number.to_s.split("e")
+    mantissa = mantissa.delete_suffix(".0")
+    return mantissa unless exponent
+    power = exponent.to_i
+    return mantissa + "e" + format("%+d", power) unless power.between?(-6, 20)
+    digits = mantissa.delete("-.")
+    sign = number.negative? ? "-" : ""
+    return sign + "0." + "0" * (-power - 1) + digits if power.negative?
+    return sign + digits.ljust(power + 1, "0") if power + 1 >= digits.length
+    sign + digits.insert(power + 1, ".")
+  end
+
+  def omit_json?(field, value)
+    return true if field.options.include?("omitzero") && value == zero(field.type)
+    return false unless field.options.include?("omitempty")
+    kind = value_type(field.type)
+    return value.nil? if kind.start_with?("*") || %w[any interface{}].include?(kind)
+    value.nil? || value == false || value == 0 || (value.respond_to?(:empty?) && value.empty?)
+  end
+
+  def decode_json(text, ref, stream: false)
+    return ArgumentError.new unless text.is_a?(String)
+    decode_json_value(WireReader.new(text).read(stream: stream), ref)
+  rescue ArgumentError, JSON::ParserError
+    ArgumentError.new
+  end
+
+  def decode_json_value(raw, ref)
+    return ArgumentError.new unless ref.is_a?(Ref)
+    json_assign(raw, ref, ref.type, 0)
+    nil
+  rescue ArgumentError, TypeError, JSON::ParserError, RangeError
+    ArgumentError.new
+  end
+
+  def json_destination(value)
+    case value
+    when Row, TypedMap, TypedList then value.type
+    when Ref then "*" + (value.type || "any")
+    when Integer then "int"
+    when Float then "float64"
+    when RawMessage then "json.RawMessage"
+    when String then value.encoding == Encoding::BINARY ? "[]byte" : "string"
+    when TrueClass, FalseClass then "bool"
+    else "any"
+    end
+  end
+
+  # Reuse the address and avoid copying an already updated struct over its
+  # own fields. A null pointer clears its slot without changing the pointee.
+  def json_assign(node, ref, type, depth)
+    raise ArgumentError if depth > 128
+    current = ref.read.call
+    type = json_destination(current) if type.to_s.empty?
+    value = json_value(node, type, current, depth)
+    ref.write.call(value) unless value.equal?(current)
+    ref
+  end
+
+  def json_value(node, type, current = nil, depth = 0)
+    data = node.value
+    kind = value_type(type)
+    return RawMessage.new(node.raw) if kind == "json.RawMessage"
+    if %w[any interface{}].include?(kind) && current.is_a?(Ref)
+      if !data.nil? || value_type(current.type).to_s.start_with?("*")
+        return json_assign(node, current, current.type, depth + 1)
+      end
+    end
+    if data.nil?
+      return nil if kind.start_with?("*", "map[", "[]") || %w[any interface{}].include?(kind)
+      return current.nil? ? zero(type) : current
+    end
+    if kind.start_with?("*")
+      target = kind[1..]
+      ref = current.is_a?(Ref) ? current : new_reference(target)
+      return json_assign(node, ref, target, depth + 1)
+    end
+    if %w[any interface{}].include?(kind)
+      case data
+      when WireObject then return json_value(node, "map[string]any")
+      when Array then return json_value(node, "[]any")
+      when WireNumber then return json_value(node, "float64")
+      else return data
+      end
+    end
+    if (bounds = int_range(kind))
+      raise ArgumentError unless data.is_a?(WireNumber) && !data.match?(/[.eE]/)
+      number = Integer(data, 10)
+      raise RangeError unless bounds.cover?(number)
+      return number
+    end
+    if %w[float32 float64].include?(kind)
+      raise ArgumentError unless data.is_a?(WireNumber)
+      number = Float(data)
+      raise RangeError unless number.finite?
+      return number
+    end
+    return data if kind == "string" && data.instance_of?(String)
+    return data if kind == "bool" && (data == true || data == false)
+    if %w[[]byte []uint8].include?(kind) && data.instance_of?(String)
+      return data.delete("\r\n").unpack1("m0")
+    end
+    if kind.start_with?("[") && data.instance_of?(Array)
+      out = kind.start_with?("[]") ? make_value(type, data.length) : zero(type)
+      data.take(out.length).each_with_index do |item, i|
+        previous = current[i] if current.is_a?(Array)
+        store(out, i, json_value(item, element(kind), previous))
+      end
+      return out
+    end
+    raise ArgumentError unless data.is_a?(WireObject)
+    return json_map(data, type, current) if kind.start_with?("map[")
+    raise ArgumentError unless row_schema(type)
+    json_row(data, current || zero(type))
+  end
+
+  def json_map(data, type, current)
+    out = current || make_value(type)
+    key_type = value_type(value_type(type)[/\Amap\[([^\]]+)\]/, 1])
+    data.each do |key, child|
+      unless key_type == "string"
+        range = int_range(key_type)
+        raise ArgumentError unless range && key.match?(/\A[+-]?\d+\z/)
+        key = Integer(key, 10)
+        raise RangeError unless range.cover?(key)
+      end
+      out[key] = json_value(child, element(type))
+    end
+    out
+  end
+
+  def json_row(data, row)
+    fields = json_layout(row.type)
+    data.each do |key, child|
+      field = fields.find { |f| f.name == key } || fields.find { |f| f.name.casecmp?(key) }
+      next unless field
+      if field.options.include?("string") && !child.value.nil?
+        raise ArgumentError unless child.value.instance_of?(String)
+        child = WireReader.new(child.value).read
+      end
+      parent = json_parent(row, field, create: true)
+      name = field.path.last
+      parent.fields[name] = json_value(child, field.type, parent.fields[name])
+    end
+    row
+  end
+end

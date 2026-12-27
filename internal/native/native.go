@@ -1,5 +1,5 @@
-// Package native compiles Rails API actions and their collaborators to a Go
-// server. No generated endpoint requires a user-supplied implementation.
+// Package native compiles HTTP applications between Rails and Go.
+// No generated endpoint requires a user-supplied implementation.
 package native
 
 import (
@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails"
 	"github.com/s4na/shifter/internal/native/compiler"
 	"github.com/s4na/shifter/internal/native/schema"
 	"github.com/s4na/shifter/internal/native/server"
@@ -18,6 +19,18 @@ import (
 	"github.com/s4na/shifter/internal/routes/router"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
+
+// Generate selects the source parser and server runtime for each target.
+func Generate(target, input string) (map[string][]byte, error) {
+	switch target {
+	case "to-rails":
+		return gorails.Generate(input)
+	case "to-go":
+		return ToGo(input)
+	default:
+		return nil, fmt.Errorf("native expects to-go or to-rails")
+	}
+}
 
 // ToGo returns the complete destination in memory. Refuse partial conversion.
 func ToGo(input string) (map[string][]byte, error) {
@@ -33,6 +46,10 @@ func ToGo(input string) (map[string][]byte, error) {
 	registry, err := discovery.Rails(input)
 	if err != nil {
 		return nil, err
+	}
+	// Unlike the routes command, native always needs an output directory.
+	if n := len(registry.Report.Issues); n > 0 {
+		return nil, fmt.Errorf("未対応のルート宣言が %d 件あります。shifter routes to-go 入力ディレクトリ で内容を確認してください", n)
 	}
 	mux, err := router.Generate("to-go", registry.Report, false)
 	if err != nil {

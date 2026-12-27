@@ -15,6 +15,7 @@ if you already have Go and Ruby.
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Compile all routes of a Rails API | [Rails API to Go](native.md) |
+| Compile a Go HTTP API to Rails | [Go API to Rails](native-rails.md) |
 | Keep the order of a Rails action's checks | [Rails actions in Go](rails-flows.md) |
 | Read a Rails request inside a Go hook | [Path values and JSON filters](rails-inputs.md) |
 | Generate a server and reusable libraries together | [Editable projects](projects.md) |

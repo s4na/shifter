@@ -1,0 +1,13 @@
+[
+  ["GET", "/squares/8", "", "", 200, "{\"area\":64}\n"],
+  ["GET", "/squares/a", "", "", 400, ""],
+  ["GET", "/squares/1001", "", "", 400, ""],
+  ["POST", "/ribbon", "", "?", 403, ""],
+  ["POST", "/ribbon", "circle", "?", 422, ""],
+  ["POST", "/ribbon", "circle", "{\"pieces\":[7,0]}", 422, ""],
+  ["POST", "/ribbon", "circle", "{\"pieces\":[3,7,1]}", 200, "{\"folded\":5}\n"],
+  ["POST", "/ribbon", "circle", "{\"pieces\":[9223372036854775807,1]}", 200, "{\"folded\":-4611686018427387904}\n"],
+  ["GET", "/drawers/6", "square", "", 403, ""],
+  ["GET", "/drawers/5", "circle", "", 404, ""],
+  ["GET", "/drawers/6", "circle", "", 200, "{\"shade\":\"olive\"}\n"]
+]

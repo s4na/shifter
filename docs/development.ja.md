@@ -25,6 +25,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
 | Rails の API | [`native to-go`](native.ja.md) | 各ルートの処理を含む Go サーバー |
+| Go の ServeMux | [`native to-rails`](native-rails.ja.md) | ハンドラーとその依存処理を含む Rails API |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | Rails の Jbuilder | [`views to-go`](views.ja.md) | レポートまたは JSON を組み立てる Go コード |
 | Rails の Strong Parameters | `params to-go` | レポートまたは JSON の入力項目を絞り込む Go コード |

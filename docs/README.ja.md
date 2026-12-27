@@ -15,6 +15,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | 条件の境界で応答を比べる | [GET API と Equivalence](http.ja.md) |
 | Go や Rails のサーバーを生成する | [アプリの変換](applications.ja.md) |
 | Rails API の全経路を Go に移す | [Rails API の自動変換](native.ja.md) |
+| Go の HTTP API を Rails に移す | [Go の API の自動変換](native-rails.ja.md) |
 | Rails のアクション内の判定順を保つ | [Rails のアクションを Go に移す](rails-flows.ja.md) |
 | Go のフックで Rails の入力を読む | [パス変数と JSON のフィルター](rails-inputs.ja.md) |
 | サーバーとライブラリをまとめて生成する | [アプリの部分移植](projects.ja.md) |

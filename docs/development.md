@@ -26,6 +26,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
 | A Rails app | `app to-go` | A report or a Go server |
 | A Rails API | [`native to-go`](native.md) | A Go server with generated actions for every route |
+| A Go ServeMux | [`native to-rails`](native-rails.md) | A Rails API with the handlers and their dependencies |
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
 | Rails Jbuilder | [`views to-go`](views.md) | A report or a Go JSON renderer |
 | Rails Strong Parameters | `params to-go` | A report or a Go filter for JSON requests |

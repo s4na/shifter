@@ -21,10 +21,10 @@ go run ./cmd/shifter views to-go demo/views "$out/views"
 ruby demo/views.rb
 ```
 
-Expect four views and zero issues. The demo runs only the trusted
+Expect five views and zero issues. The demo runs only the trusted
 [example templates](../demo/views/app/views/tiles/board.json.jbuilder) in Action View with
 caching disabled. It passes the same data to generated Go, compares parsed
-JSON, then prints `18 Jbuilder documents matched Go`. It checks nested
+JSON, then prints `24 Jbuilder documents matched Go`. It checks nested
 partials, empty arrays, missing badges, large IDs and two visibility settings.
 It does not compare whitespace or object key order.
 
@@ -64,7 +64,16 @@ in a different order.
 
 Supported forms include simple field reads, literals, `json.extract!`,
 `json.(record, :field)`, nested objects, array blocks and view-root partials
-with one local. A single cache block with a simple key renders the uncached
+with one local.
+
+You can mix fields and partials in an object. Shifter rejects potentially
+overlapping keys and attempts to mix array and object roots. It supports
+`if`, `unless`, `else`, trailing conditions and simple reads joined by `&&`.
+A false condition skips the next read. A block that emits no fields omits
+its nested object or array item. A partial collection keeps empty items
+as `{}`.
+
+A cache block with a simple key renders the uncached
 body. Shifter does not read or update cached values. Some field expressions
 can use `&&`, `||`, a ternary or a final safe navigation step.
 

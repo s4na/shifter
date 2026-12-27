@@ -137,11 +137,11 @@ Rails のスコープは3通りのデータで生成した Go の検索と別に
 | --- | ---: | ---: | ---: |
 | [Rails RealWorld](https://github.com/gothinkster/rails-realworld-example-app/tree/a2ae4fff78b3337683cea988c023281dcb5551b9) | 12 / 12 | 8 | 0 |
 | Campfire の Rails 版 | 8 / 8 | 8 | 6 |
-| Fizzy | 20 / 53 | 13 | 16 |
+| Fizzy | 24 / 53 | 17 | 20 |
 
 上の 3 件と [RubyGems.org](https://github.com/rubygems/rubygems.org/tree/44ea8e9a44e72d98790e63ab2b453308bd3317cd) で `project --partial to-go` の全パッケージをビルドしました。追加した 2 件のうち Rails RealWorld は経路の宣言を 19 件、RubyGems.org は形式制約への対応後に 138 件読み取りました。いずれも処理全体を移せた経路は 0 件です。RubyGems.org には対象のビューがありません。アプリ固有の入力や権限は移しておらず、公開アプリでの出力の一致は未検証です。
 
-独立した合成例では Action View と Jbuilder 2.15.1 を使い、3 つの出力に 3 通りの一覧と 2 通りの閲覧条件を組み合わせました。Ruby 3.3 と 4.0 でそれぞれ 18 件の JSON が生成した Go と一致しました。キーの順番と空白は比較していません。
+独立した合成例では Action View と Jbuilder 2.15.1 を使い、4 つの出力に 3 通りの一覧と 2 通りの閲覧条件を組み合わせました。Ruby 3.3 と 4.0 でそれぞれ 24 件の JSON が生成した Go と一致しました。キーの順番と空白は比較していません。
 
 ## 編集用プロジェクトの生成
 

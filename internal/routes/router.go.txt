@@ -24,6 +24,9 @@ type entry struct {
 
 type router struct {
 	entries []entry
+	{{- if .}}
+	style string
+	{{- end}}
 }
 
 func (mux *router) Handle(pattern string, handler http.Handler) {
@@ -39,6 +42,13 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			e.names = append(e.names, strings.TrimSuffix(name, "..."))
 			if strings.HasSuffix(name, "...") {
 				parts[i] = "(.+)"
+				{{- if .}}
+				if mux.style == "rails" {
+					parts[i] = "(.+?)"
+				}
+			} else if mux.style == "go" {
+				parts[i] = "([^/]+)"
+				{{- end}}
 			} else {
 				parts[i] = "([^/.]+)"
 			}
@@ -46,7 +56,16 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			parts[i] = regexp.QuoteMeta(part)
 		}
 	}
+	{{- if .}}
+	pattern = strings.Join(parts, "/")
+	if mux.style == "rails" {
+		pattern += `(?:\.([^/.]+))?`
+		e.names = append(e.names,"format")
+	}
+	e.path = regexp.MustCompile("^" + pattern + "$")
+	{{- else}}
 	e.path = regexp.MustCompile("^" + strings.Join(parts, "/") + "$")
+	{{- end}}
 	mux.entries = append(mux.entries, e)
 }
 

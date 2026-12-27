@@ -80,7 +80,8 @@ get "bins/:zone", to: "bins#show", defaults: { zone: "north", format: :json }
 
 In Go, read both as strings with `r.PathValue("zone")` and `r.PathValue("format")`.
 After translating back to Rails, string and symbol defaults retain their types.
-Defaults do not enable URLs with extensions.
+For `GET /bins/west.xml`, the extension sets `format` to `xml` instead of the
+default. The captured `zone` still holds `west`.
 
 Both `defaults:` options and `defaults` blocks are supported. Use symbol keys
 other than `controller` and `action`. Start keys and symbol values with an ASCII
@@ -88,6 +89,29 @@ letter or underscore, then use ASCII letters, digits or underscores. String
 values must contain a non-whitespace character and no control characters.
 Unsupported defaults appear in `issues`. Partial generation skips routes from
 that declaration.
+
+## Check dots and extensions
+
+The report records how the original route interprets dots in `path_style`.
+
+| Value | How the generated router handles dots |
+| --- | --- |
+| `rails` | Rails added an optional `(.:format)`. A single segment like `a.b.c` cannot fill `:id`. A trailing `*path` captures `a.b` and sets `format` to `c`. |
+| `rails-no-format` | The Rails route has no optional extension, as with `format: false`. A dot still prevents a match on a regular `:id`, while `*path` keeps the whole value. |
+| `go` | A wildcard such as `{id}` keeps `a.b.c` as a single value through Rails and back. |
+
+The router splits off the extension before decoding path values, so `a%2Eb.xml`
+can yield `id` = `a.b` and `format` = `xml`. The route only supplies the value.
+The handler chooses the response type. For example, a generated `head :ok`
+response may use a different `Content-Type` if Rails selects it from an
+extension or the `Accept` header. Reports without `path_style` preserve the
+old behavior. Regenerate from the original source to use the new rules.
+
+Run the [request tests](../internal/routes/formats_test.go) with synthetic data.
+
+```sh
+go test -count=1 -run '^TestPathStyles$' ./internal/routes
+```
 
 ## Connect Go handlers
 
@@ -118,7 +142,7 @@ end
 
 For anonymous functions or repeated names, use the file, line, method and
 path to identify the handler. The Rack environment stores path values in
-`action_dispatch.request.path_parameters`. Implicit extensions are disabled.
+`action_dispatch.request.path_parameters`.
 
 ## Supported routes
 
@@ -126,7 +150,7 @@ path to identify the handler. The Rack environment stores path values in
   declarations with an isolated Action Dispatch router. Supported declarations
   include standard `resources`, `resource`, `namespace`, `scope`, `member` and
   `collection`. Custom inflections, API-only settings, named URL helpers, mount
-  points and implicit extensions are not transferred.
+  points and custom format constraints are not transferred.
 - For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
   current build settings. It follows direct registration calls, constant string
   concatenation and loops over fixed slices. It assumes routers defined in
@@ -134,7 +158,7 @@ path to identify the handler. The Rack environment stores path values in
   calls are not followed.
 - Fixed segments can contain ASCII letters, digits, periods, hyphens,
   underscores and tildes. Variables must occupy a whole segment. Trailing
-  slashes, empty wildcard matches, encoding, extensions, 405 responses and
+  slashes, empty wildcard matches, encoding, 405 responses and
   path normalization may differ.
 - Some declarations may be missing from the report entirely. Check actual
   startup registrations, conflicts with existing routes, access controls and

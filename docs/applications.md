@@ -62,8 +62,12 @@ contain sensitive data.
   by default. `app --partial to-go` implements recognized endpoints and
   returns 501 for known routes with unsupported handlers. It cannot protect
   routes the scanner missed.
-- Review the [routing limits](routes.md). Implicit extensions, invalid paths,
-  application settings, middleware and database error details can differ.
+- The sample accepts `/lamps/1.json` with `id` set to `1` and `format` to
+  `json`. See [dots and extensions](routes.md#check-dots-and-extensions).
+  A generated `head` response can have a different `Content-Type` when
+  Rails chooses the type from the extension or `Accept` header.
+  Invalid paths, application settings, middleware and database error details
+  can also differ.
   Review the generated files and check responses and access controls on isolated
   test data before use.
 

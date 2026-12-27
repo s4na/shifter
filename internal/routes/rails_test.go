@@ -40,17 +40,17 @@ end`))
 	}
 	const file = "config/routes.rb"
 	want := []Route{
-		{"GET", "/", "depot#landing", file, 2, nil},
-		{"GET", "/desk/crates/ready", "courier/crates#ready", file, 5, nil},
-		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", file, 6, nil},
-		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", file, 8, nil},
-		{"GET", "/desk/crates/:code", "courier/crates#show", file, 4, nil},
-		{"PATCH", "/desk/crates/:code", "courier/crates#update", file, 4, nil},
-		{"PUT", "/desk/crates/:code", "courier/crates#update", file, 4, nil},
-		{"POST", "/calendar/:day", "shipping#show", file, 12, nil},
-		{"GET", "/calendar/:day", "shipping#show", file, 12, nil},
-		{"GET", "/open", "shipping#open", file, 13, nil},
-		{"DELETE", "/trail/*rest", "shipping#erase", file, 14, nil},
+		{"GET", "/", "depot#landing", file, 2, nil, railsNoFormat},
+		{"GET", "/desk/crates/ready", "courier/crates#ready", file, 5, nil, railsFormat},
+		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", file, 6, nil, railsFormat},
+		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", file, 8, nil, railsFormat},
+		{"GET", "/desk/crates/:code", "courier/crates#show", file, 4, nil, railsFormat},
+		{"PATCH", "/desk/crates/:code", "courier/crates#update", file, 4, nil, railsFormat},
+		{"PUT", "/desk/crates/:code", "courier/crates#update", file, 4, nil, railsFormat},
+		{"POST", "/calendar/:day", "shipping#show", file, 12, nil, railsFormat},
+		{"GET", "/calendar/:day", "shipping#show", file, 12, nil, railsFormat},
+		{"GET", "/open", "shipping#open", file, 13, nil, railsFormat},
+		{"DELETE", "/trail/*rest", "shipping#erase", file, 14, nil, railsFormat},
 	}
 	if !reflect.DeepEqual(report.Routes, want) {
 		t.Fatalf("got %+v, want %+v", report.Routes, want)
@@ -123,6 +123,17 @@ func TestRailsRejectsUnrepresentableDefaults(t *testing.T) {
   get "ok", to: "entries#start"
 end`))
 	if err != nil || len(report.Issues) != 9 || len(report.Routes) != 1 || report.Routes[0].Path != "/ok" {
+		t.Fatal(err, report)
+	}
+}
+
+func TestRejectAmbiguousFormat(t *testing.T) {
+	report, err := Rails(railsFixture(t, `Rails.application.routes.draw do
+  get "duplicate/:format", to: "files#show"
+  get "custom/:id", to: "files#show", format: :json
+  get "plain/:format", to: "files#show", format: false
+end`))
+	if err != nil || len(report.Issues) != 2 || len(report.Routes) != 1 || report.Routes[0].Path != "/plain/:format" || report.Routes[0].PathStyle != railsNoFormat {
 		t.Fatal(err, report)
 	}
 }

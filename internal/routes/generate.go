@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
@@ -9,10 +10,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"text/template"
 )
 
 //go:embed router.go.txt
-var goRouter []byte
+var goRouterSource string
+
+var goRouter = template.Must(template.New("router").Parse(goRouterSource))
 
 //go:embed defaults.go.txt
 var goDefaults string
@@ -87,6 +91,7 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 func emitGoRoutes(routes []Route) ([]byte, error) {
 	var out strings.Builder
 	var useDefaults bool
+	useStyles := slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" })
 	for _, r := range routes {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
@@ -110,9 +115,18 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 			}
 			handler = fmt.Sprintf("withDefaults(%s, %#v)", handler, values)
 		}
+		if useStyles {
+			fmt.Fprintf(&out, "mux.style = %q\n", r.PathStyle)
+		}
 		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
-	source := string(goRouter)
+	// Preserve the literal two-argument Handle calls used in route inventories.
+	// Bind the style immediately before each call, in declaration order.
+	var buf bytes.Buffer
+	if err := goRouter.Execute(&buf, useStyles); err != nil {
+		return nil, err
+	}
+	source := buf.String()
 	// Preserve byte-for-byte verification of routers without defaults.
 	if useDefaults {
 		source += goDefaults
@@ -135,9 +149,12 @@ func railsSource(routes []Route) []byte {
 		if verb == "head" {
 			verb, via = "match", ", via: :head"
 		}
-		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d), format: false",
+		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d)",
 			verb, rubyString(r.Path), via, rubyString(r.Method),
 			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line)
+		if r.PathStyle != railsFormat {
+			out.WriteString(", format: false")
+		}
 		if len(r.Defaults) > 0 {
 			var pairs []string
 			for _, key := range slices.Sorted(maps.Keys(r.Defaults)) {
@@ -153,7 +170,7 @@ func railsSource(routes []Route) []byte {
 		// A dot within a Go wildcard belongs to the value, not a format suffix.
 		var constraints []string
 		for _, part := range strings.Split(r.Path, "/") {
-			if strings.HasPrefix(part, ":") {
+			if (r.PathStyle == "" || r.PathStyle == goSegment) && strings.HasPrefix(part, ":") {
 				constraints = append(constraints, part[1:]+": %r{[^/]+}")
 			}
 		}

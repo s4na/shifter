@@ -28,6 +28,11 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 		if !falls {
 			return nil, false, fmt.Errorf("statements after a terminal branch")
 		}
+		if _, ok := b.operations[stmt]; ok {
+			flush("run")
+			steps = append(steps, b.operation(stmt))
+			continue
+		}
 		switch n := stmt.(type) {
 		case *ast.ReturnStmt:
 			if len(n.Results) != 0 {
@@ -94,6 +99,21 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 		flush("run")
 	}
 	return steps, falls, nil
+}
+
+func (b *builder) operation(stmt ast.Stmt) Step {
+	op := b.operations[stmt]
+	step := Step{Op: op.Kind, Key: b.at(stmt.Pos()), Lookup: op.Lookup}
+	if op.Kind != "lookup_value" {
+		b.hook(op.Kind, stmt.Pos(), stmt.End(), "")
+	}
+	if op.Kind == "digits" {
+		b.branches++
+	}
+	if op.Kind != "lookup" {
+		b.automatic++
+	}
+	return step
 }
 
 func (b *builder) branchesOf(test Step, stmt *ast.IfStmt, depth int) (Step, bool, error) {

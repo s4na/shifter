@@ -9,7 +9,7 @@ class PathSites
     @keys = []
     return if definitions.key?("params") || definitions.key?("params=")
     common = routes.map { |route| segments(route) }.reduce(&:intersection)
-    return if common.empty? || opaque?(method.body, nil)
+    return if common.empty? || opaque?(method.body)
     @keys = common
   end
 
@@ -38,11 +38,17 @@ class PathSites
 
   # Do not offer a binding after an assignment, mutator, or escape of the
   # params object. Changes made elsewhere still need a controller review.
-  def opaque?(node, parent)
+  def opaque?(node, parent = nil, receiver = false)
     return true if local_call?(node) && node.name == :params=
+    if receiver && node.is_a?(Prism::CallNode) && params?(node.receiver) && %i[[] fetch dig].include?(node.name)
+      return true
+    end
     if params?(node)
       return !(parent.is_a?(Prism::CallNode) && parent.receiver == node && READERS.include?(parent.name))
     end
-    node.compact_child_nodes.any? { |child| opaque?(child, node) }
+    node.compact_child_nodes.any? do |child|
+      chained = node.is_a?(Prism::CallNode) ? node.receiver == child : receiver
+      opaque?(child, node, chained)
+    end
   end
 end

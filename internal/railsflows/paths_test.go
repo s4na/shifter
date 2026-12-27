@@ -49,17 +49,18 @@ func TestUncertainPathInputsDoNotBecomeReusable(t *testing.T) {
   def aliasing; copy = params; load(params[:id]); end
   def read; load(params.fetch(:id, default)); end
   def nested; load(params.dig(:id, :other)); end
+  def mutate; (params[:id]).replace("other"); load(params[:id]); end
 end
 class ExtendedController < NotesController
   def params; custom; end
   def show; load(params[:id]); end
 end`
 	var pending []routes.Route
-	for _, action := range []string{"show", "edit", "change", "update", "replace", "aliasing", "read", "nested"} {
+	for _, action := range []string{"show", "edit", "change", "update", "replace", "aliasing", "read", "nested", "mutate"} {
 		pending = append(pending, routes.Route{Method: "GET", Path: "/" + action + "/:id", Target: "notes#" + action})
 	}
 	pending = append(pending,
-		routes.Route{Method: "GET", Path: "/archive/:code", Target: "notes#show"},
+		routes.Route{Method: "GET", Path: "/archive/:code", Target: "Notes#show"},
 		routes.Route{Method: "GET", Path: "/extended/:id", Target: "extended#show"},
 	)
 	report := analyze(t, source, pending...)

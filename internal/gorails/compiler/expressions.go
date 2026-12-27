@@ -185,9 +185,20 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 		}
 		return []string{args[0], quote(w.Result(c.Args[0], 0)), items}
 	}
-	if expand || c.Ellipsis.IsValid() && len(args) > 0 {
-		i := len(args) - 1
-		args[i] = "*" + args[i]
+	if expand {
+		args[0] = "*" + args[0]
+	} else if i := len(args) - 1; c.Ellipsis.IsValid() && i >= 0 {
+		// Go callees receive the original slice. Library adapters instead
+		// take individual arguments, even when the slice is a byte string.
+		if f, selector := ast.Unparen(c.Fun).(*ast.SelectorExpr); selector {
+			owner := strings.TrimPrefix(w.Result(f.X, 0), "*")
+			method := owner != "" && w.Functions[model.Key{Owner: owner, Name: f.Sel.Name}] != nil
+			if w.Package(f.X, false) != "" || !method && w.Underlying(w.Result(f, 0)) != "func" {
+				args[i] = "*" + ruby("spread_values", args[i])
+				return args
+			}
+		}
+		args[i] = ruby("VariadicSlice.new", args[i])
 	}
 	return args
 }

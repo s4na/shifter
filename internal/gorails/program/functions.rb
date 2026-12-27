@@ -51,6 +51,29 @@ class ShiftedProgram
     end
   end
 
+  # A Go call with s... passes s unchanged. A positional argument that
+  # happens to be a slice must still count as one element of ...any.
+  VariadicSlice = Struct.new(:value)
+
+  def variadic_values(args, type)
+    return args.first.value if args.length == 1 && args.first.is_a?(VariadicSlice)
+    return nil if args.empty?
+    return args.pack("C*") if %w[[]byte []uint8].include?(value_type(type))
+
+    values = TypedList.new(type)
+    item_type = element(type)
+    args.each { |value| values << copy_value(value, item_type) }
+    values
+  end
+
+  def spread_values(slice)
+    return [] if slice.nil?
+    return slice.bytes if slice.is_a?(String)
+    return slice if slice.is_a?(Array)
+
+    raise Unsupported
+  end
+
   def append_slice(dst, type, items)
     return dst if items.nil? || items.empty?
 

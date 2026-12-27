@@ -117,6 +117,7 @@ func (w *writer) parameters(fields *ast.FieldList, param, receiver bool) []strin
 			name := w.local(id)
 			w.Bind(id, typ)
 			if variadic {
+				w.line(name + " = " + ruby("variadic_values", name, quote(typ)))
 				name = "*" + name
 			} else if !param {
 				w.line(name + " = " + ruby("zero", quote(typ)))

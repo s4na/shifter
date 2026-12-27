@@ -108,6 +108,12 @@ class ShiftedProgram
       promoted = embedded && row_schema(child)
       next [] unless promoted || name.match?(/\A\p{Lu}/)
       label, *options = tag.to_s.split(",")
+      # encoding/json checks the declared kind after one pointer step.
+      # Use the same effective options for both directions.
+      if options.include?("string")
+        kind = value_type(child)
+        options.delete("string") unless int_range(kind) || %w[bool string float32 float64].include?(kind)
+      end
       tagged = !label.to_s.empty?
       if promoted && !tagged
         json_candidates(child, path + [name], seen + [type])
@@ -148,7 +154,11 @@ class ShiftedProgram
   end
 
   def encode_json(value)
-    json_wire(value, 0).gsub(/[<>&\u2028\u2029]/) { |char| format("\\u%04x", char.ord) }
+    escape_json(json_wire(value, 0))
+  end
+
+  def escape_json(text)
+    text.gsub(/[<>&\u2028\u2029]/) { |char| format("\\u%04x", char.ord) }
   end
 
   def json_wire(value, depth)
@@ -163,7 +173,7 @@ class ShiftedProgram
         item = row.fields.fetch(field.path.last)
         next if omit_json?(field, item)
         body = json_wire(item, depth + 1)
-        body = JSON.generate(body) if field.options.include?("string") && !item.nil?
+        body = JSON.generate(escape_json(body)) if field.options.include?("string") && !item.nil?
         JSON.generate(field.name) + ":" + body
       end
       "{" + fields.join(",") + "}"

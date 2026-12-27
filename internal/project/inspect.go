@@ -127,6 +127,13 @@ func (p *Project) railsParts(root string) error {
 		if err := p.add("params", root); err != nil {
 			return err
 		}
+		// A reusable reply does not complete a controller action. Leave
+		// unresolved routes on their manual bindings until reviewed.
+		if len(p.Application.Issues) > 0 {
+			if err := p.add("responses", root); err != nil {
+				return err
+			}
+		}
 	}
 	models := exists("app/models")
 	if models {

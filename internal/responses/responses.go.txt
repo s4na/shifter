@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 )
 
 // Options supplies context that a single controller call cannot establish.
 type Options struct {
 	HeadFormat string // html, json or text, selected by your application
 	Origin string // trusted, configured HTTP(S) origin for redirects
+	Segment string // one reviewed to_param value for a named route
 }
 
 type reply struct {
@@ -18,6 +21,8 @@ type reply struct {
 	status int
 	value string
 }
+
+var pathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // Handler builds one reply. Choose the key in trusted code. Invoke the
 // handler only after preserving authorization, side effects and branching.
@@ -37,15 +42,27 @@ func Handler(key string, opts Options) (http.HandlerFunc, error) {
 			default: return nil, errors.New("expected html, json or text for head")
 			}
 		}
-	case "redirect":
+	case "redirect", "route_redirect":
 		origin, err := url.Parse(opts.Origin)
 		if err != nil || origin.Hostname() == "" ||
 			(origin.Scheme != "https" && origin.Scheme != "http") ||
 			opts.Origin != origin.Scheme+"://"+origin.Host {
 			return nil, errors.New("expected a configured HTTP(S) origin without path or credentials")
 		}
+		path := item.value
+		if item.kind == "route_redirect" {
+			if !pathSegment.MatchString(opts.Segment) {
+				return nil, errors.New("expected one route segment")
+			}
+			prefix, rest, _ := strings.Cut(path, ":")
+			_, suffix, more := strings.Cut(rest, "/")
+			path = prefix + opts.Segment
+			if more { path += "/" + suffix }
+		} else if opts.Segment != "" {
+			return nil, errors.New("unexpected route segment")
+		}
 		contentType = "text/html; charset=utf-8"
-		location = opts.Origin + item.value
+		location = opts.Origin + path
 	case "plain":
 		contentType, body = "text/plain; charset=utf-8", item.value
 	case "json":

@@ -27,8 +27,9 @@ class ControllerIndex
     unless node.is_a?(Prism::ClassNode) && node.superclass
       raise Unsupported, "expected a controller superclass"
     end
-    methods, visible = inspect_ancestors(key, {})
-    [file, methods, visible]
+    names = {}
+    methods, visible = inspect_ancestors(key, {}, names)
+    [file, methods, visible, names]
   end
 
   private
@@ -84,16 +85,23 @@ class ControllerIndex
 
   # Check all plausible local constant matches. External libraries and
   # application initialization still require review before using a reply.
-  def inspect_ancestors(key, seen)
+  def inspect_ancestors(key, seen, names)
     return if seen[key]
     seen[key] = true
     _, node = declaration(key)
     body = statements(node.body)
     methods, visible = controller_methods(body)
+    methods.each_key { |method| names[method] = true }
     dependencies = node.is_a?(Prism::ClassNode) && node.superclass ? [node.superclass] : []
     body.each do |item|
-      next unless item.is_a?(Prism::CallNode) && !item.receiver && %i[include prepend].include?(item.name)
-      dependencies.concat(arguments(item))
+      next unless item.is_a?(Prism::CallNode) && !item.receiver
+      if %i[include prepend].include?(item.name)
+        dependencies.concat(arguments(item))
+      elsif %i[attr attr_reader attr_accessor delegate].include?(item.name)
+        item.arguments&.arguments.to_a.each do |arg|
+          names[arg.unescaped] = true if arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode)
+        end
+      end
     end
     dependencies.each do |dependency|
       path = dependency.slice
@@ -101,7 +109,7 @@ class ControllerIndex
       scope = path.start_with?("::") ? [] : key.split("::")
       loop do
         candidate = (scope + [path.delete_prefix("::")]).join("::")
-        inspect_ancestors(candidate, seen) if @declarations.key?(candidate) || @changed[candidate]
+        inspect_ancestors(candidate, seen, names) if @declarations.key?(candidate) || @changed[candidate]
         break if scope.empty?
         scope.pop
       end

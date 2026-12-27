@@ -61,11 +61,16 @@ class ActionSteps
   def reply(node)
     @useful = true
     r = @replies.fetch(at(node))
+    segment = nil
     option = case r.fetch("kind")
     when "head" then "head_format" unless [204, 205, 304].include?(r.fetch("status"))
     when "redirect" then "origin"
+    when "route_redirect"
+      arg = single(arguments(arguments(node).first))
+      segment = hook("segment", arg, nil, inspect_expression(arg))
+      "origin"
     end
-    { op: "reply", reply: at(node), key: option && hook(option, node) }
+    { op: "reply", reply: at(node), key: option && hook(option, node), segment: }
   end
 
   def branch(node, terminal, depth)

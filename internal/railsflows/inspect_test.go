@@ -11,7 +11,7 @@ import (
 func analyze(t *testing.T, source string, pending ...routes.Route) Report {
 	t.Helper()
 	files := map[string]string{"controller.rb": source}
-	replies, err := responses.InspectRails(files)
+	replies, err := responses.InspectRails(files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func Handlers(root string, plan app.Plan) (map[string]layers.Inspection, error) 
 	if len(plan.Issues) == 0 {
 		return parts, nil
 	}
-	replies, err := responses.InspectRails(files)
+	replies, err := responses.InspectRails(files, plan.NamedPaths)
 	if err != nil {
 		return nil, err
 	}

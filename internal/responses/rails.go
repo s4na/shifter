@@ -26,6 +26,7 @@ type RailsReply struct {
 	Controller string `json:"controller"`
 	Action     string `json:"action"`
 	Kind       string `json:"kind"`
+	Helper     string `json:"helper,omitempty"`
 	Status     int    `json:"status"`
 	Value      string `json:"value,omitempty"`
 }
@@ -55,13 +56,14 @@ func Rails(root string) (RailsReport, error) {
 	if err != nil {
 		return RailsReport{}, err
 	}
-	return InspectRails(files)
+	return InspectRails(files, nil)
 }
 
-// InspectRails locates replies in the supplied controller snapshot.
-func InspectRails(files map[string]string) (RailsReport, error) {
+// InspectRails locates replies in a controller snapshot. Only project
+// translation supplies named paths from the corresponding route report.
+func InspectRails(files, namedPaths map[string]string) (RailsReport, error) {
 	program := railsparse.WithControllers(replyReader)
-	r, err := rubysource.Parse[RailsReport]("Rails response analysis", program, files)
+	r, err := rubysource.Parse[RailsReport]("Rails response analysis", program, []any{files, namedPaths})
 	if err != nil {
 		return RailsReport{}, err
 	}
@@ -80,6 +82,8 @@ func InspectRails(files map[string]string) (RailsReport, error) {
 // Redirects carry a root-relative path only. The application supplying
 // the destination must use its own configured origin.
 var localPath = regexp.MustCompile(`^/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*$`)
+var localRoute = regexp.MustCompile(`^/([a-zA-Z0-9_-]+/)*:[a-zA-Z_][a-zA-Z0-9_]*(/[a-zA-Z0-9_-]+)*$`)
+var routeHelper = regexp.MustCompile(`^[a-z][a-zA-Z0-9_]*_(path|url)$`)
 
 func (r RailsReply) valid() bool {
 	if !fs.ValidPath(r.File) || strings.ContainsAny(r.File, "\\:") || !strings.HasSuffix(r.File, ".rb") ||
@@ -90,13 +94,16 @@ func (r RailsReply) valid() bool {
 	}
 	switch r.Kind {
 	case "head":
-		return r.Value == ""
+		return r.Helper == "" && r.Value == ""
 	case "plain", "json":
-		return r.Status != 204 && r.Status != 205 && r.Status != 304
-	case "redirect":
+		return r.Helper == "" && r.Status != 204 && r.Status != 205 && r.Status != 304
+	case "redirect", "route_redirect":
 		switch r.Status {
 		case 301, 302, 303, 307, 308:
-			return localPath.MatchString(r.Value)
+			if r.Kind == "route_redirect" {
+				return routeHelper.MatchString(r.Helper) && localRoute.MatchString(r.Value)
+			}
+			return (r.Helper == "" || routeHelper.MatchString(r.Helper)) && localPath.MatchString(r.Value)
 		}
 	}
 	return false

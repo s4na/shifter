@@ -46,6 +46,7 @@ type Step struct {
 	Op      string            `json:"op"`
 	Key     string            `json:"key,omitempty"`
 	Reply   string            `json:"reply,omitempty"`
+	Segment string            `json:"segment,omitempty"`
 	Then    []Step            `json:"then,omitempty"`
 	Else    []Step            `json:"else,omitempty"`
 	Formats map[string][]Step `json:"formats,omitempty"`

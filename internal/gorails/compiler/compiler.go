@@ -123,7 +123,7 @@ func (w *writer) parameters(fields *ast.FieldList, param, receiver bool) []strin
 			} else if receiver && strings.HasPrefix(typ, "*") {
 				// A factory can be invoked from the Rack host with a fresh Row.
 				w.line(name + " = " + ruby("receiver_ref", quote(typ[1:]), name))
-			} else if w.Named[typ] != nil {
+			} else if w.CopyByValue(typ) {
 				w.line(name + " = " + ruby("copy_value", name, quote(typ)))
 			}
 			names = append(names, name)

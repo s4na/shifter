@@ -287,3 +287,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 	}
 	return ""
 }
+
+// Anonymous structs have generated descriptors, but no named declaration.
+// They need the same copy semantics as named struct values.
+func (p *Program) CopyByValue(typ string) bool {
+	return p.Named[typ] != nil || strings.HasPrefix(typ, "@struct")
+}

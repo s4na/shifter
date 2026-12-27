@@ -69,7 +69,7 @@ func (w *writer) values(rhs []ast.Expr, count int) []string {
 	out := make([]string, len(rhs))
 	for i, x := range rhs {
 		out[i] = w.expr(x)
-		if typ := w.Result(x, 0); w.Named[typ] != nil && !strings.HasPrefix(typ, "*") {
+		if typ := w.Result(x, 0); w.CopyByValue(typ) {
 			out[i] = ruby("copy_value", out[i], quote(typ))
 		}
 	}

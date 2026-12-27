@@ -29,8 +29,8 @@ func ProjectServer(direction string, p Plan, options ProjectOptions) (map[string
 	return generate(direction, p, options, true)
 }
 
-func generate(direction string, p Plan, output ProjectOptions, project bool) (map[string][]byte, error) {
-	partial := output.Partial
+func generate(direction string, p Plan, config ProjectOptions, project bool) (map[string][]byte, error) {
+	partial := config.Partial
 	if len(p.Endpoints) == 0 && !(project && partial) {
 		return nil, fmt.Errorf("処理全体を変換できるルートがありません")
 	}
@@ -56,7 +56,7 @@ func generate(direction string, p Plan, output ProjectOptions, project bool) (ma
 	options := endpoint.RenderOptions{
 		GoOrigin:     p.Origin == "go",
 		Manual:       project && len(p.Routes) > len(p.Endpoints),
-		FlowBindings: output.FlowBindings,
+		FlowBindings: config.FlowBindings,
 	}
 	var server map[string][]byte
 	switch direction {

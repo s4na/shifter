@@ -158,7 +158,7 @@ func (r *relation) records() *list {
 		for i, key := range cols {
 			d.Put(key, values[i])
 		}
-		*out = append(*out, &object{name: r.model.owner, attrs: d, persisted: true})
+		*out = append(*out, &object{name: r.model.owner, attrs: d, persisted: true, primary: r.model.pk})
 	})
 	for _, name := range r.includes {
 		r.preload(out, name)

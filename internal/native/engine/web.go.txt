@@ -37,7 +37,7 @@ func (f *frame) process(action string) {
 			for _, base := range chain {
 				for _, h := range slices.Backward(v.handlers[base]) {
 					if v.matches(err, h.classes) {
-						h.body(&frame{v, f.self, h.owner})
+						v.rescuing(err, func() any { return h.body(&frame{v, f.self, h.owner}) })
 						return
 					}
 				}

@@ -13,6 +13,7 @@ type object struct {
 	name      string
 	attrs     *dict
 	persisted bool
+	primary   string
 }
 type block func(...any) any
 type method func(*frame, []any) any
@@ -47,6 +48,7 @@ type rescueHandler struct {
 // Each request has its own controller, transaction, class variables and
 // lazily initialized constants. Only the connection pool crosses requests.
 type vm struct {
+	active             failure
 	db                 *sql.DB
 	ctx                context.Context
 	tx                 *sql.Tx
@@ -187,13 +189,19 @@ func (v *vm) matches(err any, names []string) bool {
 	}
 	return false
 }
+func (v *vm) rescuing(err any, handler func() any) any {
+	previous := v.active
+	v.active = err.(failure)
+	defer func() { v.active = previous }()
+	return handler()
+}
 func (c *frame) protect(body func() any, names []string, handler func() any) (out any) {
 	defer func() {
 		if err := recover(); err != nil {
 			if !c.v.matches(err, names) {
 				panic(err)
 			}
-			out = handler()
+			out = c.v.rescuing(err, handler)
 		}
 	}()
 	return body()
@@ -248,6 +256,9 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 	if implicit {
 		switch name {
 		case "raise":
+			if len(args) == 0 && v.active != "" {
+				panic(v.active)
+			}
 			if class, ok := arg(args, 0).(klass); ok {
 				raise(string(class))
 			}

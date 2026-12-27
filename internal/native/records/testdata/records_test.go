@@ -17,6 +17,7 @@ type object struct {
 	name      string
 	attrs     *dict
 	persisted bool
+	primary   string
 }
 type block func(...any) any
 type frame struct{ v *vm }

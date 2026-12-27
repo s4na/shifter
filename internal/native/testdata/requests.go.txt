@@ -181,3 +181,48 @@ func TestRackHost(t *testing.T) {
 		t.Fatal("expected absent host")
 	}
 }
+
+func TestConnectBeforeBlock(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIFTER_NETWORK", address)
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	c := &frame{v: v}
+	entered := false
+	result := c.protect(func() any {
+		return c.send(klass("Net::HTTP"), "start", []any{"127.0.0.1", int64(ln.Addr().(*net.TCPAddr).Port)}, func(...any) any { entered = true; return false })
+	}, []string{"SystemCallError"}, func() any { return true })
+	if entered || result != true {
+		t.Fatal("block ran before connecting")
+	}
+}
+
+func TestRecordEquality(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE dyes (code TEXT PRIMARY KEY);INSERT INTO dyes VALUES ('a'),('b')"); err != nil {
+		t.Fatal(err)
+	}
+	v := runtimeFor(db, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	v.model("Tint", "dyes", "code")
+	v.model("Shade", "dyes", "code")
+	c := &frame{v: v}
+	find := func(model klass, code string) any { return c.send(model, "find", []any{code}, nil) }
+	a := find("Tint", "a")
+	other := find("Tint", "a")
+	if c.send(a, "==", []any{other}, nil) != true || c.send(array(a), "include?", []any{other}, nil) != true {
+		t.Fatal("same record")
+	}
+	if valueEqual(a, find("Tint", "b"), 0) || valueEqual(a, find("Shade", "a"), 0) {
+		t.Fatal("different record")
+	}
+}

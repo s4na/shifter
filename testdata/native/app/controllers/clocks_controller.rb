@@ -12,8 +12,16 @@ class ClocksController < BaseController
     return head :forbidden unless params[:action] == "clock" && request.path_parameters[:controller] == "clocks"
 
     minute = request.query_parameters.fetch(:minute, "0")
-    raise InvalidReading.new unless minute.match?(/\A[0-9]+\z/)
+    check_minute(minute)
 
     render json: { hour: minute.to_i / 60 }
+  end
+
+  private
+
+  def check_minute(minute)
+    raise InvalidReading.new unless minute.match?(/\A[0-9]+\z/)
+  rescue InvalidReading
+    raise
   end
 end

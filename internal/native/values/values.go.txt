@@ -83,6 +83,8 @@ func valueEqual(x, y any, depth int) bool {
 		raise("SystemStackError")
 	}
 	switch a := x.(type) {
+	case interface{ sameRecord(any) bool }:
+		return a.sameRecord(y)
 	case *list:
 		b, ok := y.(*list)
 		if !ok || len(*a) != len(*b) {

@@ -202,3 +202,14 @@ func (r *relation) preload(records *list, name string) {
 		r.model.loaded[x][name] = value
 	}
 }
+
+// Active Record identifies persisted instances by model and primary key.
+// Rows from projections without a key keep pointer identity only.
+func (o *object) sameRecord(other any) bool {
+	y, ok := other.(*object)
+	if !ok || !o.persisted || !y.persisted || o.name != y.name || o.primary == "" || o.primary != y.primary {
+		return false
+	}
+	id := o.attrs.Data[o.primary]
+	return id != nil && id == y.attrs.Data[y.primary]
+}

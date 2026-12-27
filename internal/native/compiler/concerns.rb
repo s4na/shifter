@@ -26,7 +26,9 @@ module ControllerConcerns
     order.each do |owner|
       next unless controller?(owner)
       # Concern checks base < self and runs its block through base.class_eval.
-      %w[include < class_eval inherited before_action skip_before_action rescue_from set_callback skip_callback].each do |key|
+      %w[include < class_eval inherited before_action skip_before_action rescue_from set_callback skip_callback
+         _insert_callbacks _normalize_callback_options _normalize_callback_option _process_action_callbacks
+         get_callbacks set_callbacks __update_callbacks reset_callbacks].each do |key|
         if @methods.key?([owner, true, key]) || @accessors.key?([owner, key])
           reject(@types[owner], "overridden concern declaration")
         end

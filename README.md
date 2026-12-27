@@ -31,6 +31,8 @@ and multiplies by 3. Ruby gives the same answer for this input.
 - [Try a web request](docs/http.md) and find a change that makes the answers differ.
 - [Run the lamp demo](demo/README.md) to compare what two apps read from SQLite.
 - [Generate a server](docs/applications.md) in Go or Rails.
+- [Move an app in parts](docs/projects.md) and see which routes still need work.
+- [See what worked on public apps](EVALUATIONS.md) (in Japanese).
 - [Try a SQLite write](docs/mutations.md) and roll it back.
 - [Browse all guides](docs/README.md) for setup, supported features and tests.
 

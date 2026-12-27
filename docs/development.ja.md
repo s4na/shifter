@@ -46,12 +46,15 @@ CLI はエラーのときに標準エラー出力に原因を表示し、終了�
 ## テストを実行する
 
 テストでは信頼できるサンプルと合成データを使います。
-ガイドの検査には Make、Ruby、ローカルの `origin/main` が必要です。この検査はオフラインで実行できます。
+変更を検査する前に、手元の `origin/main` を最新にします。
+`make lint` は日英のガイドを検査し、[モジュールの大きさと依存関係](modules.ja.md)を分岐元と比較します。
+Git、Make、Go、Ruby があれば、検査はオフラインで実行できます。
 
 ```sh
 go test -count=1 -v ./...
 go vet ./...
-make lint-readmes BASE=origin/main
+go build ./...
+make lint BASE=origin/main
 ```
 
 [関数のテスト](functions.ja.md)は Go → Ruby → Go と Ruby → Go → Ruby を扱います。

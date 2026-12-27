@@ -37,6 +37,33 @@ cat "$out/restored.go" "$out/restored.rb"
 In Go, import `github.com/s4na/shifter` and pass the source as `[]byte` to
 `ToRuby` or `ToGo`. Both return the translated `[]byte` and an error.
 
+## Check the intermediate result with Equivalence
+
+Install [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/functions.md)
+and keep the same shell. Compare each pair of files for the round trip
+that starts in Go. Limit the inputs to signed 32-bit integers. Go still
+uses 64-bit arithmetic in this model.
+
+```sh
+equiv compare-functions --input-bits 32 --left testdata/go/numbers.go --right "$out/numbers.rb"
+equiv compare-functions --input-bits 32 --left "$out/numbers.rb" --right "$out/restored.go"
+equiv compare-functions --input-bits 32 --left testdata/go/numbers.go --right "$out/restored.go"
+```
+
+Each command prints `{"equivalent": 3}` and exits 0. Now allow the full
+range of signed 64-bit inputs.
+
+```sh
+equiv compare-functions --input-bits 64 --left testdata/go/numbers.go \
+  --right "$out/numbers.rb" --json "$out/wide.json"
+```
+
+Expect `{"different": 2, "equivalent": 1}` and exit 1. The report gives
+an input under `witness.argument` for both `scale` and `price`. Go can
+overflow where Ruby keeps the exact integer. The restored Go code can
+agree with the original even when the Ruby result differs. Keep the
+report private and choose a new filename each time.
+
 ## Supported functions
 
 - Use functions in Go’s `package main` or top-level methods in Ruby.

@@ -141,7 +141,8 @@ by hooks on one request.
 Supply every other hook by key, including branches the current request may
 never take. Use `Steps` or, for hooks with a path value or parameter filter,
 [`WithInputs`](rails-inputs.md). Return `Outcome{Stop: handler}` for a terminal
-response or set only `Choice` as shown below.
+response or set only `Choice` as shown below. If the operation fails,
+you can [select a rescue clause](#select-a-rescue-clause).
 
 | Hook | What to supply |
 | --- | --- |
@@ -273,6 +274,34 @@ and parsed JSON for readers and guests. The demo supplies permission and
 data hooks, calls the bound functions and also tests missing hooks and HEAD.
 It leaves all four routes unbound in the server.
 
+## Select a rescue clause
+
+For a method with `rescue` clauses, read `rescues` in source order. Each
+entry lists the exception class names, optional local variable, steps and
+source key. Review class names and inheritance. In the hook for the failed
+operation, map the error to the first matching clause. Use `Stop` to handle
+an unmatched error. Shifter never loads Ruby classes or catches Go panics.
+
+In the [sample controller](../cmd/shifter/rails_rescue_test.go), a lookup
+can raise `Missing` or `Deleted`. The [Go hook](../cmd/shifter/testdata/rails_rescue_test.go)
+stores the message needed by the next step in `s["problem"]` and returns
+`flows.Outcome{Rescue: "controller.rb:8:3"}`. This skips the rest of the
+action and runs only that clause with the same state. Use the key from
+your own report. Combining `Rescue` with another result, picking an unknown
+key or entering another clause from inside one returns 501.
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsMethodRescue$'
+```
+
+Expect `ok` after the test compares status, Content-Type, body and event
+order for ten requests. It also checks invalid results and a missing hook.
+
+Shifter requires an operation hook in the protected body and explicit
+class names on each clause. It skips nested rescue, `retry`, `else` on
+rescue and `ensure`. If the action can select a format before failing,
+check the resulting content type and supply the rescue response by hand.
+
 ## Check the limits
 
 Shifter looks for one direct, public action without arguments. It handles
@@ -280,8 +309,9 @@ simple `if`, `unless`, early returns and a final `respond_to` with named
 formats. Only terminal fixed responses can run automatically. Before
 binding, check the [response report](responses.md) for `review_declarations`
 and look for overrides, dynamic definitions and custom rendering.
-Ambiguous matches, loops, rescue blocks, a reply followed by more work
-and actions with no reusable branch, path value, filter or reply can appear in `issues`.
+Ambiguous matches, loops, nested rescue blocks, a reply followed by more work
+and actions with no reusable branch, rescue clause, path value, filter
+or reply can appear in `issues`.
 
 Missing hooks cause 501 before any hook runs. An invalid result can also
 produce 501 after earlier steps. Shifter does not roll back those effects.

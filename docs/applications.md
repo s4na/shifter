@@ -81,6 +81,29 @@ contain sensitive data.
   Review the generated files and check responses and access controls on isolated
   test data before use.
 
+## Look up one record and return a JSON 404
+
+A GET action can call `find` with a path parameter on a model whose primary
+key is an integer named `id`. For example, a matching row gives a JSON object
+with its label and status 200. If the record is missing, the action returns
+the fixed JSON object below with status 404.
+
+```ruby
+def show
+  item = Item.find(params[:id])
+  render json: item, only: :label
+rescue ActiveRecord::RecordNotFound
+  render json: { error: "missing" }, status: :not_found
+end
+```
+
+Use a local variable, an instance variable for that record, or put the call
+directly in `render json:`. Column selection with `only` or `except` is optional.
+The rescue can cover the whole method or a single explicit `begin` block. It
+must catch only `ActiveRecord::RecordNotFound` and render a fixed JSON object.
+Additional effects, a loader callback, a rescue variable, other exception
+handlers, `else`, `ensure` and an implicit error response are unsupported.
+
 ## List records under a parent
 
 A Rails GET can check for a parent, return a fixed JSON object with status

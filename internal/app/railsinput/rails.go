@@ -44,7 +44,7 @@ func readActions(root string, input catalog.Input) (endpoint.Report, error) {
 	if err != nil {
 		return endpoint.Report{}, err
 	}
-	check, err := healthInputs(dir, input.Routes.Routes, files)
+	check, err := frameworkInputs(dir, input.Routes.Routes, files)
 	if err != nil {
 		return endpoint.Report{}, err
 	}

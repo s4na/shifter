@@ -21,6 +21,9 @@ var handlerTemplate = template.Must(template.New("handlers").Parse(handlers))
 //go:embed server.go.txt
 var goServer string
 
+//go:embed redirect.go.txt
+var redirectHandler string
+
 //go:embed health.go.txt
 var healthHandler string
 
@@ -47,9 +50,9 @@ const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NO
 // handlerSet keeps the emitted handlers together with their runtime
 // requirements. A server with no JSON writes does not need the body reader.
 type handlerSet struct {
-	bindings, actions       strings.Builder
-	database, writes, input bool
-	records                 recordwrite.Set
+	bindings, actions                 strings.Builder
+	database, writes, input, redirect bool
+	records                           recordwrite.Set
 }
 
 func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
@@ -71,6 +74,16 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 		fmt.Fprintf(&set.bindings, "return http.HandlerFunc(app.endpoint%d),nil\n", i)
 		fmt.Fprintf(&set.actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
 		switch e.Kind {
+		case endpoint.RailsRedirect:
+			if goOrigin {
+				return fmt.Errorf("expected Rails redirect source")
+			}
+			path, key, err := e.Redirect()
+			if err != nil {
+				return err
+			}
+			set.redirect = true
+			fmt.Fprintf(&set.actions, "redirect(w,r,%d,%q,%q)\n", e.Status, path, key)
 		case "exec":
 			set.writes = true
 			set.input = set.input || e.Exec.Input != nil
@@ -102,6 +115,12 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 	var set handlerSet
 	if err := set.collect(endpoints, goOrigin); err != nil {
 		return nil, err
+	}
+	if set.redirect {
+		files["redirect.go"] = []byte(strings.NewReplacer(
+			`"ORIGIN"`, fmt.Sprintf("%q", "^"+endpoint.OriginPattern+"$"),
+			`"SEGMENT"`, fmt.Sprintf("%q", "^"+endpoint.SegmentPattern+"$"),
+		).Replace(redirectHandler))
 	}
 	mod := goModule
 	imports, open := "", ""

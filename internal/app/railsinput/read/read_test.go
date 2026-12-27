@@ -14,7 +14,7 @@ func TestReadActionWithoutAnApplication(t *testing.T) {
 output = JSON.parse(STDIN.read).map do |source|
   tree = Prism.parse(source)
   abort "bad fixture" unless tree.success?
-  RecordRead.new(nil, {}, {}, ActionController::API).compile([], tree.value.statements.body)
+  RecordRead.new(nil, {}, {}, ActionController::API).compile([], tree.value.statements)
 rescue Unsupported
   nil
 end

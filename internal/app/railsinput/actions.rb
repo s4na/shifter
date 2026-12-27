@@ -1,16 +1,22 @@
 class Actions
   include Syntax
 
-  def initialize(input, files, health)
+  def initialize(input, files, framework)
     @input = input
     @classes = Declarations.new(files)
-    @health = Health.new(health, files) if health
+    @locked = framework && framework.fetch("locked")
+    @health = Health.new(framework, files) if framework && !framework.fetch("routes").empty?
   end
 
   def read
     endpoints, issues = [], []
     Array(@input.dig("routes", "routes")).each_with_index do |route, index|
       file, line = route.values_at("file", "line")
+      if route.fetch("target").match?(%r{\Aredirect:\d{3}:/[^#]+\z})
+        raise Unsupported, "unverified Rails redirect version in Gemfile.lock" unless @locked
+        endpoints << { route:, kind: "rails_redirect", status: route.fetch("target").split(":")[1].to_i }
+        next
+      end
       if @health&.match?(index)
         endpoints << @health.endpoint(index, route)
         next
@@ -25,7 +31,7 @@ class Actions
         raise Unsupported, "unexpected loader before create" if route["method"] == "POST" && loader.any?
         RecordWrite.new(@classes, @input, route, file, helpers).compile(loader + statements(method.body))
       else
-        RecordRead.new(@classes, @input, route, framework).compile(loader, statements(method.body))
+        RecordRead.new(@classes, @input, route, framework).compile(loader, method.body)
       end
       if %w[list one json].include?(endpoint[:kind])
         endpoint[:content_type] = "application/json; charset=utf-8"

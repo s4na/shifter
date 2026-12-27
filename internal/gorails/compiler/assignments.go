@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
+	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 )
 
 type location struct {
@@ -31,7 +32,13 @@ func (w *writer) address(e ast.Expr, capture func(string) string) location {
 		recv := ruby("deref", capture(ruby("field_owner", base, key)))
 		return location{ruby("get", recv, key), func(value string) string { return ruby("put", recv, key, value) }}
 	case *ast.IndexExpr:
-		recv, key := capture(w.expr(n.X)), capture(w.expr(n.Index))
+		// A pointer into an array follows its storage even when the whole
+		// array is replaced. A slice instead retains its old backing store.
+		owner := w.expr
+		if schema.FixedArray(w.Underlying(w.Result(n.X, 0))) {
+			owner = w.reference
+		}
+		recv, key := capture(owner(n.X)), capture(w.expr(n.Index))
 		return location{ruby("index", recv, key), func(value string) string { return ruby("store", recv, key, value) }}
 	case *ast.StarExpr:
 		ptr := capture(w.expr(n.X))

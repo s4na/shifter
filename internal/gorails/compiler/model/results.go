@@ -3,6 +3,8 @@ package model
 import (
 	"go/ast"
 	"strings"
+
+	"github.com/s4na/shifter/internal/gorails/compiler/signature"
 )
 
 // Expands reports whether a call supplies multiple arguments to another
@@ -24,12 +26,7 @@ func (p *Program) Expands(arg ast.Expr) bool {
 		decl = p.Functions[Key{Name: f.Name}]
 	case *ast.SelectorExpr:
 		if pkg := p.Package(f.X, false); pkg != "" {
-			switch pkg + "." + f.Sel.Name {
-			case "net.SplitHostPort", "reference.ParseNormalizedNamed", "template.ParseFS", "context.WithTimeout", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "http.NewRequest", "http.NewRequestWithContext",
-				"io.ReadAll", "io.WriteString", "json.Marshal", "mime.ParseMediaType", "strconv.Atoi", "strings.CutPrefix":
-				return true
-			}
-			return false
+			return len(signature.PackageResults(pkg, f.Sel.Name)) > 1
 		}
 		owner := strings.TrimPrefix(p.Result(f.X, 0), "*")
 		decl = p.Functions[Key{Owner: owner, Name: f.Sel.Name}]

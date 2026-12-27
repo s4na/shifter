@@ -16,18 +16,25 @@ import (
 // Go scans one Go package, in the default build context. No module lookup,
 // package loading or application execution is needed.
 func Go(root string) (routes.Report, error) {
-	g := goScan{pos: token.NewFileSet()}
-	files, err := source.GoFiles(root, g.pos)
+	pkg, err := source.InspectGo(root)
 	if err != nil {
 		return routes.Report{}, err
 	}
-	g.checkPackage(files)
-	registration.Analyze(files, &g.info).Walk(g.register, g.issue)
-	return g.Report, nil
+	report, _ := GoRegistrations(pkg)
+	return report, nil
+}
+
+// GoRegistrations preserves one handler expression per accepted route,
+// including multiple registrations expanded from a single helper.
+func GoRegistrations(pkg *source.GoPackage) (routes.Report, []ast.Expr) {
+	g := goScan{pos: pkg.Pos, info: pkg.Info}
+	registration.Analyze(pkg.Files, &g.info).Walk(g.register, g.issue)
+	return g.Report, g.handlers
 }
 
 type goScan struct {
 	routes.Report
+	handlers    []ast.Expr
 	pos         *token.FileSet
 	info        types.Info
 	comparisons int
@@ -37,16 +44,6 @@ type goScan struct {
 func (g *goScan) issue(n ast.Node, reason string) {
 	p := g.pos.PositionFor(n.Pos(), false)
 	g.Issues = append(g.Issues, routes.Issue{File: p.Filename, Line: p.Line, Reason: reason})
-}
-
-func (g *goScan) checkPackage(files []*ast.File) {
-	g.info = types.Info{
-		Defs:  map[*ast.Ident]types.Object{},
-		Uses:  map[*ast.Ident]types.Object{},
-		Types: map[ast.Expr]types.TypeAndValue{},
-	}
-	conf := types.Config{Error: func(error) {}}
-	conf.Check("input", g.pos, files, &g.info)
 }
 
 func (g *goScan) register(site registration.Site) {
@@ -88,4 +85,5 @@ func (g *goScan) register(site registration.Site) {
 		}
 	}
 	g.Routes = append(g.Routes, route)
+	g.handlers = append(g.handlers, site.Handler)
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
+	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 )
 
 func (w *writer) expr(e ast.Expr) string {
@@ -30,7 +31,7 @@ func (w *writer) expr(e ast.Expr) string {
 			return w.local(n)
 		}
 		if w.Values[n.Name] != nil {
-			return w.constant(n)
+			return w.script.Constant(n, w.expr)
 		}
 		if w.Functions[model.Key{Name: n.Name}] != nil {
 			return ruby("global", quote(n.Name))
@@ -61,7 +62,7 @@ func (w *writer) expr(e ast.Expr) string {
 	case *ast.FuncLit:
 		return w.function(nil, n.Type, n.Body)
 	case *ast.CompositeLit:
-		return w.composite(n, w.Type(n.Type))
+		return w.script.Composite(n, w.Type(n.Type), w.expr)
 	case *ast.StarExpr:
 		return ruby("deref", w.expr(n.X))
 	case *ast.BinaryExpr:
@@ -70,7 +71,7 @@ func (w *writer) expr(e ast.Expr) string {
 		switch n.Op {
 		case token.AND:
 			if lit, literal := ast.Unparen(n.X).(*ast.CompositeLit); literal {
-				return w.composite(lit, "*"+w.Type(lit.Type))
+				return w.script.Composite(lit, "*"+w.Type(lit.Type), w.expr)
 			}
 			return w.reference(n.X)
 		case token.NOT:
@@ -129,41 +130,6 @@ func (w *writer) index(fn string, n *ast.IndexExpr) string {
 	return ruby(fn, args...)
 }
 
-func (w *writer) composite(lit *ast.CompositeLit, typ string) string {
-	// An elided element in []*T{{...}} has the same storage as &T{...}.
-	if base, pointer := strings.CutPrefix(typ, "*"); pointer {
-		return ruby("new_reference", quote(base), w.composite(lit, base))
-	}
-	if typ == "" {
-		w.Reject(lit, "missing composite type")
-	}
-	var pairs []string
-	element := w.Element(typ)
-	for _, item := range lit.Elts {
-		key := "nil"
-		if pair, ok := item.(*ast.KeyValueExpr); ok {
-			item = pair.Value
-			if element == "" {
-				id, ok := pair.Key.(*ast.Ident)
-				if !ok {
-					w.Reject(pair, "unsupported field")
-				}
-				key = quote(id.Name)
-			} else {
-				key = w.expr(pair.Key)
-			}
-		}
-		var value string
-		if inner, ok := item.(*ast.CompositeLit); ok && inner.Type == nil {
-			value = w.composite(inner, element)
-		} else {
-			value = w.expr(item)
-		}
-		pairs = append(pairs, "["+key+", "+value+"]")
-	}
-	return ruby("literal", quote(typ), "["+join(pairs)+"]")
-}
-
 func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []string {
 	var args []string
 	for _, arg := range c.Args {
@@ -171,7 +137,8 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 	}
 	expand := len(args) == 1 && !c.Ellipsis.IsValid() && w.Expands(c.Args[0])
 	if fn, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && fn.Name == "append" && !w.Local(fn) {
-		if len(args) == 0 || c.Ellipsis.IsValid() && len(args) != 2 || w.Functions[model.Key{Name: "append"}] != nil {
+		if len(args) == 0 || schema.FixedArray(w.Underlying(w.Result(c.Args[0], 0))) ||
+			c.Ellipsis.IsValid() && len(args) != 2 || w.Functions[model.Key{Name: "append"}] != nil {
 			w.Reject(c, "expected a built-in slice append")
 		}
 		if expand {
@@ -202,6 +169,14 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 		args[i] = ruby("VariadicSlice.new", args[i])
 	}
 	return args
+}
+
+func (w *writer) castType(c *ast.CallExpr) string {
+	typ := w.Type(c.Fun)
+	if schema.FixedArray(w.Underlying(typ)) {
+		w.Reject(c, "unsupported array conversion")
+	}
+	return quote(typ)
 }
 
 // Defers evaluate the receiver and arguments immediately. A fresh binding
@@ -236,7 +211,11 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			if len(c.Args) == 0 || deferCall {
 				w.Reject(c, "invalid allocation")
 			}
-			args := []string{quote(w.Type(c.Args[0]))}
+			typ := w.Type(c.Args[0])
+			if f.Name == "make" && schema.FixedArray(w.Underlying(typ)) {
+				w.Reject(c, "cannot make an array")
+			}
+			args := []string{quote(typ)}
 			if f.Name == "new" {
 				if len(c.Args) != 1 {
 					w.Reject(c, "expected new with one type")
@@ -248,11 +227,20 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			}
 			return ruby("make_value", args...)
 		} else if w.IsConversion(f.Name) {
-			w.Describe(f.Name)
-			fn, prefix = "cast", []string{quote(f.Name)}
+			fn, prefix = "cast", []string{w.castType(c)}
 		} else {
 			if w.Functions[model.Key{Name: f.Name}] == nil && !slices.Contains([]string{"len", "append", "min", "max", "delete"}, f.Name) {
 				w.Reject(f, "unknown function")
+			}
+			if f.Name == "len" && len(c.Args) == 1 && w.Functions[model.Key{Name: f.Name}] == nil {
+				if size := w.script.ArrayLength(c.Args[0]); size != "" {
+					w.expr(c.Args[0]) // Validate the operand without emitting it.
+					return size
+				}
+				typ := w.Underlying(w.Result(c.Args[0], 0))
+				if base, ptr := strings.CutPrefix(typ, "*"); ptr && schema.FixedArray(w.Underlying(base)) {
+					w.Reject(c, "unsupported pointer array length")
+				}
 			}
 			fn, prefix = "invoke", []string{quote(""), quote(f.Name)}
 		}
@@ -280,7 +268,7 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			}
 		}
 	case *ast.ArrayType, *ast.MapType:
-		fn, prefix = "cast", []string{quote(w.Type(f))}
+		fn, prefix = "cast", []string{w.castType(c)}
 	default:
 		fn = "(" + lower(c.Fun) + ").call"
 	}

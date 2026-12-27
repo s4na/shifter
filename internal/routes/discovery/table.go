@@ -19,12 +19,12 @@ func GoTable(root, name string) (routes.Report, error) {
 	if !token.IsIdentifier(name) || name == "_" {
 		return routes.Report{}, fmt.Errorf("expected a Go package variable name")
 	}
-	g := goScan{pos: token.NewFileSet(), Report: routes.Report{Routes: []routes.Route{}, Issues: []routes.Issue{}}}
-	files, err := source.GoFiles(root, g.pos)
+	pkg, err := source.InspectGo(root)
 	if err != nil {
 		return routes.Report{}, err
 	}
-	g.checkPackage(files)
+	g := goScan{pos: pkg.Pos, info: pkg.Info, Report: routes.Report{Routes: []routes.Route{}, Issues: []routes.Issue{}}}
+	files := pkg.Files
 	values, table, err := g.tableLiteral(files, name)
 	if err != nil {
 		return routes.Report{}, err

@@ -24,13 +24,13 @@ var packageFunctions = map[string][]string{
 	"context": {"Background", "TODO", "WithTimeout"},
 	"errors":  {"Is", "New"},
 	"fmt":     {"Fprint", "Fprintln", "Fprintf", "Sprintf", "Errorf"},
-	"http":    {"NewServeMux", "Handle", "HandleFunc", "ListenAndServe", "MaxBytesReader", "Error", "NotFound", "NewRequest", "NewRequestWithContext"},
+	"http":    {"NewServeMux", "Handle", "HandleFunc", "ListenAndServe", "MaxBytesReader", "Error", "NotFound", "Redirect", "NewRequest", "NewRequestWithContext"},
 	"io":      {"ReadAll", "LimitReader", "WriteString"},
 	"json":    {"Marshal", "Unmarshal", "NewEncoder", "NewDecoder"},
 	"mime":    {"ParseMediaType"},
 	"sha256":  {"Sum256"},
 	"slices":  {"Contains"},
-	"strconv": {"Itoa", "Atoi"},
+	"strconv": {"Itoa", "Atoi", "FormatInt", "ParseInt"},
 	"strings": {"TrimSpace", "TrimSuffix", "TrimPrefix", "HasPrefix", "HasSuffix", "Contains", "CutPrefix", "ToUpper", "ToLower", "Join", "Split", "Repeat"},
 }
 
@@ -40,7 +40,7 @@ var packageValues = map[string][]string{
 	"redis": {"Nil"},
 	"time":  {"Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour"},
 	"http": {"DefaultServeMux", "DefaultClient", "ErrBodyNotAllowed", "MethodGet", "MethodPost", "MethodPut", "MethodPatch", "MethodDelete", "MethodHead", "MethodOptions", "MethodConnect", "MethodTrace",
-		"StatusOK", "StatusCreated", "StatusAccepted", "StatusNoContent", "StatusMovedPermanently", "StatusFound", "StatusSeeOther", "StatusNotModified", "StatusBadRequest", "StatusUnauthorized", "StatusForbidden", "StatusNotFound", "StatusMethodNotAllowed", "StatusConflict", "StatusUnprocessableEntity", "StatusInternalServerError", "StatusServiceUnavailable"},
+		"StatusOK", "StatusCreated", "StatusAccepted", "StatusNoContent", "StatusMovedPermanently", "StatusFound", "StatusSeeOther", "StatusNotModified", "StatusTemporaryRedirect", "StatusPermanentRedirect", "StatusBadRequest", "StatusUnauthorized", "StatusForbidden", "StatusNotFound", "StatusMethodNotAllowed", "StatusConflict", "StatusUnprocessableEntity", "StatusInternalServerError", "StatusServiceUnavailable"},
 }
 
 func (p *Policy) CheckPackageValue(pkg string, n *ast.SelectorExpr) {

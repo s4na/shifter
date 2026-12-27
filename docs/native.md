@@ -28,9 +28,17 @@ On failure Shifter checks independent declarations where possible.
 `problems` gives the stage and reason. Source positions, when present, count
 files in sorted order, lines and byte columns from one. Files are Ruby files
 under `app/` or the selected Go package files. Route numbers also start at one.
-`blocked_routes` marks direct action failures. `unchecked_routes` lists
-registrations whose actions could not be checked. A broken prerequisite
-can hide other failures. Counts do not cover all runtime dependencies.
+`blocked_routes` marks direct failures. `unchecked_routes` lists
+registrations that still need a complete check. A broken prerequisite
+can hide other failures.
+
+For Go, `methods_checked` counts distinct local functions, methods and
+standalone closures found directly in registration expressions, including
+wrappers. A method problem lists the affected registrations in `routes`.
+One registration can have several problems. A shared failure at the same
+position appears once. The check cannot follow every captured variable,
+helper or startup dependency. When server generation fails, even a handler
+with no direct failure stays in `unchecked_routes`.
 A successful dry run says nothing about builds, tests or behavior.
 
 ## Try five routes

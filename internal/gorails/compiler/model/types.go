@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 	"github.com/s4na/shifter/internal/gorails/compiler/signature"
 )
@@ -23,12 +24,17 @@ func (p *Program) Type(e ast.Expr) string {
 	case *ast.Ellipsis:
 		return "[]" + p.Type(n.Elt)
 	case *ast.ArrayType:
-		if n.Len != nil {
-			p.Reject(n, "fixed length array")
+		typ := p.types.ArrayType(n.Len, p.Type(n.Elt))
+		if typ == "" {
+			p.Reject(n, "unsupported fixed array size")
 		}
-		return "[]" + p.Type(n.Elt)
+		return typ
 	case *ast.MapType:
-		return "map[" + p.Type(n.Key) + "]" + p.Type(n.Value)
+		key := p.Type(n.Key)
+		if schema.FixedArray(p.Underlying(key)) {
+			p.Reject(n, "unsupported array map key")
+		}
+		return "map[" + key + "]" + p.Type(n.Value)
 	case *ast.SelectorExpr:
 		pkg := p.Package(n.X, true)
 		if pkg == "" {
@@ -89,17 +95,17 @@ func (p *Program) Descriptors() string { return p.types.Descriptors() }
 func (p *Program) Underlying(name string) string {
 	typ, err := p.types.Underlying(name)
 	if err != nil {
-		panic(Issue{err.Error()})
+		panic(diagnostic.Issue{Reason: err.Error()})
 	}
 	return typ
 }
 
 func (p *Program) Element(typ string) string {
 	t := p.Underlying(typ)
-	if strings.HasPrefix(t, "[]") {
-		return t[2:]
+	if base, pointer := strings.CutPrefix(t, "*"); pointer && schema.FixedArray(p.Underlying(base)) {
+		t = p.Underlying(base)
 	}
-	if strings.HasPrefix(t, "map[") {
+	if strings.HasPrefix(t, "[") || strings.HasPrefix(t, "map[") {
 		return t[strings.IndexByte(t, ']')+1:]
 	}
 	return ""
@@ -107,6 +113,9 @@ func (p *Program) Element(typ string) string {
 
 func (p *Program) RangeTypes(e ast.Expr) (string, string) {
 	t := p.Underlying(p.Result(e, 0))
+	if base, pointer := strings.CutPrefix(t, "*"); pointer && schema.FixedArray(p.Underlying(base)) {
+		p.Reject(e, "unsupported pointer array range")
+	}
 	if t == "string" {
 		return "int", "rune"
 	}
@@ -134,7 +143,7 @@ func (p *Program) Bind(id *ast.Ident, typ string) {
 func (p *Program) Field(typ, key string) string {
 	field, err := p.types.Field(typ, key)
 	if err != nil {
-		panic(Issue{err.Error()})
+		panic(diagnostic.Issue{Reason: err.Error()})
 	}
 	return field
 }
@@ -240,8 +249,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 				sig = decl.Type
 			}
 		case *ast.SelectorExpr:
-			if pos == 0 && fun.Sel.Name == "ParseFS" && p.Package(fun.X, true) == "template" {
-				return "*template.Template"
+			results := signature.PackageResults(p.Package(fun.X, true), fun.Sel.Name)
+			if pos >= 0 && pos < len(results) {
+				return results[pos]
 			}
 			key := Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
 			if key.Owner != "" && p.Functions[key] != nil {
@@ -260,10 +270,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 	return ""
 }
 
-// Anonymous structs have generated descriptors, but no named declaration.
-// They need the same copy semantics as named struct values.
+// Unnamed structs and arrays need the same copy semantics as named values.
 func (p *Program) CopyByValue(typ string) bool {
-	return p.Named[typ] != nil || strings.HasPrefix(typ, "@struct")
+	return p.Named[typ] != nil || strings.HasPrefix(typ, "@struct") || schema.FixedArray(typ)
 }
 
 // EachStruct visits only types reached by the emitter, including anonymous values.

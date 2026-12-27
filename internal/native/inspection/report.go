@@ -16,6 +16,7 @@ type Problem struct {
 	Line   int    `json:"line,omitempty"`
 	Column int    `json:"column,omitempty"`
 	Reason string `json:"reason"`
+	Routes []int  `json:"routes,omitempty"`
 }
 
 type Report struct {

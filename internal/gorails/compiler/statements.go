@@ -115,7 +115,14 @@ func (w *writer) forLoop(n *ast.ForStmt) {
 
 func (w *writer) rangeLoop(n *ast.RangeStmt) {
 	key, val := w.fresh(), w.fresh()
-	w.open(ruby("pairs", w.expr(n.X)) + ".each do |" + key + ", " + val + "|")
+	iter := ruby("pairs", w.expr(n.X)) + ".each"
+	blank, _ := n.Value.(*ast.Ident)
+	if n.Value == nil || blank != nil && blank.Name == "_" {
+		if size := w.script.ArrayLength(n.X); size != "" {
+			iter = size + ".times"
+		}
+	}
+	w.open(iter + " do |" + key + ", " + val + "|")
 	keyType, typ := w.RangeTypes(n.X)
 	if n.Key != nil {
 		if id, ok := n.Key.(*ast.Ident); ok && n.Tok == token.DEFINE {

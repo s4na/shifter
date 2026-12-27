@@ -173,14 +173,23 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 // per invocation prevents later assignments or loop iterations changing them.
 func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 	var vars, values []string
-	lower := func(x ast.Expr) string {
-		v := w.expr(x)
+	capture := func(v string) string {
 		if !deferCall {
 			return v
 		}
 		name := w.fresh()
 		vars, values = append(vars, name), append(values, v)
 		return name
+	}
+	lower := func(x ast.Expr) string { return capture(w.expr(x)) }
+	argument := func(x ast.Expr) string {
+		v := w.expr(x)
+		if deferCall {
+			// Capture the value now. Waiting for the callee's parameter binding
+			// would let later writes to a struct change the deferred argument.
+			v = ruby("copy_value", v, quote(w.Result(x, 0)))
+		}
+		return capture(v)
 	}
 	var fn string
 	var prefix []string
@@ -226,11 +235,14 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 				w.CheckSQL(f, c.Args)
 			}
 			owner := strings.TrimPrefix(w.Result(f.X, 0), "*")
-			receiver := lower(f.X)
-			if owner != "" && w.Functions[model.Key{Owner: owner, Name: name}] != nil {
-				fn, prefix = "typed_call", []string{quote(owner), receiver, quote(name)}
+			if decl := w.Functions[model.Key{Owner: owner, Name: name}]; owner != "" && decl != nil {
+				receiver := w.expr(f.X)
+				if _, pointer := decl.Recv.List[0].Type.(*ast.StarExpr); deferCall && !pointer {
+					receiver = ruby("copy_value", ruby("deref", receiver), quote(owner))
+				}
+				fn, prefix = "typed_call", []string{quote(owner), capture(receiver), quote(name)}
 			} else {
-				fn, prefix = "call", []string{receiver, quote(name)}
+				fn, prefix = "call", []string{lower(f.X), quote(name)}
 			}
 		}
 	case *ast.ArrayType, *ast.MapType:
@@ -238,7 +250,7 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 	default:
 		fn = "(" + lower(c.Fun) + ").call"
 	}
-	text := ruby(fn, append(prefix, w.arguments(c, lower)...)...)
+	text := ruby(fn, append(prefix, w.arguments(c, argument)...)...)
 	if deferCall {
 		return "(->(" + join(vars) + ") { -> { " + text + " } }).call(" + join(values) + ")"
 	}

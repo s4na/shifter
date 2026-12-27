@@ -247,3 +247,37 @@ func mount(next http.Handler){
 		t.Fatalf("unexpected forwarding: %v %s", err, code)
 	}
 }
+
+func TestDeferredValueAndPointerArguments(t *testing.T) {
+	code, err := Compile(map[string]string{"sample.go": `package main
+import "net/http"
+type Item struct { N int }
+func routes() *http.ServeMux {
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /items",func(w http.ResponseWriter,r *http.Request){exercise(func(Item,*Item){})})
+ return m
+}
+func exercise(save func(Item,*Item)) {
+ v:=Item{N:1}
+ defer save(v,&v)
+ v.N=9
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSynthetic(t, code, `
+class ShiftedProgram
+ def register(owner, name, body)
+  @exercise=body if name=="exercise"
+ end
+ def put(o,k,v)
+  write_field(deref(o),k,v)
+ end
+ def run
+  initialize_types
+  @exercise.call(->(value,ref) {print value.fields.fetch("N"),":",deref(ref).fields.fetch("N")})
+ end
+end
+ShiftedProgram.new.run
+`, "1:9")
+}

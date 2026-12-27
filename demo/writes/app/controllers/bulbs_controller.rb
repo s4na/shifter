@@ -15,7 +15,7 @@ class BulbsController < ActionController::API
     if bulb.save
       render json: bulb, status: :created
     else
-      render json: bulb.errors, status: :unprocessable_content
+      render json: bulb.errors, status: 422
     end
   end
 
@@ -23,7 +23,7 @@ class BulbsController < ActionController::API
     if @bulb.update(params.expect(bulb: [:label, :watts, :lit]))
       render json: @bulb
     else
-      render json: @bulb.errors, status: :unprocessable_content
+      render json: @bulb.errors, status: 422
     end
   end
 

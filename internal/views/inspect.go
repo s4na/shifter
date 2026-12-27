@@ -49,6 +49,8 @@ func (r *Report) resolve() {
 	)
 	r.Needs = map[string]Requirements{}
 	seen := map[string]visit{}
+	collisions := map[string]bool{}
+	keys := keyIndex{}
 	var check func(string) bool
 	check = func(name string) bool {
 		if seen[name] != 0 {
@@ -82,6 +84,20 @@ func (r *Report) resolve() {
 			seen[name] = blocked
 			return false
 		}
+		if !node.walk(func(n Node) bool {
+			if n.Op != "merge" {
+				return true
+			}
+			_, ok := keys.outputKeys(n)
+			if !ok {
+				collisions[name] = true
+			}
+			return ok
+		}) {
+			seen[name] = blocked
+			return false
+		}
+		keys[name], _ = keys.outputKeys(node)
 		needs.Helpers = slices.Sorted(maps.Keys(helpers))
 		r.Needs[name] = needs
 		seen[name] = supported
@@ -90,7 +106,11 @@ func (r *Report) resolve() {
 	for _, name := range slices.Sorted(maps.Keys(r.Views)) {
 		if !check(name) {
 			delete(r.Views, name)
-			r.Issues = append(r.Issues, Issue{File: "app/views/" + name, Line: 1, Reason: "missing, unsupported or recursive partial"})
+			reason := "missing, unsupported or recursive partial"
+			if collisions[name] {
+				reason = "overlapping keys or incompatible builder roots"
+			}
+			r.Issues = append(r.Issues, Issue{File: "app/views/" + name, Line: 1, Reason: reason})
 		}
 	}
 }
@@ -98,6 +118,11 @@ func (r *Report) resolve() {
 func (n Node) walk(check func(Node) bool) bool {
 	if !check(n) {
 		return false
+	}
+	for _, part := range n.Parts {
+		if !part.walk(check) {
+			return false
+		}
 	}
 	for _, field := range n.Fields {
 		if !field.walk(check) {

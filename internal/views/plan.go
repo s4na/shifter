@@ -31,6 +31,8 @@ type Node struct {
 	Op       string              `json:"op"`
 	Path     []string            `json:"path,omitempty"`
 	Literal  json.RawMessage     `json:"literal,omitempty"`
+	Parts    []Node              `json:"parts,omitempty"`
+	Checks   [][]string          `json:"checks,omitempty"`
 	Fields   map[string]Node     `json:"fields,omitempty"`
 	Item     *Node               `json:"item,omitempty"`
 	Local    string              `json:"local,omitempty"`

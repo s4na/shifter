@@ -10,6 +10,7 @@ require "active_support/core_ext/string/inflections"
 class RouteReader
   include RouteRedirects
   include RackReplies
+  include RouteSegments
 
   FILE = "config/routes.rb"
   VERBS = %i[get post put patch delete options head].freeze
@@ -31,6 +32,7 @@ class RouteReader
     @rack = {}
     @replies = {}
     @lines = []
+    @numeric = {}
     @routes = []
     @named_paths = {}
     @issues = []
@@ -46,7 +48,7 @@ class RouteReader
         issue(call.location.start_line, "expected Rails.application.routes.draw")
       end
     end
-    @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
+    @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i), i) }
     paths = standard_helpers(program)
     { routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
   end
@@ -111,21 +113,6 @@ class RouteReader
     end
   end
 
-  # Recognize just this one grammar. Never compile an application's regexp.
-  WHOLE_SEGMENT = %r{[^/]+}
-
-  def scope_constraints(node)
-    pair = node.elements.first
-    if node.elements.one? && pair.is_a?(Prism::AssocNode) && pair.value.is_a?(Prism::RegularExpressionNode) &&
-        pair.value.slice == '%r{[^/]+}'
-      key = literal(pair.key)
-      if key.is_a?(Symbol) && key.match?(/\A[a-zA-Z_]\w*\z/) && !%i[controller action format].include?(key)
-        return { key => WHOLE_SEGMENT }
-      end
-    end
-    literal(node)
-  end
-
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
     options = {}
@@ -157,14 +144,7 @@ class RouteReader
     if options.key?(:format) && options[:format] != false
       raise RouteSyntaxError, "explicit format constraint"
     end
-    if options.key?(:constraints)
-      values = options[:constraints]
-      if values.is_a?(Hash) && values.values == [WHOLE_SEGMENT]
-        raise RouteSyntaxError, "expected format: false for segment" unless options[:format] == false
-      elsif !values.is_a?(Hash) || values.keys != [:format] || !extension?(values[:format])
-        raise RouteSyntaxError, "expected a single literal format constraint"
-      end
-    end
+    check_constraints(options)
     check_defaults(options[:defaults]) if options.key?(:defaults)
     [args, options]
   end
@@ -205,6 +185,8 @@ class RouteReader
       @mapper.public_send(name, *args, **options) { visit(call.block.body, collections: allow) }
     else
       @mapper.public_send(name, *args, **options)
+      digits = options.fetch(:constraints, {}).select { |_, value| value == DIGITS }.keys
+      (first...@set.routes.size).each { |i| @numeric[i] = digits } if digits.any?
     end
     # Child declarations already marked their own routes, including those
     # declared before the default resource routes.
@@ -231,17 +213,11 @@ class RouteReader
     candidate.omitted.each { |node| issue(node.location.start_line, "untranslated resource sibling") }
   end
 
-  def mixed_segment?(path)
-    path.split("/").any? do |part|
-      part.match?(/[:*]/) && !part.match?(/\A[:*][a-zA-Z_]\w*\z/)
-    end
-  end
-
   def extension?(value)
     (value.is_a?(String) || value.is_a?(Symbol)) && value.to_s.match?(/\A[A-Za-z0-9_]+\z/)
   end
 
-  def record(route, line)
+  def record(route, line, route_index)
     spec = route.path.spec.to_s
     path = spec.delete_suffix("(.:format)")
     style = spec == path ? "rails-no-format" : "rails"
@@ -290,7 +266,8 @@ class RouteReader
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
-    remember_path(route.name, path) if defaults.empty? && !extension
+    digits = digit_segments(route, path, @numeric.fetch(route_index, []))
+    remember_path(route.name, path) if defaults.empty? && !extension && digits.empty?
     if rack
       name = "rack:#{@replies.size}"
       @replies[name] = rack
@@ -298,6 +275,7 @@ class RouteReader
     verbs.each do |method|
       row = { method:, path:, target: name || redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
+      row[:digits] = digits unless digits.empty?
       if alternatives
         row[:extensions] = alternatives
       elsif extension

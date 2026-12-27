@@ -31,7 +31,7 @@ var railsRouterSource string
 var railsRouter = template.Must(template.New("routes").Parse(railsRouterSource))
 
 type routerFeatures struct {
-	Styles, Actions, Prefixes, Extensions, Alternatives bool
+	Styles, Actions, Prefixes, Extensions, Alternatives, Digits bool
 }
 
 // Inspect selects either explicit table discovery or a reversible route registry.
@@ -162,6 +162,10 @@ func emitGoRoutes(entries []routes.Route) ([]byte, error) {
 			}
 			fmt.Fprintf(&out, "mux.extension = %q\n", value)
 		}
+		if len(r.Digits) > 0 {
+			options.Digits = true
+			fmt.Fprintf(&out, "mux.digits = %#v\n", r.Digits)
+		}
 		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
 	// Preserve the literal two-argument Handle calls used in route inventories.
@@ -222,6 +226,9 @@ func railsSource(entries []routes.Route) ([]byte, error) {
 		}
 		// A dot within a Go wildcard belongs to the value, not a format suffix.
 		var constraints []string
+		for _, key := range r.Digits {
+			constraints = append(constraints, key+": /[0-9]+/")
+		}
 		if r.Extension != "" {
 			constraints = append(constraints, "format: "+rubyString(r.Extension))
 		} else if len(r.Extensions) != 0 {

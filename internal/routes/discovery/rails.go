@@ -6,6 +6,7 @@ import (
 
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/collection"
+	"github.com/s4na/shifter/internal/routes/segments"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
@@ -31,5 +32,5 @@ func Rails(root string) (routes.Registry, error) {
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	return ruby.Parse[routes.Registry]("Rails route analysis", collection.Source()+"\n"+redirects+"\n"+rack+"\n"+railsScript, files[file])
+	return ruby.Parse[routes.Registry]("Rails route analysis", collection.Source()+"\n"+segments.Source()+"\n"+redirects+"\n"+rack+"\n"+railsScript, files[file])
 }

@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	{{- if .Digits}}
+	"slices"
+	{{- end}}
 	"strings"
 )
 
@@ -33,6 +36,9 @@ type router struct {
 	{{- if .Extensions}}
 	extension string
 	{{- end}}
+	{{- if .Digits}}
+	digits []string
+	{{- end}}
 }
 
 func (mux *router) Handle(pattern string, handler http.Handler) {
@@ -55,6 +61,10 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			} else if mux.style == "go" {
 				parts[i] = "([^/]+)"
 				{{- end}}
+			{{- if .Digits}}
+			} else if slices.Contains(mux.digits, name) {
+				parts[i] = "([0-9]+)"
+			{{- end}}
 			} else {
 				parts[i] = "([^/.]+)"
 			}
@@ -95,6 +105,9 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 	e.path = regexp.MustCompile("^" + strings.Join(parts, "/") + "$")
 	{{- end}}
 	mux.entries = append(mux.entries, e)
+	{{- if .Digits}}
+	mux.digits = nil
+	{{- end}}
 }
 
 func (mux *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {

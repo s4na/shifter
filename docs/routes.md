@@ -143,6 +143,14 @@ The report records how the original route interprets dots in `path_style`.
 | `rails-no-format` | The Rails route has no optional extension, as with `format: false`. A dot still prevents a match on a regular `:id`, while `*path` keeps the whole value. |
 | `go` | A wildcard such as `{id}` keeps `a.b.c` as a single value through Rails and back. |
 
+An endpoint can restrict one or more whole parameters to ASCII digits with
+`constraints: { band: /\d+/, id: /[0-9]+/ }`. The report lists their names
+in `digits`. Both routers check the encoded path, so leading zeros survive
+and a percent-encoded digit does not match. Other regular expressions,
+constraints on a missing segment and numeric constraints on resources need
+review. A literal prefix such as `~:id` is supported on an unconstrained
+parameter. The prefix is required and is excluded from its value.
+
 A literal Rails constraint such as `constraints: { format: :json }` on a
 route or scope sets `extension` to `json` if the suffix is optional.
 For `/bins/:id`, both `/bins/7` and `/bins/7.json` match. A different

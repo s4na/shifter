@@ -92,6 +92,26 @@ end`)
 	}
 }
 
+func TestRailsSegmentConstraints(t *testing.T) {
+	registry, err := Rails(railsFixture(t, `Rails.application.routes.draw do
+  get "/grades/:key", to: "rows#show", constraints: { key: /\d+/, format: :json }, as: :grade
+  get "/p/:key", to: "rows#show", constraints: { key: /\d*/ }
+  get "/q/:key", to: "rows#show", constraints: { key: /\d+/i }
+  get "/r/:key", to: "rows#show", constraints: { missing: /\d+/ }
+  get "/s/:key", to: "rows#show", constraints: { key: /#{raise}/ }
+  get "/t/~:key", to: "rows#show", constraints: { key: /\d+/ }
+  get "/u/:key-:next", to: "rows#show"
+  get "/v/~:key", to: "rows#show"
+end`))
+	if err != nil || len(registry.Issues) != 6 || len(registry.Routes) != 2 {
+		t.Fatal(registry, err)
+	}
+	if len(registry.NamedPaths) != 0 || registry.Routes[0].Extension != "json" ||
+		!reflect.DeepEqual(registry.Routes[0].Digits, []string{"key"}) || registry.Routes[1].Path != "/v/~:key" {
+		t.Fatal(registry)
+	}
+}
+
 func TestRailsInputErrors(t *testing.T) {
 	dir := railsFixture(t, "Rails.application.routes.draw do")
 	if _, err := Rails(dir); err == nil {

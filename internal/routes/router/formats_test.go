@@ -23,6 +23,10 @@ func TestPathStyles(t *testing.T) {
   get "/notes/:id", to: "bins#show", constraints: { format: "json" }
   get "/free/:id", to: "bins#show"
   match "/preflight/:id", to: "bins#show", via: :options
+  get "/scales/:band/weights/:id", to: "bins#show", constraints: { band: /\d+/, id: /[0-9]+/ }
+  get "/meters/:id", to: "bins#show", format: false, constraints: { id: /\d+/ }
+  get "/meters/loose/:id", to: "bins#show"
+  get "/labels/~:id", to: "bins#show"
 end`)
 	gopkg := saveRouter(t, map[string][]byte{"server.go": []byte(`package server
 import "net/http"
@@ -142,6 +146,15 @@ func TestPaths(t *testing.T){
 		{"/tree/a/b.json", "200|a/b.json|html"},
 		{"/free/a.txt", "200|a|txt"},
 		{"/preflight/7.json", "200|7|json"},
+		{"/scales/01/weights/002.json", "200|002|json"},
+		{"/scales/red/weights/9", "404||"},
+		{"/scales/2/weights/9b", "404||"},
+		{"/scales/2/weights/%39", "404||"},
+		{"/meters/9", "200|9|"},
+		{"/meters/9.xml", "404||"},
+		{"/meters/loose/hi", "200|hi|"},
+		{"/labels/~abc.csv", "200|abc|csv"},
+		{"/labels/abc", "404||"},
 	} {
 		paths = append(paths, tc.path)
 		expected.WriteString(tc.result + "\n")

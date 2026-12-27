@@ -13,18 +13,22 @@ import (
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
-type healthEvidence struct {
+type frameworkEvidence struct {
 	// A key identifies a health registration even if its route is unsupported.
 	Routes  map[int]string    `json:"routes"`
 	Sources map[string]string `json:"sources"`
 	Locked  bool              `json:"locked"`
 }
 
-// The framework controller has no source file in a normal application.
-// Read the additional evidence only when a route actually refers to it.
-func healthInputs(dir *os.Root, registered []routes.Route, files map[string]string) (*healthEvidence, error) {
+// Redirect responses and the health controller both depend on the locked
+// framework version. Only health checks require the additional source scan.
+func frameworkInputs(dir *os.Root, registered []routes.Route, files map[string]string) (*frameworkEvidence, error) {
 	checks := map[int]string{}
+	hasRedirect := false
 	for i, r := range registered {
+		if strings.HasPrefix(r.Target, "redirect:") {
+			hasRedirect = true
+		}
 		if r.Target != endpoint.HealthTarget {
 			continue
 		}
@@ -34,15 +38,18 @@ func healthInputs(dir *os.Root, registered []routes.Route, files map[string]stri
 			checks[i] = err.Error()
 		}
 	}
-	if len(checks) == 0 {
+	if len(checks) == 0 && !hasRedirect {
 		return nil, nil
 	}
-	info := &healthEvidence{Routes: checks}
+	info := &frameworkEvidence{Routes: checks}
 	lock, err := source.OptionalFile(dir, "Gemfile.lock")
-	if err != nil || !supportsHealth(lock) {
+	if err != nil || !lockedFramework(lock) {
 		return info, err
 	}
 	info.Locked = true
+	if len(checks) == 0 {
+		return info, nil
+	}
 	scan := ruby.Scan{Suffix: ".rb", Optional: true, Skip: files}
 	info.Sources, err = scan.Read(dir, "app", "config", "lib")
 	if err != nil {
@@ -76,7 +83,7 @@ func supportedFramework(section, remote, revision, version string) bool {
 }
 
 // Inspect locked specs, not the Ruby dependency declarations or Bundler hooks.
-func supportsHealth(lock []byte) bool {
+func lockedFramework(lock []byte) bool {
 	var section, remote, revision string
 	var specs bool
 	versions := map[string]string{}

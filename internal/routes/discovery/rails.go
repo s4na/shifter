@@ -8,6 +8,9 @@ import (
 	"github.com/s4na/shifter/internal/source/ruby"
 )
 
+//go:embed redirects.rb
+var redirects string
+
 //go:embed rails.rb
 var railsScript string
 
@@ -24,5 +27,5 @@ func Rails(root string) (routes.Registry, error) {
 	if err != nil {
 		return routes.Registry{}, err
 	}
-	return ruby.Parse[routes.Registry]("Rails route analysis", railsScript, files[file])
+	return ruby.Parse[routes.Registry]("Rails route analysis", redirects+"\n"+railsScript, files[file])
 }

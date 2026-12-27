@@ -15,6 +15,8 @@ func (e Spec) MediaType() string {
 		return e.ContentType
 	}
 	switch e.Kind {
+	case RailsRedirect:
+		return "text/html; charset=UTF-8"
 	case "empty", RailsHealth:
 		return ""
 	case "text":

@@ -35,13 +35,14 @@ def samples
   controller = ActionController::Base.new
   controller.perform_caching = false
   [true, false].product([[], TILES.take(1), TILES]).each do |active, tiles|
+    extra = active ? [TILES.last] : nil
     gallery = Gallery.with_view_paths([File.join(ROOT, "app/views")],
-                                     { tags: %w[blue green], tiles: tiles, tile: TILES.first, active: active }, controller)
+                                     { tags: %w[blue green], tiles: tiles, extra: extra, tile: TILES.first, active: active }, controller)
     locals = tiles.size == 1 ? { full: true } : {}
-    %w[index board show detail visibility].each do |name|
+    %w[index board show detail visibility combined cached].each do |name|
       expected << JSON.parse(gallery.render(template: "tiles/#{name}", formats: [:json], locals: locals))
       cases << { view: "tiles/#{name}.json.jbuilder",
-                inputs: { "local_assigns"=>locals, "@tags"=>%w[blue green], "tile_count"=>tiles.size, "@tiles"=>tiles, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
+                inputs: { "local_assigns"=>locals, "@tags"=>%w[blue green], "tile_count"=>tiles.size, "@tiles"=>tiles, "@extra"=>extra, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
     end
   end
   [cases, expected]

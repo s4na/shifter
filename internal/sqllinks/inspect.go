@@ -11,8 +11,9 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/flows"
-	"github.com/s4na/shifter/internal/layers"
+	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/catalog"
 )
 
 type Report struct {
@@ -62,9 +63,9 @@ type Read struct {
 
 // Inspect reads only two explicit packages and their module declarations.
 // It does not run the Go toolchain, import dependencies or execute SQL.
-func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, parts map[string]layers.Inspection) (Report, error) {
+func Inspect(root, sqlRoot string, pkg *source.GoPackage, plans []flows.Flow, parts map[string]plan.Inspection) (Report, error) {
 	r := Report{Links: []Link{}, Reads: []Read{}, Issues: []Issue{}}
-	c, ok := statements(parts)
+	c, ok := catalog.New(parts)
 	if !ok {
 		return r, fmt.Errorf("expected Go query and mutation reports")
 	}
@@ -203,8 +204,8 @@ func (s *scanner) link(p callPath, c *ast.CallExpr) bool {
 	}
 	calls = append(calls, s.describe(c, db.GoPackage, fn))
 	for _, op := range db.ops[fn] {
-		entry := Link{Binding: p.flow.Binding, Hook: p.hook.Key, Calls: calls, Layer: op.layer, Name: op.name,
-			Statement: position(db.GoPackage, op.call.Pos()), Inputs: s.inputs(p, c, fn, op)}
+		entry := Link{Binding: p.flow.Binding, Hook: p.hook.Key, Calls: calls, Layer: op.Layer, Name: op.Name,
+			Statement: position(db.GoPackage, op.Call.Pos()), Inputs: s.inputs(p, c, fn, op)}
 		s.report.Links = append(s.report.Links, entry)
 		if read, ok := s.read(p, c, fn, op); ok {
 			s.report.Reads = append(s.report.Reads, read)

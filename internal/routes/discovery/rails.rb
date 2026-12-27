@@ -27,6 +27,7 @@ class RouteReader
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @redirects = {}
+    @extensions = {}
     @rack = {}
     @replies = {}
     @lines = []
@@ -188,6 +189,9 @@ class RouteReader
         (!call.block && SCOPES.include?(name))
       raise RouteSyntaxError, "unsupported route block"
     end
+    if (candidate = CollectionRedirect.new.read(call))
+      return collection_redirect(candidate, line)
+    end
     args, options = arguments(call)
     first = @set.routes.size
     if call.block
@@ -200,6 +204,24 @@ class RouteReader
     (first...@set.routes.size).each { |i| @lines[i] ||= line }
   rescue ArgumentError, TypeError, NoMethodError
     abort "#{FILE}:#{line}: invalid route declaration"
+  end
+
+  # Ask the mapper to expand only the independent collection path. One
+  # literal stands in for the extension while resolving outer scopes. Keep
+  # the complete allowlist on this endpoint, never on the parent or siblings.
+  def collection_redirect(candidate, line)
+    endpoint = redirect_endpoint(candidate.destination)
+    @extensions[endpoint] = candidate.extensions
+    first = @set.routes.size
+    @mapper.resources(candidate.resource, path: candidate.path, only: []) do
+      @mapper.collection do
+        @mapper.get(candidate.segment, to: endpoint, constraints: { format: candidate.extensions.first })
+      end
+    end
+    abort "#{FILE}:#{line}: ambiguous collection expansion" unless @set.routes.size == first + 1
+    @lines[first] = candidate.line
+    issue(line, "resource member constraint needs review")
+    candidate.omitted.each { |node| issue(node.location.start_line, "untranslated resource sibling") }
   end
 
   def mixed_segment?(path)
@@ -241,6 +263,11 @@ class RouteReader
     # A scope can have a format constraint without a suffix (for example
     # a root route). That is a request constraint, not a path requirement.
     extension = route.path.requirements[:format]
+    alternatives = @extensions[route.app.app] if redirect
+    if alternatives && (route.segment_keys != [:format] || extension != alternatives.first ||
+        !FIXED_PATH.match?(path) || route.path.requirements.keys != [:format])
+      return issue(line, "expected an independent collection path")
+    end
     if !route.constraints.empty? || extension && (style != "rails" || !extension?(extension))
       return issue(line, "unsupported request or format constraint")
     end
@@ -264,7 +291,11 @@ class RouteReader
     verbs.each do |method|
       row = { method:, path:, target: name || redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
-      row[:extension] = extension.to_s if extension
+      if alternatives
+        row[:extensions] = alternatives
+      elsif extension
+        row[:extension] = extension.to_s
+      end
       @routes << row
     end
   rescue RouteSyntaxError => error

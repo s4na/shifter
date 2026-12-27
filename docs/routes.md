@@ -224,6 +224,42 @@ This assumes root deployment, standard Rails routing and no pending flash
 changes. Custom middleware, controller redirects and other blocks are out
 of scope.
 
+### Redirect a collection without reading a member ID
+
+A collection can have a fixed path even when individual records use a
+custom ID constraint. For example, this GET does not need a ticket number.
+
+```ruby
+resources :tickets, only: :show, constraints: { id: TicketRules::NUMBER, format: /text|rss/ } do
+  collection do
+    get "window", to: redirect("/entrance")
+  end
+end
+```
+
+Shifter records one route with `extensions: ["text", "rss"]`. GET and
+HEAD match `/tickets/window`, `/tickets/window.text` and `/tickets/window.rss`.
+Other suffixes, including `.RSS`, fall through to the next route. Review
+`issues` for the parent and each omitted sibling. Use `--partial` only
+after checking for conflicts and access controls.
+
+The reader looks for the first declaration in a single `collection`
+block under `resources`. It requires a fixed GET and destination, a
+constant reference for the ID constraint and no path parameters except
+the optional format. The format list must contain 2 to 16 distinct words,
+each with up to 64 ASCII letters, digits or underscores. It reads these
+words without evaluating the constant or the source regexp. A competing
+route, a dynamic sibling or another constraint can prevent extraction.
+
+```sh
+go test -count=1 ./internal/app -run '^TestCollectionRedirectRoundTrip$'
+```
+
+Expect `ok`. The [synthetic test](../internal/app/collection_redirect_test.go)
+tries 16 GET and HEAD requests with two different ID rules. It compares
+the original Rails responses with Go and restored Rails, including the
+fallback route, status, Location and body.
+
 ## Connect Go handlers
 
 Add `router.go` as a separate package. Pass a resolver to `shifted.Bind`.
@@ -282,7 +318,9 @@ unknown middleware unimplemented. Review all issues before using partial output.
   declarations with an isolated Action Dispatch router. Supported declarations
   include standard `resources`, `resource`, `namespace`, `scope`, `member` and
   `collection`. Custom inflections, API-only settings, named URL helpers, mount
-  points and regular expression constraints are not transferred.
+  points and general regular expression constraints are outside this support.
+  The reader recognizes the whole-segment form above and the limited
+  [collection format list](#redirect-a-collection-without-reading-a-member-id).
 - For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
   current build settings. It follows direct registration calls, constant string
   concatenation and loops over fixed slices. It assumes routers defined in

@@ -76,6 +76,9 @@ func bind(p Plan, partial, project bool) ([]routes.Route, error) {
 	key := func(r routes.Route) string { b, _ := json.Marshal(r); return string(b) }
 	indices := map[string][]int{}
 	for i, e := range p.Endpoints {
+		if len(e.PathChecks) > 0 && p.Origin != "go" {
+			return nil, fmt.Errorf("path checks require a Go source")
+		}
 		if e.Kind == "exec" && p.Origin != "go" || e.Kind == "write" && p.Origin != "rails" {
 			return nil, fmt.Errorf("write mapping does not match source language")
 		}

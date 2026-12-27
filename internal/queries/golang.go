@@ -1,11 +1,6 @@
 package queries
 
 import (
-	"fmt"
-	"go/ast"
-	"go/constant"
-	"go/token"
-	"go/types"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -14,100 +9,25 @@ import (
 )
 
 // Go extracts individual constant SQLite SELECT calls from a single package.
-// External packages remain unresolved. Local Go constants are resolved across
-// files without loading modules or executing the target package.
 func Go(root string) (Report, error) {
-	pos := token.NewFileSet()
-	files, err := source.GoFiles(root, pos)
+	methods := []string{"Query", "QueryRow", "QueryContext", "QueryRowContext"}
+	calls, issues, err := source.SQLCalls(root, methods, func(sql string, binds int) string {
+		if !sqliteSelect(sql, binds) {
+			return "expected one supported SQLite SELECT with matching anonymous parameters"
+		}
+		return ""
+	})
 	if err != nil {
 		return Report{}, err
 	}
-	info := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
-	conf := types.Config{Error: func(error) {}}
-	conf.Check("input", pos, files, &info)
-	names := map[string]bool{}
-	out := Report{Queries: []Query{}, Issues: []Issue{}}
-	direct := map[ast.Expr]bool{}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			name := "init"
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				name = fn.Name.Name
-			}
-			ast.Inspect(decl, func(node ast.Node) bool {
-				switch n := node.(type) {
-				case *ast.SelectorExpr:
-					if queryMethod(n.Sel.Name) && !direct[n] {
-						p := pos.PositionFor(n.Pos(), false)
-						out.Issues = append(out.Issues, Issue{p.Filename, p.Line, "indirect query method"})
-					}
-				case *ast.CallExpr:
-					sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
-					if !ok || !queryMethod(sel.Sel.Name) {
-						return true
-					}
-					direct[sel] = true
-					p := pos.PositionFor(n.Pos(), false)
-					q, reason := goQuery(n, sel.Sel.Name, info.Types)
-					if reason != "" {
-						out.Issues = append(out.Issues, Issue{p.Filename, p.Line, reason})
-						return true
-					}
-					q.File, q.Line = p.Filename, p.Line
-					q.Name = uniqueName(names, name)
-					out.Queries = append(out.Queries, q)
-				}
-				return true
-			})
-		}
+	out := Report{Queries: []Query{}, Issues: issues}
+	for _, c := range calls {
+		out.Queries = append(out.Queries, Query{
+			Name: c.Name, File: c.File, Line: c.Line, SQL: c.SQL, Args: c.Args,
+			Single: strings.HasPrefix(c.Method, "QueryRow"),
+		})
 	}
 	return out, nil
-}
-
-func queryMethod(name string) bool {
-	switch name {
-	case "Query", "QueryRow", "QueryContext", "QueryRowContext":
-		return true
-	}
-	return false
-}
-
-func uniqueName(used map[string]bool, base string) string {
-	name := base
-	for i := 2; used[name]; i++ {
-		name = fmt.Sprintf("%s_%d", base, i)
-	}
-	used[name] = true
-	return name
-}
-
-func goQuery(c *ast.CallExpr, method string, exprs map[ast.Expr]types.TypeAndValue) (Query, string) {
-	idx := 0
-	if strings.HasSuffix(method, "Context") {
-		idx++
-	}
-	if len(c.Args) <= idx || c.Ellipsis.IsValid() {
-		return Query{}, "missing SQL or dynamic argument list"
-	}
-	val := exprs[c.Args[idx]].Value
-	if val == nil || val.Kind() != constant.String {
-		return Query{}, "SQL must be a constant string"
-	}
-	args := c.Args[idx+1:]
-	sql := constant.StringVal(val)
-	if !sqliteSelect(sql, len(args)) {
-		return Query{}, "expected one supported SQLite SELECT with matching anonymous parameters"
-	}
-	q := Query{SQL: sql, Single: strings.HasPrefix(method, "QueryRow"), Args: make([]string, len(args))}
-	used := map[string]bool{}
-	for i, x := range args {
-		label := fmt.Sprintf("arg%d", i+1)
-		if id, ok := ast.Unparen(x).(*ast.Ident); ok && id.Name != "nil" && id.Name != "true" && id.Name != "false" && exprs[x].Value == nil {
-			label = id.Name
-		}
-		q.Args[i] = uniqueName(used, label)
-	}
-	return q, ""
 }
 
 // Recognize a deliberately narrow SQL vocabulary. Never split at placeholders

@@ -8,11 +8,16 @@ class RailsReplies
     index = ControllerIndex.new(files)
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
-      _, methods, visible = index.lookup(controller)
+      _, methods, visible, @review = index.lookup(controller)
+      start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
         @action = key
         scan(action.body)
+      end
+      if @review && @responses.length > start
+        source, declaration = @review
+        issue(declaration, "review controller declarations before using these responses", source)
       end
     rescue Unsupported => error
       issue(node, error.message)
@@ -50,8 +55,8 @@ class RailsReplies
     node.compact_child_nodes.each { |child| scan(child, responder) }
   end
 
-  def issue(node, reason)
-    @issues << { file: @file, line: node.location.start_line, column: node.location.start_column + 1,
+  def issue(node, reason, file = @file)
+    @issues << { file:, line: node.location.start_line, column: node.location.start_column + 1,
                  controller: @controller, reason: }
   end
 
@@ -64,6 +69,7 @@ class RailsReplies
     else raise Unsupported, "dynamic redirect"
     end
     line, column = node.location.start_line, node.location.start_column + 1
+    reply[:review_declarations] = true if @review
     @responses << reply.merge(file: @file, line:, column:, controller: @controller, action: @action,
                               key: "#{@file}:#{line}:#{column}")
   rescue Unsupported, JSON::JSONError, EncodingError => error

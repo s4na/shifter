@@ -60,6 +60,11 @@ editing the input.
   when their definitions are among the controller inputs.
   Each reported `key` identifies the file, line and byte column.
   Review the controller and action. A call site can be unreachable.
+- A known override excludes the controller. Other unfamiliar declarations
+  leave response candidates marked `review_declarations`. Check `issues`
+  for the first such file and line per affected controller, including
+  local parents or modules. Review all custom declarations and use
+  `--partial` only if the original response methods still apply.
 - `head` needs a constant status. Pass the selected format as
   `HeadFormat` (`html`, `json` or `text`) except for 204, 205 and 304.
   `render plain:` accepts a fixed UTF-8 string. `render json:` accepts

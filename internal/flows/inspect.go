@@ -34,10 +34,13 @@ type Flow struct {
 }
 
 type Hook struct {
-	Key    string `json:"key"`
-	End    string `json:"end"`
-	Kind   string `json:"kind"`
-	Result string `json:"result,omitempty"`
+	// Responder is an optional local declaration the caller may implement
+	// once in place of individual finish hooks. Its body remains manual.
+	Responder string `json:"responder,omitempty"`
+	Key       string `json:"key"`
+	End       string `json:"end"`
+	Kind      string `json:"kind"`
+	Result    string `json:"result,omitempty"`
 }
 
 type Step struct {
@@ -163,6 +166,6 @@ func (b *builder) at(pos token.Pos) string {
 
 func (b *builder) hook(kind string, start, end token.Pos, result string) string {
 	key := b.at(start)
-	b.flow.Hooks = append(b.flow.Hooks, Hook{key, b.at(end), kind, result})
+	b.flow.Hooks = append(b.flow.Hooks, Hook{Key: key, End: b.at(end), Kind: kind, Result: result})
 	return key
 }

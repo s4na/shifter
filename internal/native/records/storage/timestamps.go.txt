@@ -1,0 +1,84 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+var ormTimestamps = []string{"created_at", "created_on", "updated_at", "updated_on"}
+
+func ormTimestamp(key string) bool { return slices.Contains(ormTimestamps, key) }
+
+// Bulk writes use the database clock. Within a statement, all automatic
+// columns see the same instant on both databases.
+func (r *relation) dbTime() string {
+	if r.v.dialect == "mysql" {
+		return "CURRENT_TIMESTAMP(6)"
+	}
+	return "STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')"
+}
+
+// Insert timestamps never replace creation times on conflict. Evaluate
+// null-safe comparisons before MySQL applies the requested assignments
+// left to right. An unmatched association must never touch another row.
+func (r *relation) conflictTimes(columns []string, skip map[string]bool) ([]string, []any) {
+	mysql := r.v.dialect == "mysql"
+	var tests, sets []string
+	var params []any
+	for _, column := range columns {
+		if mysql {
+			tests = append(tests, column+" <=> VALUES("+column+")")
+		} else {
+			tests = append(tests, column+" IS excluded."+column)
+		}
+	}
+	for _, key := range []string{"updated_at", "updated_on"} {
+		if _, ok := r.model.columns[key]; !ok || skip[key] {
+			continue
+		}
+		ormCheck(!strings.EqualFold(key, r.model.pk) && !strings.EqualFold(key, r.scope))
+		field := ormQuote(key)
+		keep := strings.Join(tests, " AND ")
+		if mysql && r.scope != "" {
+			keep = "NOT (" + ormQuote(r.scope) + " <=> ?) OR (" + keep + ")"
+			params = append(params, r.scopeValue)
+		}
+		sets = append(sets, field+" = CASE WHEN "+keep+" THEN "+field+" ELSE "+r.dbTime()+" END")
+	}
+	return sets, params
+}
+
+// Individual updates use the application clock and the declared precision.
+// Keep the loaded row in sync with the values sent to the database.
+func (r *relation) updateTimes(x *object, keys []string, values map[string]any) []string {
+	now := time.Now().UTC()
+	for _, key := range []string{"updated_at", "updated_on"} {
+		if _, loaded := x.attrs.Data[key]; !loaded {
+			continue
+		}
+		if _, changed := values[key]; changed {
+			continue
+		}
+		ormCheck(!strings.EqualFold(key, r.model.pk))
+		values[key] = ormTimeValue(now, r.model.columns[key])
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+func ormTimeValue(stamp time.Time, typ string) string {
+	if typ == "DATE" {
+		return stamp.Format("2006-01-02")
+	}
+	precision := 6
+	if head, tail, sized := strings.Cut(typ, "("); sized && (head == "DATETIME" || head == "TIMESTAMP") {
+		ormCheck(len(tail) == 2 && tail[0] >= '0' && tail[0] <= '6' && tail[1] == ')')
+		precision = int(tail[0] - '0')
+	}
+	layout := "2006-01-02 15:04:05"
+	if precision > 0 {
+		layout += "." + strings.Repeat("9", precision)
+	}
+	return stamp.Format(layout)
+}

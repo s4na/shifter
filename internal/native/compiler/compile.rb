@@ -3,6 +3,7 @@ require "active_support/inflector"
 class APICompiler
   include Syntax
   include Declarations
+  include APIScope
 
   API = "ActionController::API"
   RECORD = "ActiveRecord::Base"
@@ -25,21 +26,24 @@ class APICompiler
   def compile(files, actions)
     @types, @parents, @methods, @values, @filters, @accessors = {}, {}, {}, {}, {}, {}
     @registrations, @enclosing, @links = [], {}, {}
+    @scoped, @omitted, @abstract = !actions.nil?, {}, {}
     files.sort.each do |_, source|
       parsed = Prism.parse(source)
       reject(nil, "invalid Ruby source") unless parsed.success? && parsed.source.source.encoding == Encoding::UTF_8
       statements(parsed.value.statements).each { |node| collect(node, "") }
     end
     @types.each_key { |owner| resolve_parent(owner) }
+    isolate_framework if @scoped
+    identify_abstract_records if @scoped
     @types.each_key do |owner|
       reject(@types[owner], "record inheritance is unsupported") if model?(@parents[owner])
     end
     @instance_methods = @methods.keys.reject { |_, static, _| static }.map(&:last)
-    @records = @parents.value?(RECORD)
-    order = @types.keys.sort_by { |owner| lineage(owner).size }
+    @records = @types.keys.any? { |owner| model?(owner) }
+    order = (@types.keys - @omitted.keys).sort_by { |owner| lineage(owner).size }
     order.each { |owner| register("define", owner, quote(@parents.fetch(owner))) }
     order.each { |owner| install(owner, statements(@types[owner].body)) }
-    actions.each { |binding, owner| action(binding, owner) }
+    actions&.each { |binding, owner| action(binding, owner) }
     code = @methods.map.with_index do |((owner, static, key), (node, visible)), i|
       identifier = "nativeMethod#{i}"
       register("method", owner, "#{quote(key)}, #{static}, #{visible}, #{identifier}")
@@ -55,15 +59,19 @@ class APICompiler
     scope = owner
     until scope.empty?
       full = "#{scope}::#{label}"
+      check_boundary(node, full)
       return full if @types.key?(full) || @values.key?(full)
       scope = @enclosing.fetch(scope).delete_suffix("::")
     end
     lineage(owner).drop(1).each do |base|
       full = "#{base}::#{label}"
+      check_boundary(node, full)
       return full if @types.key?(full) || @values.key?(full)
     end
     # Framework and adapter exception classes may only appear in a rescue.
-    return label if exception || @types.key?(label) || BUILTINS.include?(label)
+    check_boundary(node, label)
+    return label if exception && (!@scoped || EXCEPTIONS.include?(label))
+    return label if @types.key?(label) || BUILTINS.include?(label)
     reject(node, "unresolved constant")
   end
 
@@ -212,6 +220,10 @@ class APICompiler
     klass = node.is_a?(Prism::ClassNode)
     reject(node, "expected a class or module") unless klass || node.is_a?(Prism::ModuleNode)
     owner = prefix + constant_name(node.constant_path)
+    if @scoped && @enclosing[owner] == prefix && namespace?(@types[owner]) && namespace?(node)
+      statements(node.body).each { |member| collect(member, "#{owner}::") }
+      return
+    end
     if @types.key?(owner) || @values.key?(owner) || BUILTINS.include?(owner) || owner == API || owner == "Module"
       reject(node, "duplicate or reserved class")
     end
@@ -248,14 +260,14 @@ class APICompiler
       result << owner
       owner = @parents.fetch(owner)
     end
-    unless ["", "Module", API, RECORD, "StandardError"].include?(owner)
+    unless ["", "Module", API, RECORD, "StandardError"].include?(owner) || (@scoped && FRAMEWORK.include?(owner))
       reject(@types[result.last], "unresolved parent") unless result.empty?
     end
     result << owner
   end
 
   def model?(owner)
-    @types.key?(owner) && lineage(owner).last == RECORD
+    @types.key?(owner) && !@abstract.key?(owner) && lineage(owner).last == RECORD
   end
 
   def controller?(owner)
@@ -288,7 +300,7 @@ end
 
 begin
   files, actions = JSON.parse(STDIN.read)
-  puts JSON.generate(APICompiler.new.compile(files || {}, actions || {}))
+  puts JSON.generate(APICompiler.new.compile(files || {}, actions))
 rescue Unsupported => error
   abort error.message
 end

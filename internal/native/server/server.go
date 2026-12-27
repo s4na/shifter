@@ -23,10 +23,17 @@ var mainSource []byte
 //go:embed mysql.go.txt
 var mysql []byte
 
-func Files() map[string][]byte {
+//go:embed bootstrap.go.txt
+var bootstrap []byte
+
+func Files(schema []byte) map[string][]byte {
 	out := map[string][]byte{"go.mod": module, "go.sum": sums, "main.go": mainSource, "mysql.go": mysql}
 	for _, module := range []map[string][]byte{engine.Files(), records.Files(), services.Files(), values.Files()} {
 		maps.Copy(out, module)
+	}
+	if len(schema) > 0 {
+		out["schema.sql"] = schema
+		out["bootstrap.go"] = bootstrap
 	}
 	return out
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/s4na/shifter/internal/gorails"
 	"github.com/s4na/shifter/internal/native/compiler"
+	"github.com/s4na/shifter/internal/native/schema"
 	"github.com/s4na/shifter/internal/native/server"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/discovery"
@@ -58,7 +59,11 @@ func ToGo(input string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := server.Files()
+	ddl, err := compileSchema(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := server.Files(ddl)
 	out["shifter-native.json"] = fmt.Appendf(nil, "{\"format\":\"shifter-native-v1\",\"target\":\"to-go\",\"routes\":%d}\n", len(registry.Routes))
 	for file, data := range mux {
 		out["shifted/"+file] = data
@@ -115,4 +120,16 @@ func bind(registry routes.Registry) (string, map[string]string, error) {
 	}
 	out.WriteString("}\n")
 	return out.String(), actions, nil
+}
+
+func compileSchema(dir *os.Root) ([]byte, error) {
+	const file = "db/schema.rb"
+	files, err := (ruby.Scan{Suffix: ".rb", Optional: true}).Read(dir, file)
+	if err != nil {
+		return nil, err
+	}
+	if source, ok := files[file]; ok {
+		return schema.Compile(source)
+	}
+	return nil, nil
 }

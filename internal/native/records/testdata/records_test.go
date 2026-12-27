@@ -258,6 +258,7 @@ func TestTransactions(t *testing.T) {
 
 func TestMySQLStatements(t *testing.T) {
 	c := fixture(t)
+	c.v.ormColumns(c.v.models["Tag"])
 	c.v.dialect = "mysql"
 	tags := &relation{v: c.v, model: c.v.models["Tag"], scope: "room", scopeValue: int64(8)}
 	attrs := hash("code", "x", "caption", "side")
@@ -274,4 +275,108 @@ func TestMySQLStatements(t *testing.T) {
 	equal(t, p, []any{int64(8)})
 	equal(t, ormValue([]byte("1"), "TINYINT", true), true)
 	equal(t, ormValue([]byte("1"), "TINYINT", false), int64(1))
+}
+
+func TestAutomaticTimestamps(t *testing.T) {
+	c := fixture(t)
+	if _, err := c.v.db.Exec(`
+		CREATE TABLE readings (
+			id INTEGER PRIMARY KEY, quantity INTEGER,
+			created_at DATETIME(6) NOT NULL, updated_at DATETIME(6) NOT NULL,
+			created_on DATE NOT NULL, updated_on DATE NOT NULL
+		)`); err != nil {
+		t.Fatal(err)
+	}
+	c.v.model("Reading", "readings", "id")
+	m := klass("Reading")
+	id := int64(1)
+	row := hash("id", id, "quantity", nil)
+	c.call(m, "insert", row)
+	x := c.call(m, "find", id)
+	created := c.call(x, "created_at").(string)
+	if _, err := time.Parse("2006-01-02 15:04:05.000", created); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, c.call(x, "updated_at"), created)
+	equal(t, c.call(x, "created_on"), created[:10])
+	equal(t, c.call(x, "updated_on"), created[:10])
+	const old = "2001-01-01 01:02:03"
+	c.call(x, "update!", hash("updated_at", old, "updated_on", "2001-01-01"))
+	c.call(x, "update!", hash("quantity", nil))
+	opts := hash(sym("update_only"), array(sym("quantity")))
+	c.call(m, "upsert", row, opts)
+	c.call(m, "insert", row)
+	c.call(x, "reload")
+	equal(t, c.call(x, "updated_at"), old)
+	equal(t, c.call(x, "updated_on"), "2001-01-01")
+	change := hash("id", id, "quantity", int64(8), "updated_at", old)
+	c.call(m, "upsert", change, opts)
+	c.call(x, "reload")
+	equal(t, c.call(x, "created_at"), created)
+	equal(t, c.call(x, "quantity"), int64(8))
+	if c.call(x, "updated_at") == old || c.call(x, "updated_on") == "2001-01-01" {
+		t.Fatal("upsert missed update times")
+	}
+	c.call(m, "upsert", change, hash(sym("update_only"), array(sym("quantity"), sym("updated_at"))))
+	c.call(x, "reload")
+	equal(t, c.call(x, "updated_at"), old)
+	c.call(x, "update!", hash("quantity", int64(9)))
+	updated := c.call(x, "updated_at").(string)
+	if updated == old {
+		t.Fatal("update! missed update time")
+	}
+	c.call(x, "reload")
+	equal(t, c.call(x, "updated_at"), updated)
+	equal(t, c.call(x, "created_at"), created)
+	c.call(m, "insert", hash("id", int64(2), "created_at", old, "updated_at", old))
+	y := c.call(m, "find", int64(2))
+	equal(t, c.call(y, "created_at"), old)
+	equal(t, c.call(y, "updated_at"), old)
+	expect(t, dbError, func() { c.call(m, "insert", hash("id", int64(3), "updated_at", nil)) })
+}
+
+func TestScopedMySQLTimestamps(t *testing.T) {
+	c := fixture(t)
+	c.v.dialect = "mysql"
+	model := c.v.models["Tag"]
+	model.columns = map[string]string{"room": "INT", "code": "TEXT", "caption": "TEXT", "created_at": "DATETIME(6)", "updated_at": "DATETIME(6)"}
+	r := &relation{v: c.v, model: model, scope: "room", scopeValue: int64(8)}
+	input := hash("code", "x", "caption", nil)
+	query, params := r.insertSQL(input, nil)
+	if strings.Count(query, "CURRENT_TIMESTAMP(6)") != 2 {
+		t.Fatal(query)
+	}
+	equal(t, params, []any{"x", nil, int64(8)})
+	query, params = r.insertSQL(input, array(sym("caption")))
+	if !strings.Contains(query, "ON DUPLICATE KEY UPDATE `updated_at` = CASE WHEN NOT (`room` <=> ?) OR (`caption` <=> VALUES(`caption`)) THEN `updated_at` ELSE CURRENT_TIMESTAMP(6) END, `caption` = IF(") {
+		t.Fatal(query)
+	}
+	equal(t, params, []any{"x", nil, int64(8), int64(8), int64(8), nil})
+	const old = "2001-01-01 01:02:03"
+	input.Put("updated_at", old)
+	query, params = r.insertSQL(input, array(sym("caption"), sym("updated_at")))
+	if strings.Contains(query, "CASE WHEN") || strings.Count(query, "CURRENT_TIMESTAMP(6)") != 1 {
+		t.Fatal(query)
+	}
+	equal(t, params, []any{"x", nil, old, int64(8), int64(8), nil, int64(8), old})
+}
+
+func TestUpdateNeedsOneMatchingPrimaryKey(t *testing.T) {
+	c := fixture(t)
+	if _, err := c.v.db.Exec(`
+		CREATE TABLE shelves (id INTEGER, slot INTEGER, note TEXT);
+		CREATE TABLE books (id INTEGER, slot INTEGER, note TEXT, PRIMARY KEY (id,slot));
+		CREATE TABLE pens (id INTEGER, slot INTEGER PRIMARY KEY, note TEXT);
+		INSERT INTO shelves VALUES (1,2,'first'),(1,3,'second');
+		INSERT INTO books SELECT * FROM shelves;
+		INSERT INTO pens SELECT * FROM shelves;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"shelves", "books", "pens"} {
+		c.v.model(table, table, "id")
+		row := c.call(klass(table), "find", int64(1))
+		expect(t, dbError, func() { c.call(row, "update!", hash("note", "changed")) })
+		equal(t, c.call(c.call(klass(table), "order", "slot"), "pluck", "note"), array("first", "second"))
+	}
 }

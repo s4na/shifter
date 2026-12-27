@@ -1,0 +1,87 @@
+package main
+
+import (
+	"database/sql"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestEmptySQLite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "new ?#%.db")
+	if err := initializeSQLite(path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm()&0077 != 0 {
+		t.Fatal("expected a private file")
+	}
+	if err := initializeSQLite(path); err == nil {
+		t.Fatal("accepted an existing database")
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeSQLite(link); err == nil {
+		t.Fatal("accepted a symlink")
+	}
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw"}
+	db, err := sql.Open("sqlite3", uri.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHandler(db, "sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(method, body, want string) {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, "/bins", strings.NewReader(body)))
+		if recorder.Code != 200 || recorder.Body.String() != want {
+			t.Fatalf("%d %q", recorder.Code, recorder.Body.String())
+		}
+	}
+	check("GET", "", "{\"names\":[]}")
+	check("POST", "brass", "{\"names\":[\"brass\"]}")
+	check("POST", "brass", "{\"names\":[\"brass\"]}")
+	check("GET", "", "{\"names\":[\"brass\"]}")
+	if _, err := db.Exec("INSERT INTO tags(bin_id) VALUES (100)"); err == nil {
+		t.Fatal("missing foreign key")
+	}
+	if _, err := db.Exec("INSERT INTO tags(bin_id) VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	var active bool
+	if err := db.QueryRow("SELECT active FROM tags").Scan(&active); err != nil || !active {
+		t.Fatal("missing default")
+	}
+}
+
+func TestSQLiteCompanions(t *testing.T) {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "new.db")
+		if err := os.WriteFile(path+suffix, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := initializeSQLite(path); err == nil {
+			t.Fatal("accepted companion", suffix)
+		}
+		if b, err := os.ReadFile(path + suffix); err != nil || string(b) != "keep" {
+			t.Fatal("changed companion", suffix)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Fatal("left partial database", suffix)
+		}
+	}
+}

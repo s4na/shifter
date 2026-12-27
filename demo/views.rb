@@ -37,10 +37,11 @@ def samples
   [true, false].product([[], TILES.take(1), TILES]).each do |active, tiles|
     gallery = Gallery.with_view_paths([File.join(ROOT, "app/views")],
                                      { tags: %w[blue green], tiles: tiles, tile: TILES.first, active: active }, controller)
-    %w[index board show detail].each do |name|
-      expected << JSON.parse(gallery.render(template: "tiles/#{name}", formats: [:json]))
+    locals = tiles.size == 1 ? { full: true } : {}
+    %w[index board show detail visibility].each do |name|
+      expected << JSON.parse(gallery.render(template: "tiles/#{name}", formats: [:json], locals: locals))
       cases << { view: "tiles/#{name}.json.jbuilder",
-                inputs: { "@tags"=>%w[blue green], "tile_count"=>tiles.size, "@tiles"=>tiles, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
+                inputs: { "local_assigns"=>locals, "@tags"=>%w[blue green], "tile_count"=>tiles.size, "@tiles"=>tiles, "@tile"=>TILES.first, "active?"=>active, "viewer"=>7 } }
     end
   end
   [cases, expected]

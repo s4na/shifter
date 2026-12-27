@@ -5,7 +5,7 @@ require "prism"
 require "active_support/inflector"
 
 # Read only literal calls in a schema dump. Never dispatch a method from the
-# input or load the application's constants, initializers or inflections.
+# input or load the application's constants or initializers.
 class SchemaReader
   def read(source)
     parsed = Prism.parse(source)
@@ -229,4 +229,6 @@ class SchemaReader
   end
 end
 
-puts JSON.generate(SchemaReader.new.read(JSON.parse(STDIN.read)))
+source, inflections = JSON.parse(STDIN.read)
+StaticInflections.read(inflections)
+puts JSON.generate(SchemaReader.new.read(source))

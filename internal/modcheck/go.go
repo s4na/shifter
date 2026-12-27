@@ -22,7 +22,7 @@ func (a *analysis) analyzeGo(dir string, files map[string][]byte) error {
 			return err
 		}
 		nodes = append(nodes, file)
-		a.module(dir, a.Files[name])
+		a.module(dir, name, a.Files[name])
 		for _, imp := range file.Imports {
 			target, _ := strconv.Unquote(imp.Path.Value)
 			switch {

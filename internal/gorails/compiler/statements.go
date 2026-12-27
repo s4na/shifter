@@ -24,11 +24,11 @@ func (w *writer) statement(s ast.Stmt) {
 		w.assign(n.Lhs, n.Rhs, n.Tok)
 	case *ast.IncDecStmt:
 		loc := w.address(n.X, w.capture)
-		op := " + 1"
+		op := token.ADD
 		if n.Tok == token.DEC {
-			op = " - 1"
+			op = token.SUB
 		}
-		w.line(loc.write(loc.read + op))
+		w.line(loc.write(w.binary(op, loc.read, "1", n.X)))
 	case *ast.ReturnStmt:
 		vals := w.results
 		if len(n.Results) > 0 {
@@ -87,11 +87,14 @@ func (w *writer) statement(s ast.Stmt) {
 func (w *writer) rangeLoop(n *ast.RangeStmt) {
 	key, val := w.fresh(), w.fresh()
 	w.open(ruby("pairs", w.expr(n.X)) + ".each do |" + key + ", " + val + "|")
+	keyType, typ := w.RangeTypes(n.X)
 	if n.Key != nil {
+		if id, ok := n.Key.(*ast.Ident); ok && n.Tok == token.DEFINE {
+			w.Bind(id, keyType)
+		}
 		w.line(w.address(n.Key, w.capture).write(key))
 	}
 	if n.Value != nil {
-		typ := w.Element(w.Result(n.X, 0))
 		if id, ok := n.Value.(*ast.Ident); ok && n.Tok == token.DEFINE {
 			w.Bind(id, typ)
 		}

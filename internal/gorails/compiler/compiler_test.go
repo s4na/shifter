@@ -5,6 +5,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/s4na/shifter/internal/gorails/program"
+	"github.com/s4na/shifter/internal/gorails/values"
 )
 
 // Only execute output derived from this test's in-memory synthetic fixture.
@@ -43,7 +46,6 @@ func disconnected(){go disconnected()}
 	}
 	runner := `
 class ShiftedProgram
- Ref = Struct.new(:read, :write, :type)
  def register(owner, name, body)
   @sample=body if owner.empty? && name=="exercise"
  end
@@ -58,11 +60,19 @@ class ShiftedProgram
 end
 ShiftedProgram.new.run
 `
-	cmd := exec.Command("ruby", "--disable-gems", "-")
+	runSynthetic(t, code, runner, message)
+}
+
+func runSynthetic(t *testing.T, code, runner, want string) {
+	t.Helper()
+	cmd := exec.Command("ruby", "-")
 	cmd.Dir = t.TempDir()
-	cmd.Stdin = strings.NewReader(code + runner)
-	out, err := cmd.CombinedOutput()
-	if err != nil || string(out) != message {
+	cmd.Stdin = strings.NewReader(string(values.Files()["values.rb"]) + "\n" + string(program.Files()["functions.rb"]) + "\n" + code + runner)
+	out, err := cmd.Output()
+	if fail, ok := err.(*exec.ExitError); ok {
+		t.Fatalf("Ruby failed: %s", fail.Stderr)
+	}
+	if err != nil || string(out) != want {
 		t.Fatalf("unexpected evaluation: %v %s\n%s", err, out, code)
 	}
 }
@@ -183,5 +193,57 @@ func mount() { http.HandleFunc("GET /ink", nil) }
 		if err == nil || got != "" {
 			t.Fatalf("treated %q as a standard library import", path)
 		}
+	}
+}
+
+func TestIntegerWidths(t *testing.T) {
+	code, err := Compile(map[string]string{"scale.go": `package main
+import "net/http"
+type Mark uint8
+func setup(){
+ http.HandleFunc("GET /scale",func(w http.ResponseWriter,r *http.Request){
+  scale(0,0,0,0)
+ })
+}
+func scale(max int, narrow int8, u Mark, wide uint64) (int,int8,int8,Mark,Mark,int8,int8,Mark,bool,uint64,uint64,uint16){
+ a:=narrow
+ a++
+ b:=u
+ b+=1
+ c:=u
+ c<<=1
+ d:=narrow
+ d*=2
+ tail:=uint16(0)
+ tail--
+ return max+1,a,-a,b,c,d,a / -1,^u,1+narrow<0,wide+1,(1<<63)/2,tail
+}
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSynthetic(t, code, `
+class ShiftedProgram
+ def register(owner, name, body)
+  @sample=body if owner.empty? && name=="scale"
+ end
+ def run
+  initialize_types
+  values=@sample.call(2**63-1,127,255,2**64-1)
+  print values.join(",")
+ end
+end
+ShiftedProgram.new.run
+`, "-9223372036854775808,-128,-128,0,254,-2,-128,0,true,0,4611686018427387904,65535")
+}
+
+func TestHandlerForwarding(t *testing.T) {
+	code, err := Compile(map[string]string{"pass.go": `package main
+import "net/http"
+func mount(next http.Handler){
+ http.HandleFunc("GET /preview",func(w http.ResponseWriter,r *http.Request){next.ServeHTTP(w,r)})
+}`})
+	if err != nil || !strings.Contains(code, `call(v1, "ServeHTTP",`) {
+		t.Fatalf("unexpected forwarding: %v %s", err, code)
 	}
 }

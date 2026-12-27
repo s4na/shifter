@@ -69,28 +69,52 @@ func (w *writer) expr(e ast.Expr) string {
 				return w.expr(n.X)
 			}
 			return w.reference(n.X)
-		case token.NOT, token.SUB, token.ADD:
-			return "(" + n.Op.String() + w.expr(n.X) + ")"
+		case token.NOT:
+			return "(!" + w.expr(n.X) + ")"
+		case token.SUB, token.ADD:
+			return w.bounded("("+n.Op.String()+w.expr(n.X)+")", n)
 		case token.XOR:
-			return "(~" + w.expr(n.X) + ")"
+			return w.bounded("(~"+w.expr(n.X)+")", n)
 		}
 	}
 	w.Reject(e, "unsupported expression")
 	return ""
 }
 
-func (w *writer) binary(op token.Token, x, y string, n ast.Node) string {
-	switch op {
-	case token.QUO:
-		return ruby("divide", x, y)
-	case token.REM:
-		return "(" + x + ").remainder(" + y + ")"
-	case token.ADD, token.SUB, token.MUL, token.EQL, token.NEQ, token.LEQ, token.GEQ, token.LSS, token.GTR, token.LAND, token.LOR,
-		token.SHL, token.SHR, token.AND, token.OR, token.XOR:
-		return "(" + x + " " + op.String() + " " + y + ")"
+func (w *writer) bounded(value string, expr ast.Expr) string {
+	typ := w.IntegerWidth(expr)
+	if typ == "" {
+		return value
 	}
-	w.Reject(n, "unsupported operator")
-	return ""
+	return ruby("bounded_integer", value, quote(typ))
+}
+
+func (w *writer) binary(op token.Token, x, y string, n ast.Expr) string {
+	var result string
+	switch op {
+	case token.EQL, token.NEQ, token.LEQ, token.GEQ, token.LSS, token.GTR, token.LAND, token.LOR:
+		return "(" + x + " " + op.String() + " " + y + ")"
+	case token.QUO:
+		result = ruby("divide", x, y)
+	case token.REM:
+		result = "(" + x + ").remainder(" + y + ")"
+	case token.AND_NOT:
+		result = "(" + x + " & ~(" + y + "))"
+	case token.SHL, token.SHR:
+		// Keep a large runtime shift from allocating huge Ruby integers.
+		// A shift of 64 already removes all bits of a machine integer.
+		limit := "64"
+		if w.IntegerWidth(n) == "" {
+			limit = "512"
+		}
+		count := "(->(n) { raise Unsupported if n < 0; [n," + limit + "].min }).call(" + y + ")"
+		result = "(" + x + " " + op.String() + " " + count + ")"
+	case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR:
+		result = "(" + x + " " + op.String() + " " + y + ")"
+	default:
+		w.Reject(n, "unsupported operator")
+	}
+	return w.bounded(result, n)
 }
 
 func (w *writer) index(fn string, n *ast.IndexExpr) string {
@@ -176,7 +200,7 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 				args = append(args, w.expr(a))
 			}
 			return ruby("make_value", args...)
-		} else if w.Named[f.Name] != nil || slices.Contains([]string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "byte", "rune", "bool", "string", "any", "float64"}, f.Name) {
+		} else if w.IsConversion(f.Name) {
 			w.Describe(f.Name)
 			fn, prefix = "cast", []string{quote(f.Name)}
 		} else {

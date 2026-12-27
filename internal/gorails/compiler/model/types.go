@@ -162,8 +162,28 @@ func (p *Program) Element(typ string) string {
 	return ""
 }
 
+func (p *Program) RangeTypes(e ast.Expr) (string, string) {
+	t := p.Underlying(p.Result(e, 0))
+	if t == "string" {
+		return "int", "rune"
+	}
+	if rest, ok := strings.CutPrefix(t, "map["); ok {
+		key, val, _ := strings.Cut(rest, "]")
+		return key, val
+	}
+	return "int", p.Element(t)
+}
+
 func (p *Program) Bind(id *ast.Ident, typ string) {
 	if id.Obj != nil && typ != "" {
+		if id.Obj.Kind == ast.Var {
+			switch typ {
+			case untyped:
+				typ = "int"
+			case untypedRune:
+				typ = "rune"
+			}
+		}
 		p.locals[id.Obj] = typ
 	}
 }
@@ -181,23 +201,39 @@ func (p *Program) Field(typ, key string) string {
 
 func (p *Program) Result(e ast.Expr, pos int) string {
 	switch n := ast.Unparen(e).(type) {
+	case *ast.BasicLit:
+		switch n.Kind {
+		case token.CHAR:
+			return untypedRune
+		case token.INT:
+			return untyped
+		case token.STRING:
+			return "string"
+		}
+	case *ast.BinaryExpr:
+		return arithmeticType(n.Op, p.Result(n.X, 0), p.Result(n.Y, 0))
 	case *ast.Ident:
 		if t := p.locals[n.Obj]; t != "" {
 			return t
 		}
 		if v := p.Values[n.Name]; v != nil && !p.Local(n) {
-			return p.Type(v.Type)
+			return p.constantType(n, v)
 		}
 	case *ast.CompositeLit:
 		return p.Type(n.Type)
 	case *ast.SelectorExpr:
 		return p.Field(p.Result(n.X, 0), n.Sel.Name)
 	case *ast.IndexExpr:
-		return p.Element(p.Result(n.X, 0))
+		container := p.Underlying(p.Result(n.X, 0))
+		if container == "string" {
+			return "byte"
+		}
+		return p.Element(container)
 	case *ast.UnaryExpr:
 		if n.Op == token.AND {
 			return "*" + p.Result(n.X, 0)
 		}
+		return p.Result(n.X, 0)
 	case *ast.StarExpr:
 		return strings.TrimPrefix(p.Result(n.X, 0), "*")
 	case *ast.TypeAssertExpr:
@@ -210,6 +246,20 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 		case *ast.Ident:
 			if p.Local(fun) {
 				return ""
+			}
+			if p.IsConversion(fun.Name) {
+				p.Describe(fun.Name)
+				return fun.Name
+			}
+			if fun.Name == "len" {
+				return "int"
+			}
+			if fun.Name == "min" || fun.Name == "max" {
+				t := untyped
+				for _, arg := range n.Args {
+					t = arithmeticType(token.ADD, t, p.Result(arg, 0))
+				}
+				return t
 			}
 			if (fun.Name == "make" || fun.Name == "new") && len(n.Args) > 0 {
 				if fun.Name == "new" {

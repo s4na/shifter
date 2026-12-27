@@ -20,15 +20,16 @@ type Issue struct{ Reason string }
 func (e Issue) Error() string { return e.Reason }
 
 type Program struct {
-	Files     *token.FileSet
-	Functions map[Key]*ast.FuncDecl
-	Values    map[string]*ast.ValueSpec
-	Named     map[string]ast.Expr
-	Roots     []Key
-	imports   map[*ast.Ident]string
-	locals    map[*ast.Object]string
-	types     map[string]*record
-	anonymous map[*ast.StructType]string
+	Files         *token.FileSet
+	Functions     map[Key]*ast.FuncDecl
+	Values        map[string]*ast.ValueSpec
+	Named         map[string]ast.Expr
+	Roots         []Key
+	imports       map[*ast.Ident]string
+	locals        map[*ast.Object]string
+	constantTypes map[*ast.Object]string
+	types         map[string]*record
+	anonymous     map[*ast.StructType]string
 }
 
 func (p *Program) Reject(n ast.Node, reason string) {

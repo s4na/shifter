@@ -26,6 +26,23 @@ class Relation
     select(table, projection, mapping)
   end
 
+  # Only the reader that has checked a RecordNotFound handler may call this.
+  def primary_key(call, projection)
+    param = single(arguments(call))
+    unless call.name == :find && call.call_operator_loc&.slice == "." &&
+        call.receiver.is_a?(Prism::ConstantReadNode) && param.is_a?(Prism::CallNode)
+      raise Unsupported, "expected a direct primary key lookup"
+    end
+    @classes.record_not_found!(controller_name)
+    table, _, scopes = load_table(call.receiver.name.to_s)
+    unless column("id")["kind"] == "integer" && !scopes.key?("find")
+      raise Unsupported, "expected an unmodified integer primary key lookup"
+    end
+    @conditions << predicate("id", param, false)
+    @one, @limit = true, 1
+    select(table, projection, nil)
+  end
+
   # The association reader has verified a single unscoped integer link.
   # Its owner key is always the first binding, before any child filters.
   def collection(model, link, key, calls, projection)
@@ -41,13 +58,16 @@ class Relation
 
   private
 
+  def controller_name
+    ActiveSupport::Inflector.camelize(@route.fetch("target").split("#").first) + "Controller"
+  end
+
   def load_table(model)
-    controller = ActiveSupport::Inflector.camelize(@route.fetch("target").split("#").first) + "Controller"
     table = ActiveSupport::Inflector.tableize(model)
     schema = single(Array(@input.dig("records", "tables")).select { |t| t["name"] == table })
     @columns = schema.fetch("columns").to_h { |column| [column.fetch("name"), column] }
     raise Unsupported, "custom primary key or inheritance" if schema["key"] != "id" || @columns.key?("type")
-    file, scopes = @classes.model(model, controller, reads: Array(@input["associations"]), columns: @columns.keys)
+    file, scopes = @classes.model(model, controller_name, reads: Array(@input["associations"]), columns: @columns.keys)
     [table, file, scopes]
   end
 

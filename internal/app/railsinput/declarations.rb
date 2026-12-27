@@ -3,6 +3,7 @@ class Declarations
 
   def initialize(files)
     @classes = Hash.new { |h, key| h[key] = [] }
+    @modules = {}
     @dynamic = {}
     @reopened = {}
     files.each do |file, source|
@@ -21,6 +22,7 @@ class Declarations
         path = node.constant_path.slice
         qualified = path.start_with?("::") ? path.delete_prefix("::") : prefix + path
         if node.is_a?(Prism::ModuleNode)
+          @modules[qualified] = true
           index(file, node.body, qualified + "::")
         else
           @classes[qualified] << [file, node]
@@ -113,11 +115,25 @@ class Declarations
     [file, selected, helpers, framework, loader.resolve(methods, helpers, writing:)]
   end
 
+  # The rescue clause must resolve to Rails' own exception. A nested
+  # namespace can hide ActiveRecord even without redefining the exception.
+  def record_not_found!(controller)
+    %w[ActiveRecord ActiveRecord::RecordNotFound ActiveRecord::Base].each do |key|
+      unshadowed(controller, key)
+      unshadowed("ApplicationController", key)
+      raise Unsupported, "overridden Active Record namespace" if declared?(key)
+    end
+  end
+
+  def declared?(key)
+    @classes.key?(key) || @reopened.key?(key) || @modules.key?(key)
+  end
+
   def unshadowed(controller, key)
     nesting = controller.split("::")
     until nesting.empty?
       name = (nesting + [key]).join("::")
-      raise Unsupported, "ambiguous constant lookup" if @classes.key?(name) || @reopened.key?(name)
+      raise Unsupported, "ambiguous constant lookup" if declared?(name)
       nesting.pop
     end
   end

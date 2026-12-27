@@ -7,7 +7,12 @@ class RecordRead
     @classes, @input, @route, @framework = classes, input, route, framework
   end
 
-  def compile(loader, nodes)
+  def compile(loader, body)
+    nodes = body.is_a?(Prism::BeginNode) ? [body] : statements(body)
+    if nodes.one? && nodes.first.is_a?(Prism::BeginNode)
+      raise Unsupported, "unexpected loader before rescued read" unless loader.empty?
+      return rescued_find(nodes.first)
+    end
     return action(nodes) if loader.empty?
     raise Unsupported, "loader without action" if nodes.empty?
     return action(loader + nodes) if loader.one?
@@ -21,6 +26,50 @@ class RecordRead
   end
 
   private
+
+  # A normal find_by can return nil. Only lower a raising find when this
+  # exact exception is handled around the lookup and its render, and nothing else.
+  def rescued_find(block)
+    clause = block.rescue_clause
+    unless clause && !block.else_clause && !block.ensure_clause && !clause.reference
+      raise Unsupported, "expected a single record rescue"
+    end
+    more = clause.respond_to?(:subsequent) ? clause.subsequent : clause.consequent
+    exception = single(clause.exceptions)
+    unless !more && exception.is_a?(Prism::ConstantPathNode) &&
+        exception.slice.delete_prefix("::") == "ActiveRecord::RecordNotFound"
+      raise Unsupported, "expected only ActiveRecord::RecordNotFound"
+    end
+    absent = response(single(statements(clause.statements)))
+    unless absent[:kind] == "json" && absent[:body].is_a?(Hash) && absent[:status] == 404
+      raise Unsupported, "expected a static JSON object and 404"
+    end
+    found = find_render(statements(block.statements))
+    with_missing(found.merge(status: 200), absent)
+  end
+
+  def find_render(nodes)
+    call = nodes.last
+    args = single(arguments(call))
+    raise Unsupported, "expected a direct render" unless call.name == :render && !call.receiver
+    options = pairs(args, options: true)
+    lookup = options.delete("json")
+    unless lookup && status(options.delete("status")) == 200 && (options.keys - %w[only except]).empty?
+      raise Unsupported, "expected JSON record response"
+    end
+    unless nodes.one?
+      assignment = single(nodes[0...-1])
+      instance = assignment.is_a?(Prism::InstanceVariableWriteNode) &&
+        assignment.name.to_s.match?(/\A@[a-z][a-z_0-9]*\z/) &&
+        !%i[@params @request @response].include?(assignment.name) &&
+        !ViewProjection::RESERVED.include?(assignment.name)
+      unless (assignment.is_a?(Prism::LocalVariableWriteNode) || instance) && local?(lookup, assignment)
+        raise Unsupported, "expected the same record in the response"
+      end
+      lookup = assignment.value
+    end
+    Relation.new(@classes, @input, @route).primary_key(lookup, options)
+  end
 
   def action(nodes)
     return response(nodes.first) if nodes.one?

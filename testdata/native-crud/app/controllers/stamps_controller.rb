@@ -15,7 +15,13 @@ class StampsController < ActionController::API
   end
 
   def show
-    render json: @stamp.slice(:id, :shade, :copies)
+    matching = Stamp.where(id: @stamp.id)
+    render json: {
+      item: @stamp,
+      rows: matching,
+      selection: @stamp.slice(:copies),
+      page: { results: matching.to_a }
+    }
   end
 
   def update

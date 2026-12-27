@@ -4,7 +4,7 @@
   {"method":"POST", "path":"/stamps", "body":{"stamp":{"id":8,"shade":"blue","copies":50}},
    "status":201, "reply":{"id":1,"shade":"blue","copies":"hidden"}, "rows":[{"id":1,"shade":"blue","copies":1}]},
   {"method":"GET", "path":"/stamps/1",
-   "status":200, "reply":{"id":1,"shade":"blue","copies":"hidden"}, "rows":[{"id":1,"shade":"blue","copies":1}]},
+   "status":200, "reply":{"item":{"id":1,"shade":"blue","copies":"hidden"},"rows":[{"id":1,"shade":"blue","copies":"hidden"}],"selection":{"copies":"hidden"},"page":{"results":[{"id":1,"shade":"blue","copies":"hidden"}]}}, "rows":[{"id":1,"shade":"blue","copies":1}]},
   {"method":"PATCH", "path":"/stamps/1", "body":{"stamp":{}},
    "status":400, "reply":{"error":"stamp required"}, "rows":[{"id":1,"shade":"blue","copies":1}]},
   {"method":"PATCH", "path":"/stamps/1", "body":{"stamp":{"copies":99}},

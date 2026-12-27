@@ -13,6 +13,9 @@ var dispatch []byte
 //go:embed web.go.txt
 var web []byte
 
+//go:embed render.go.txt
+var render []byte
+
 func Files() map[string][]byte {
-	return map[string][]byte{"params.go": input.Source, "dispatch.go": dispatch, "web.go": web}
+	return map[string][]byte{"params.go": input.Source, "dispatch.go": dispatch, "web.go": web, "render.go": render}
 }

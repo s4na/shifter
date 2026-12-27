@@ -1,0 +1,36 @@
+package main
+
+// Rails applies record readers at every level of a rendered object. Project
+// into fresh containers so the controller retains the original values.
+func (c *frame) renderValue(value any, depth int) any {
+	switch v := value.(type) {
+	case *object:
+		value = c.projectRecord(v, v.attrs.Keys, true)
+	case *relation:
+		value = v.records()
+	case parameters:
+		value = v.permittedAttributes()
+	}
+	if depth >= 100 {
+		switch value.(type) {
+		case *dict, *list:
+			raise("JSON::NestingError")
+		}
+	}
+	switch x := value.(type) {
+	case *dict:
+		out := hash()
+		for _, key := range x.Keys {
+			out.Put(key, c.renderValue(x.Data[key], depth+1))
+		}
+		return out
+	case *list:
+		out := make(list, len(*x))
+		for i, item := range *x {
+			out[i] = c.renderValue(item, depth+1)
+		}
+		return &out
+	default:
+		return value
+	}
+}

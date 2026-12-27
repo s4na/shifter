@@ -35,6 +35,10 @@ class Template
     parts = []
     statements.each do |statement|
       @line = statement.location.start_line
+      if statement.is_a?(Prism::CaseNode)
+        parts << case_expression(statement, "if") { |arm| build(arm) }
+        next
+      end
       if statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
         parts << condition(statement)
         next
@@ -195,7 +199,13 @@ files.each do |file, source|
   reader = Template.new(choices)
   begin
     raise Unsupported, "expected a JSON view" unless name.end_with?(".json.jbuilder")
-    views[name] = reader.compile(source)
+    program = reader.compile(source)
+    # Count the two enclosing report objects too. A long case can encode
+    # as nested choices even when the original Ruby source was flat.
+    JSON.generate(views: { name => program })
+    views[name] = program
+  rescue JSON::NestingError
+    issues << { file: file, line: reader.line || 1, reason: "view program exceeds JSON nesting limit" }
   rescue Unsupported => error
     issues << { file: file, line: reader.line || 1, reason: error.message }
   end

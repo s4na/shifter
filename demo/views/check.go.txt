@@ -22,6 +22,20 @@ func main() {
 	for _, tc := range cases {
 		result, err := views.RenderWith(tc.View, tc.Inputs, func(call views.Call) (any, error) {
 			switch call.Name {
+			case "===":
+				if call.Arguments[0] != "Badge" {
+					return nil, fmt.Errorf("unknown badge class")
+				}
+				badge := call.Arguments[1]
+				if badge == nil {
+					return false, nil
+				}
+				if obj, ok := badge.(map[string]any); ok {
+					if _, ok := obj["name"].(string); ok {
+						return true, nil
+					}
+				}
+				return nil, fmt.Errorf("invalid badge")
 			case "partial!":
 				key := call.Arguments[0]
 				view := call.Keywords["view"]

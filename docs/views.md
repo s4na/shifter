@@ -53,7 +53,7 @@ the question mark. Use already formatted dates and URLs. An absent key
 is an error. An explicit `nil` is a value.
 
 For calls with arguments, use `views.RenderWith(name, inputs, resolve)`.
-The [demo resolver](../demo/views/check.go.txt) handles six reviewed calls.
+The [demo resolver](../demo/views/check.go.txt) handles seven reviewed calls.
 Check the call name, receiver and arguments in your code. Allow only
 expected operations. Never dispatch to a function by untrusted name.
 A missing resolver or a returned error stops the render without returning
@@ -94,6 +94,15 @@ overlapping keys and attempts to mix array and object roots. It supports
 reads using parentheses, `!`, `&&` and `||`. Only nil and false count as
 false. The right side is read only when needed. You can also write a
 boolean field with `!!@tile.badge`. Check custom operator methods separately.
+
+A `case` can choose a field value or a group of builder calls. Use one
+simple input path and one unqualified constant per `when`. The resolver
+gets `===` with the constant name as a string and the input as the second
+argument. Return a boolean for each reviewed test or an error for any
+unknown type. Shifter never loads the constant. The first match wins.
+Without a match or an `else`, a field gets null and a statement adds no keys.
+Very long chains can exceed the JSON nesting limit for the generated plan.
+The report lists those views as issues and keeps independent views available.
 
 For a [condition on a local](../demo/views/app/views/tiles/visibility.json.jbuilder)
 such as `local_assigns[:full]`, pass a `map[string]any` under

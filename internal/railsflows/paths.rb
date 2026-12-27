@@ -45,7 +45,9 @@ class PathSites
     when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode
       @copies[node.name]
     when Prism::CallNode
-      params?(node.receiver) && PATH_READERS.include?(node.name)
+      # require, expect and permit can also return a shared string,
+      # although their own checks cannot be replaced by a path lookup.
+      params?(node.receiver) && READERS.include?(node.name)
     else
       node.compact_child_nodes.any? { |child| shared_value?(child) }
     end

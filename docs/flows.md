@@ -365,6 +365,33 @@ returning to the wrapper. It ignores their return values. A non-callable
 result stops the handler with 501 and runs earlier cleanup. Exceptions
 propagate after cleanup. If cleanup raises, the last exception wins.
 
+## Compare a call result or query value
+
+Run the [query test](../internal/flows/string_test.go) from the repository root.
+
+```sh
+go test ./internal/flows -run '^TestDirectStringAndQueryGuards$' -count=1
+```
+
+Expect the test to pass. It compares Go and Rack status codes for 18 GET
+requests and checks that early rejection skips the query read.
+
+For a direct comparison with a constant string, use the hook specified
+by the plan. The generated code performs the comparison, including `!=`.
+
+- `string` calls a local function or method returning a string. Implement
+  the call, including any effects, and return its string result.
+- `query` reads `r.URL.Query().Get("mode")` with a fixed nonempty key.
+  Return the **raw** query string at this point in the handler. Use
+  `->(env, _) { env.fetch("QUERY_STRING") }` only if no earlier code
+  changed it. The generated code decodes percent escapes and plus signs,
+  skips pairs with invalid escapes or literal semicolons, and compares
+  the first matching value. Missing keys give an empty string.
+
+These two hooks take the place of the previous `predicate` for supported
+calls. Returning a boolean or any other non-string value gives 501.
+Recheck existing bindings when regenerating a project.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one

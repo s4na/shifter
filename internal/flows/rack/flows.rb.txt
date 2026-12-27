@@ -292,12 +292,32 @@ SHIFTER_FLOWS
       @calls.fetch(step.fetch("key")).call(@env, @state)
     end
 
+    # net/url drops an entire malformed pair and returns the first value.
+    # Compare bytes so invalid UTF-8 never turns into a replacement character.
+    def query_value(raw, key)
+      raw.b.split("&").each do |pair|
+        next if pair.empty? || pair.include?(";") || pair.match?(/%(?![0-9A-Fa-f]{2})/)
+        name, value = pair.split("=", 2)
+        return unescape(value.to_s) if unescape(name) == key.b
+      end
+      "".b
+    end
+
+    def unescape(text)
+      text.tr("+", " ").gsub(/%([0-9A-Fa-f]{2})/) { Regexp.last_match(1).hex.chr }
+    end
+
     def test(step)
       op = step.fetch("op")
       return [invoke(step)] if op == "predicate"
       return [@env.fetch("REQUEST_METHOD") == step.fetch("value", "")] if op == "method"
 
       values = invoke(step)
+      if op == "string" || op == "query"
+        return unless values.is_a?(String)
+        value = op == "string" ? values.b : query_value(values, step.fetch("query"))
+        return [value == step.fetch("value", "").b]
+      end
       key = step.fetch("result")
       return unless values.is_a?(Hash) && values.key?(key)
       value = values.fetch(key)

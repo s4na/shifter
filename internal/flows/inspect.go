@@ -50,6 +50,7 @@ type Hook struct {
 }
 
 type Step struct {
+	Query  string            `json:"query,omitempty"`
 	Rows   *iteration.Rows   `json:"rows,omitempty"`
 	Range  *iteration.Header `json:"range,omitempty"`
 	Op     string            `json:"op"`
@@ -132,7 +133,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	if !supported(pkg, h.Body) {
 		return Flow{}, "unsupported jumps, control flow, deferred call or nested function"
 	}
-	b := builder{Package: pkg, h: h, known: known, method: stableMethod(pkg, h)}
+	b := builder{Package: pkg, h: h, known: known, method: pkg.StableMethod(h)}
 	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
 	if wrapped {
 		b.flow.Wrapper = b.hook("around", site.Handler.Pos(), site.Handler.End(), "")

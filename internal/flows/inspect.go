@@ -50,6 +50,7 @@ type Hook struct {
 }
 
 type Step struct {
+	Rows   *iteration.Rows   `json:"rows,omitempty"`
 	Range  *iteration.Header `json:"range,omitempty"`
 	Op     string            `json:"op"`
 	Key    string            `json:"key,omitempty"`

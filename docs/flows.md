@@ -306,6 +306,39 @@ Check the actual type, iteration order, effects and any changes to the
 source collection yourself. A map has no fixed order. Avoid channels and
 iterator functions, especially when Shifter cannot infer a type.
 
+## Collect keys and filter rows
+
+For a complete loop like `for _, p := range paints { seen[p.Code] = true }`,
+Shifter can populate a boolean map. It can also append rows to a separate
+slice when the loop body is exactly `if seen[p.Code] { out = append(out, p) }`
+or uses `!seen[p.Code]`. Try the [four-request test](../internal/flows/rows_test.go).
+
+```sh
+go test -count=1 -run '^TestRowMembershipMatchesGo$' ./internal/flows
+```
+
+Expect the test to pass. It compares GET and POST with and without access,
+including duplicate keys, a false map entry and existing output rows.
+
+A `rows` hook supplies the collections for one whole loop. For the second
+example, return a hash such as `{"paints" => rows, "seen" => flags, "out" => selected}`.
+Use the variable names from `rows.source`, `rows.members` and, when present,
+`rows.output`. Use request-local values with the following shapes.
+
+- Supply an ordered array of row hashes with string field names. Use
+  `rows.field` and `rows.key_type` to check each key. Supported keys are
+  UTF-8 strings and signed 64-bit integers (Go `int` on a 64-bit system or `int64`).
+- Use a hash of keys to booleans. An absent key means false. Without an
+  output array, the generated loop sets each row's entry to true.
+- For selection, pass a separate mutable array. Rows whose entry is true
+  are appended in order, including duplicates. With `rows.exclude`, only
+  false or absent entries match. The same row objects are reused, so
+  treat them as read-only. Invalid keys stop this loop with 501 before
+  its first change. Earlier changes remain.
+
+Review the source of each collection and preserve authorization in the
+surrounding hooks. A row filter cannot establish who may see the data.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one

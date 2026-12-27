@@ -156,12 +156,15 @@ func (b *builder) loop(n *ast.RangeStmt, depth int) (Step, error) {
 	if header == nil {
 		return Step{}, fmt.Errorf("unsupported range declaration or variable mutation")
 	}
+	b.branches++
+	b.automatic++
+	if rows := iteration.MatchRows(b.Package, n, header); rows != nil {
+		return Step{Op: "rows", Key: b.hook("rows", n.Pos(), n.End(), ""), Rows: rows}, nil
+	}
 	step := Step{Op: "range", Key: b.at(n.Pos()), Range: header}
 	if header.Strings == nil {
 		b.hook("range", n.Pos(), n.X.End(), "")
 	}
-	b.branches++
-	b.automatic++
 	body, _, err := b.block(n.Body.List, depth+1)
 	step.Then = body
 	return step, err

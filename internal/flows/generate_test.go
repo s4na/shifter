@@ -85,12 +85,17 @@ func TestGeneratedFlowMatchesAuthorizedAndDeniedRequests(t *testing.T) {
 	if len(report.Flows) != 2 || len(report.Issues) != 0 {
 		t.Fatal(report)
 	}
+	if len(replies.Issues) != 1 {
+		t.Fatal("expected dynamic finish", replies)
+	}
+	compare(t, report, replies, sample, rackCheck)
+}
+
+func compare(t *testing.T, report flows.Report, replies responses.Report, source, check string) {
+	t.Helper()
 	files, err := flows.Generate(report)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(replies.Issues) != 1 {
-		t.Fatal("expected dynamic finish", replies)
 	}
 	parts, err := responses.Generate(replies, true)
 	if err != nil {
@@ -110,12 +115,12 @@ func TestGeneratedFlowMatchesAuthorizedAndDeniedRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("web.go", []byte(sample))
+	write("web.go", []byte(source))
 	write("expected.jsonl", run(t, dir, "go", "run", "web.go"))
 	write("flows/flows.rb", files["flows.rb"])
 	write("responses/responses.rb", parts["responses.rb"])
 	write("report.json", data)
-	run(t, dir, "ruby", "-e", rackCheck)
+	run(t, dir, "ruby", "-e", check)
 }
 
 const rackCheck = `

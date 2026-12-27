@@ -19,6 +19,7 @@ class ShiftedProgram
 
   def package_value(pkg, name)
     case pkg
+    when "io" then return IO_EOF if name == "EOF"
     when "time" then return DURATIONS.fetch(name)
     when "http"
       return METHODS[name] if METHODS.key?(name)

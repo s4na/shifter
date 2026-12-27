@@ -24,6 +24,7 @@ var packageFunctions = map[string][]string{
 }
 
 var packageValues = map[string][]string{
+	"io":    {"EOF"},
 	"sql":   {"ErrNoRows", "ErrTxDone"},
 	"redis": {"Nil"},
 	"time":  {"Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour"},

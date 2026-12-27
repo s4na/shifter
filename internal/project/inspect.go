@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/layers"
+	"github.com/s4na/shifter/internal/project/railsparts"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -124,15 +125,12 @@ func (p *Project) railsParts(root string) error {
 	defer dir.Close()
 	exists := func(path string) bool { _, err := dir.Lstat(path); return !errors.Is(err, fs.ErrNotExist) }
 	if exists("controller.rb") || exists("app/controllers") {
-		if err := p.add("params", root); err != nil {
+		parts, err := railsparts.Handlers(root, p.Application)
+		if err != nil {
 			return err
 		}
-		// A reusable reply does not complete a controller action. Leave
-		// unresolved routes on their manual bindings until reviewed.
-		if len(p.Application.Issues) > 0 {
-			if err := p.add("responses", root); err != nil {
-				return err
-			}
+		for name, part := range parts {
+			p.include(name, part)
 		}
 	}
 	models := exists("app/models")

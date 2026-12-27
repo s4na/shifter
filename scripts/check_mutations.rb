@@ -47,9 +47,29 @@ Mutation = Data.define(:file, :before, :after, :package, :test, :assertion) do
   end
 end
 
-if $PROGRAM_NAME == __FILE__
-  Dir.chdir(File.expand_path("..", __dir__))
-  mutations = [
+# A missing mutation cannot report its own absence. Keep a separate
+# inventory of the expected checks, including the exact subtest names.
+def complete_inventory?(checks)
+  expected = %w[
+    ./internal/routes/TestNumericParametersMustBeWholeAndUnique
+    ./internal/native/compiler/TestRejectUnsafeControllerConcerns/overridden_action_name
+    ./internal/app/railsinput/TestRailsPrefixedWriteConflict
+    ./internal/gorails/assets/TestSharedBudget/bytes
+    ./internal/gorails/startup/TestUnverifiedParse/guard_effect
+    ./internal/native/inspection/TestAuditRailsBlockedAndUncheckedRoutes
+    ./cmd/shifter/TestIndependentSchema
+    ./internal/native/compiler/TestRejectUnsupportedMethodArguments/missing_keyword
+    ./internal/native/TestRejectCasePatterns
+    ./internal/native/inspection/TestAuditBaseReadAndWriteShareAnAction
+    ./internal/native/inspection/TestAuditDistinguishesMissingViews
+    ./internal/native/TestNativeHTMLResponses
+  ]
+  actual = checks.map { |check| "#{check.package}/#{check.test}" }
+  actual.sort == expected.sort
+end
+
+def mutation_checks
+  [
     Mutation.new(
       file: "internal/routes/routes.go",
       before: "if !r.validDigits() {", after: "if false {",
@@ -123,6 +143,12 @@ if $PROGRAM_NAME == __FILE__
       assertion: /html_test\.go:\d+: GET .+: unexpected HTML response: 200/
     )
   ]
+end
+
+if $PROGRAM_NAME == __FILE__
+  Dir.chdir(File.expand_path("..", __dir__))
+  mutations = mutation_checks
+  abort "unexpected mutation inventory" unless complete_inventory?(mutations)
   results = mutations.map do |mutation|
     result = mutation.check
     puts "#{result} #{mutation.test}"

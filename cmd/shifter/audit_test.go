@@ -76,3 +76,35 @@ end`)
 		t.Fatalf("unexpected audit destination: %v", err)
 	}
 }
+
+func TestRejectSkippedClasses(t *testing.T) {
+	root := t.TempDir()
+	fixture(t, root, "config/routes.rb", `Rails.application.routes.draw do
+  get "spindles", to: ->(_) { [200, { "content-type" => "application/json" }, ["[]"]] }
+end`)
+	var out strings.Builder
+	strict := []string{"--audit", "--reject-skipped", "--production", "to-go", root}
+	if err := nativeCommand(strict, &out); err != nil {
+		t.Fatalf("rejected HTTP-only source: %v", err)
+	}
+	fixture(t, root, "app/other.rb", "class SpindleJob < ActiveJob::Base; def perform; end; end")
+	out.Reset()
+	if err := nativeCommand(strict, &out); err == nil {
+		t.Fatal("accepted skipped class")
+	}
+	checked := out.String()
+	out.Reset()
+	if err := nativeCommand([]string{"--audit", "--production", "to-go", root}, &out); err != nil ||
+		out.String() != checked || !strings.Contains(checked, `"result":"generated"`) || !strings.Contains(checked, `"kind":"job"`) {
+		t.Fatalf("lost HTTP result: %v %s", err, checked)
+	}
+	for _, args := range [][]string{
+		{"--audit", "--reject-skipped", "to-rails", root},
+		{"--reject-skipped", "to-go", root, filepath.Join(root, "dst")},
+	} {
+		out.Reset()
+		if err := nativeCommand(args, &out); err == nil || out.Len() > 0 {
+			t.Fatal("accepted invalid option combination")
+		}
+	}
+}

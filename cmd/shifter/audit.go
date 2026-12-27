@@ -14,6 +14,10 @@ func nativeCommand(args []string, out io.Writer) error {
 	if audit {
 		args = args[1:]
 	}
+	rejectSkipped := audit && len(args) > 0 && args[0] == "--reject-skipped"
+	if rejectSkipped {
+		args = args[1:]
+	}
 	production := len(args) > 0 && args[0] == "--production"
 	entry := ""
 	if production {
@@ -26,7 +30,10 @@ func nativeCommand(args []string, out io.Writer) error {
 		args = args[2:]
 	}
 	if audit && len(args) != 2 || !audit && len(args) != 3 {
-		return errors.New("使い方: shifter native [--audit] [--production | --package パス] (to-go | to-rails) 入力ディレクトリ [新規ディレクトリ]")
+		return errors.New("使い方: shifter native [--audit [--reject-skipped]] [--production | --package パス] (to-go | to-rails) 入力ディレクトリ [新規ディレクトリ]")
+	}
+	if rejectSkipped && args[0] != "to-go" {
+		return errors.New("--reject-skipped は Rails 入力の診断に使います")
 	}
 	in, err := native.Open(args[0], args[1], production, entry)
 	if err != nil {
@@ -48,6 +55,9 @@ func nativeCommand(args []string, out io.Writer) error {
 	}
 	if report.Result != "generated" {
 		return errors.New("変換できない処理があります。診断結果を確認してください")
+	}
+	if rejectSkipped && !report.NoSkippedClasses() {
+		return errors.New("HTTP サーバーへの変換対象外のクラスがあるか、クラスの検査が完了していません")
 	}
 	return nil
 }

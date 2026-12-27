@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -96,13 +97,14 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 				address := net.JoinHostPort(args[0].(string), str(args[1]))
 				checkAddress(address)
 				openTimeout := 5 * time.Second
-				timeout := 10 * time.Second
+				readTimeout, writeTimeout := seconds(nil), seconds(nil)
 				if len(args) == 3 {
 					opts := options(args[2], "open_timeout", "read_timeout", "write_timeout")
 					openTimeout = seconds(opts.Data[sym("open_timeout")])
-					timeout = seconds(opts.Data[sym("read_timeout")]) + seconds(opts.Data[sym("write_timeout")])
+					readTimeout = seconds(opts.Data[sym("read_timeout")])
+					writeTimeout = seconds(opts.Data[sym("write_timeout")])
 				}
-				return startSession(c.v.ctx, address, openTimeout, timeout, b), true
+				return startSession(c.v.ctx, address, openTimeout, readTimeout, writeTimeout, b), true
 			}
 		}
 	case *url.URL:
@@ -150,7 +152,7 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 
 // Net::HTTP.start opens the connection before the first block effect.
 // Give that very socket to the first request, even if the block delays it.
-func startSession(ctx context.Context, address string, openTimeout, timeout time.Duration, b block) any {
+func startSession(ctx context.Context, address string, openTimeout, readTimeout, writeTimeout time.Duration, b block) any {
 	dialer := net.Dialer{Timeout: openTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
@@ -170,13 +172,46 @@ func startSession(ctx context.Context, address string, openTimeout, timeout time
 		var initial net.Conn
 		first.Do(func() { initial = conn })
 		if initial != nil {
-			return initial, nil
+			return &timedConn{initial, readTimeout, writeTimeout}, nil
 		}
-		return dialer.DialContext(ctx, "tcp", address)
+		next, err := dialer.DialContext(ctx, "tcp", address)
+		if err != nil {
+			return nil, err
+		}
+		return &timedConn{next, readTimeout, writeTimeout}, nil
 	}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return b(httpSession{address, client})
+}
+
+// Like Net::HTTP, measure inactivity separately on each socket operation.
+// Time spent running the caller's block does not use up a request timeout.
+type timedConn struct {
+	net.Conn
+	read, write time.Duration
+}
+
+func (c *timedConn) Read(p []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(c.read)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(p)
+}
+
+func (c *timedConn) Write(p []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(c.write)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}
+
+func httpFailure(err error) {
+	var cause net.Error
+	if errors.As(err, &cause) && cause.Timeout() {
+		raise("Timeout::Error")
+	}
+	raise("IOError")
 }
 
 const responseLimit = 8 << 20
@@ -200,11 +235,14 @@ func (s httpSession) post(ctx context.Context, args []any) httpReply {
 	}
 	res, err := s.client.Do(req)
 	if err != nil {
-		raise("IOError")
+		httpFailure(err)
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
-	if err != nil || len(data) > responseLimit {
+	if err != nil {
+		httpFailure(err)
+	}
+	if len(data) > responseLimit {
 		raise("IOError")
 	}
 	return httpReply{res.StatusCode/100 == 2, string(data)}

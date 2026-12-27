@@ -247,3 +247,30 @@ func TestPostMediaType(t *testing.T) {
 		}
 	}
 }
+
+func TestPostTimeout(t *testing.T) {
+	for _, phase := range []string{"headers", "body"} {
+		t.Run(phase, func(t *testing.T) {
+			done := make(chan struct{})
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if phase == "body" {
+					w.Header().Set("Content-Length", "2")
+					io.WriteString(w, "x")
+					w.(http.Flusher).Flush()
+				}
+				<-done
+			}))
+			defer site.Close()
+			defer close(done)
+			c := &frame{v: runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))}
+			result := c.protect(func() any {
+				return startSession(t.Context(), site.Listener.Addr().String(), time.Second, 100*time.Millisecond, time.Second, func(args ...any) any {
+					return args[0].(httpSession).post(t.Context(), []any{"/", "hello"})
+				})
+			}, []string{"Timeout::Error"}, func() any { return "handled" })
+			if result != "handled" {
+				t.Fatal("timeout bypassed rescue")
+			}
+		})
+	}
+}

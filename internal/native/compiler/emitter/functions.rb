@@ -131,15 +131,21 @@ class Function
 
   def protected_body(node)
     clause = node.rescue_clause
-    if node.begin_keyword_loc || !clause || node.else_clause || node.ensure_clause ||
-        clause.reference || clause.exceptions.empty? || alternative(clause)
-      reject(node, "expected one method-level rescue")
+    if node.begin_keyword_loc || !clause || node.else_clause || node.ensure_clause
+      reject(node, "expected method-level rescue without else or ensure")
     end
-    classes = clause.exceptions.map { |exc| @context.constant(@owner, exc, exception: true) }
     line "return c.protect(func() any {"
     sequence(node.statements, "return ")
-    line "}, #{names(classes)}, func() any {"
-    sequence(clause.statements, "return ")
-    line "})"
+    line "},"
+    while clause
+      reject(clause, "unsupported rescue variable") if clause.reference
+      classes = clause.exceptions.map { |exc| @context.constant(@owner, exc, exception: true) }
+      classes = ["StandardError"] if classes.empty?
+      line "rescueClause{#{names(classes)}, func() any {"
+      sequence(clause.statements, "return ")
+      line "}},"
+      clause = alternative(clause)
+    end
+    line ")"
   end
 end

@@ -40,6 +40,10 @@ func supported(ok bool) {
 }
 
 type failure string
+type rescueClause struct {
+	classes []string
+	body    func() any
+}
 type rescueHandler struct {
 	owner   string
 	classes []string
@@ -228,13 +232,16 @@ func (v *vm) rescuing(err any, handler func() any) any {
 	defer func() { v.active = previous }()
 	return handler()
 }
-func (c *frame) protect(body func() any, names []string, handler func() any) (out any) {
+func (c *frame) protect(body func() any, clauses ...rescueClause) (out any) {
 	defer func() {
 		if err := recover(); err != nil {
-			if !c.v.matches(err, names) {
-				panic(err)
+			for _, clause := range clauses {
+				if c.v.matches(err, clause.classes) {
+					out = c.v.rescuing(err, clause.body)
+					return
+				}
 			}
-			out = c.v.rescuing(err, handler)
+			panic(err)
 		}
 	}()
 	return body()

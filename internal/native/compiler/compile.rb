@@ -61,6 +61,14 @@ class APICompiler
   end
 
   def constant(owner, node, exception: false)
+    path = resolve_constant(owner, node, exception)
+    if exception && (path == "ENV" || @values.key?(path) || lookup(path, true, "==="))
+      reject(node, "unsupported rescue matcher")
+    end
+    path
+  end
+
+  def resolve_constant(owner, node, exception)
     label = constant_name(node)
     # A compact class path (A::B) does not add A to Module.nesting.
     scope = owner
@@ -83,6 +91,7 @@ class APICompiler
     return label if @types.key?(label) || BUILTINS.include?(label)
     reject(node, "unresolved constant")
   end
+  private :resolve_constant
 
   def check_method(owner, static, key, node, arity, public_only = false)
     method, visible = lookup(owner, static, key)

@@ -141,6 +141,8 @@ module Expressions
     @context.check_call(@owner, @static, node, args.size)
     prefix = if receiver
       "c.send(#{receiver}, "
+    elsif node.receiver
+      "c.invokeSelf("
     else
       "c.invoke("
     end

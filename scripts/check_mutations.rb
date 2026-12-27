@@ -321,7 +321,7 @@ def mutation_checks
     ),
     Mutation.new(
       file: "internal/native/engine/dispatch.go.txt",
-      before: "if !implicit && !def.public {", after: "if !implicit && !def.public && recv != c.self {",
+      before: "if mode == otherReceiver && !def.public {", after: "if mode == otherReceiver && !def.public && recv != c.self {",
       package: "./internal/native", test: "TestPrivateAttributeReceiver",
       assertion: /arguments_test\.go:\d+: unexpected response: 200 "\[5,\[5,9\]\]"$/
     )

@@ -78,6 +78,23 @@ end`
 	checkArgumentResponse(t, source, `["hidden",[5,9]]`)
 }
 
+func TestSelfReaderBeforeImplicitParams(t *testing.T) {
+	const source = `require "active_support/core_ext/module/attribute_accessors_per_thread"
+class Ink
+  thread_mattr_accessor :params
+  def self.label
+    self.params
+  end
+end
+class MarksController < ActionController::API
+  def show
+    Ink.params = 7
+    render json: [Ink.label]
+  end
+end`
+	checkArgumentResponse(t, source, `[7]`)
+}
+
 func TestAttributeVisibility(t *testing.T) {
 	code, err := compiler.Compile(map[string]string{
 		"sample.rb": "class Sample; private; attr_accessor :note; public; attr_reader :index; end",

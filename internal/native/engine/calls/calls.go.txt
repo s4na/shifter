@@ -46,7 +46,7 @@ func (c *frame) caseMatch(pattern, subject any) bool {
 	switch p := pattern.(type) {
 	case *regexp.Regexp:
 		if f, _ := c.lookup(subject, "to_str"); f != nil {
-			subject = c.dispatch(subject, "to_str", nil, nil, true)
+			subject = c.dispatch(subject, "to_str", nil, nil, allowPrivate)
 			if subject == nil {
 				return false
 			}
@@ -67,12 +67,12 @@ func (c *frame) caseMatch(pattern, subject any) bool {
 		// String comparison delegates to the other object only when
 		// it advertises a public string conversion, without invoking it.
 		if f, def := c.lookup(subject, "to_str"); f != nil && def.public {
-			return truth(c.dispatch(subject, "==", []any{pattern}, nil, true))
+			return truth(c.dispatch(subject, "==", []any{pattern}, nil, allowPrivate))
 		}
 		return subject == p
 	case int64:
 		if f, _ := c.lookup(subject, "=="); f != nil {
-			return truth(c.dispatch(subject, "==", []any{pattern}, nil, true))
+			return truth(c.dispatch(subject, "==", []any{pattern}, nil, allowPrivate))
 		}
 		return c.valueEqual(p, subject, 0)
 	case klass:
@@ -93,7 +93,7 @@ func (c *frame) asList(x any) (*list, bool) {
 		return array((*relation.records())...), true
 	}
 	if f, _ := c.lookup(x, "to_ary"); f != nil {
-		value := c.dispatch(x, "to_ary", nil, nil, true)
+		value := c.dispatch(x, "to_ary", nil, nil, allowPrivate)
 		if value != nil {
 			items, ok := value.(*list)
 			if !ok {

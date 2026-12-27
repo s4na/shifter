@@ -147,6 +147,7 @@ class Reader
     @scopes = []
     @unsafe = {}
     @abstract = {}
+    @fields = Hash.new { |h, model| h[model] = [] }
     @declarations = Hash.new(0)
   end
 
@@ -179,7 +180,12 @@ class Reader
       when :table_name=, :table_name_prefix=, :table_name_suffix=, :primary_key=
         @unsafe[model] = "custom table mapping"
       when :table_name, :table_name_prefix, :table_name_suffix, :primary_key
-        @unsafe[model] = "custom table mapping" if node.is_a?(Prism::DefNode)
+        if node.is_a?(Prism::DefNode) || (model.body.is_a?(Prism::StatementsNode) && model.body.body.include?(node))
+          @unsafe[model] = "custom table mapping"
+        end
+      when :belongs_to, :has_many, :has_one, :has_and_belongs_to_many, :enum, :attribute,
+           :alias_attribute, :serialize, :encrypts, :store_accessor
+        collect_fields(model, node) if node.is_a?(Prism::CallNode)
       when :primary_abstract_class, :abstract_class=
         (@abstract[model] ||= []) << node
       end
@@ -206,6 +212,22 @@ class Reader
   end
 
   private
+
+  # A declaration in a branch or block can still change the meaning of
+  # where/order. Collect names before compiling any scope, including inherited ones.
+  def collect_fields(model, node)
+    args = node.arguments&.arguments.to_a
+    fields = case node.name
+    when :encrypts then args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
+    when :store_accessor then args.drop(1)
+    else args.take(1)
+    end
+    if fields.empty? || fields.any? { |field| !field.is_a?(Prism::SymbolNode) && !field.is_a?(Prism::StringNode) }
+      @unsafe[model] = "dynamic field declaration"
+    else
+      @fields[model].concat(fields.map(&:unescaped))
+    end
+  end
 
   def model_chain(model)
     return [model] if model.superclass.slice == "ActiveRecord::Base"
@@ -243,16 +265,7 @@ class Reader
       elsif !abstract_base?(klass)
         raise Unsupported, "expected abstract ApplicationRecord"
       end
-      klass.body.body.each do |decl|
-        next unless decl.is_a?(Prism::CallNode)
-        case decl.name
-        when :table_name, :table_name_prefix, :table_name_suffix, :primary_key
-          raise Unsupported, "custom table mapping"
-        when :belongs_to, :has_many, :has_one, :enum, :attribute, :alias_attribute, :serialize, :encrypts
-          field = decl.arguments&.arguments&.first
-          fields << field.unescaped if field.respond_to?(:unescaped)
-        end
-      end
+      fields.concat(@fields[klass])
     end
     args = call.arguments&.arguments.to_a
     unless !call.block && args.length == 2 && args.first.is_a?(Prism::SymbolNode) &&

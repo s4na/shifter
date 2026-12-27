@@ -1,0 +1,102 @@
+# Go のハンドラーを分岐ごとに移す
+
+[English](flows.md) · **日本語** · [ガイド一覧](README.ja.md)
+
+[Rails の編集用プロジェクト](projects.ja.md)では、Go の条件分岐、途中の `return`、
+[固定の応答](responses.ja.md)の順序を引き継げます。
+足りない処理は、フックと呼ぶ Ruby の関数で補います。
+ルートはハンドラーを接続するまで **501** を返します。
+部分的に移したハンドラーは、処理全体を変換できた経路の件数に含めません。
+
+## 条件つきのリクエストを試す
+
+[開発環境](development.ja.md)を用意し、リポジトリのルートで実行します。
+この例ではテスト用のヘッダーでプレビューを選びます。
+実際の経路を移すときは、元のアプリの認証と認可を引き継いでください。
+
+```sh
+out=$(mktemp -d)
+mkdir "$out/src"
+cat > "$out/src/web.go" <<'GO'
+package web
+import "net/http"
+func preview(next http.HandlerFunc) http.HandlerFunc {
+    return func(w http.ResponseWriter, r *http.Request) {
+        if r.Header.Get("X-Preview") != "yes" { w.WriteHeader(403); return }
+        next(w, r)
+    }
+}
+func show(w http.ResponseWriter, r *http.Request) {
+    ok := r.Header.Get("Accept") == "text/plain"
+    if !ok { http.Error(w, "Need plain text", 406); return }
+    w.Write([]byte("Sample"))
+}
+func install(m *http.ServeMux) {
+    m.HandleFunc("GET /sample", preview(show))
+}
+GO
+go run ./cmd/shifter project --partial to-rails "$out/src" "$out/api"
+ruby - "$out/api" <<'RUBY'
+require File.expand_path("parts.rb", ARGV.fetch(0))
+binding = ["GET", "/sample", "preview(show)"]
+hooks = {
+  "web.go:15:33" => lambda do |env, state, inner|
+    next [403, {}, []] unless env["HTTP_X_PREVIEW"] == "yes"
+    inner.call
+  end,
+  "web.go:10:5" => ->(env, state) { {"ok" => env["HTTP_ACCEPT"] == "text/plain"} }
+}
+env = {"REQUEST_METHOD" => "GET"}
+app = ShiftedFlows.bind(binding, hooks)
+p [ShiftedFlows.bind(binding).call(env).first, app.call(env).first,
+   app.call(env.merge("HTTP_X_PREVIEW" => "yes")).first,
+   app.call(env.merge("HTTP_X_PREVIEW" => "yes", "HTTP_ACCEPT" => "text/plain")).first]
+RUBY
+```
+
+ルートは 1 件、処理全体の変換は 0 件で、最後に `[501, 403, 406, 200]` と表示されます。
+最初はフックが不足し、次はプレビューの条件を満たさないため、処理が止まります。
+プレビューを有効にすると、生成した分岐が 2 種類の応答から 1 つを選びます。
+
+## レポートを読んで接続する
+
+`shifter-project.json` の `parts.flows.report.flows` を確認します。
+レポートと生成コードには元のコードの位置、名前、値が含まれるので公開しないでください。
+
+1. `binding` のメソッド、パスのパターン、呼び出し先が一致する項目を選び、
+   `source` にあるハンドラーを読みます。各フックの範囲は `key` から `end` の直前までです。
+   ファイル名、行、バイト単位の列で示します。複数の文や `if` の初期化文が含まれることもあります。
+2. `steps` を読み、各キーに対応するフックを**すべて**用意します。
+   編集するとキーが変わったり別の処理を指したりするため、再確認してください。
+   登録やフック、応答のキーはリクエストから受け取らないでください。
+3. アクセスを拒否した場合と許可した場合の応答と保存結果を、隔離した環境で比べます。
+   `config/handlers.rb` で `require_relative "../parts"` を読み込み、登録とフックを定義します。
+   既存の項目を残したまま、`HANDLERS` を凍結する前に
+   `binding => ShiftedFlows.bind(binding, hooks)` を追加します。
+
+フックには Rack の環境と、リクエストごとに新しく作って共有するハッシュが渡ります。
+副作用、エラー時の処理、トランザクションの範囲を確認してください。
+
+| フック | 実装する処理 |
+| --- | --- |
+| `around` | 元のラッパーを移します。第 3 引数は後続の処理です。アクセスを確認した場合だけ `inner.call` を呼び、Rack の応答を返します。 |
+| `run` | 各文を順番に実行し、必要な結果を共有ハッシュに入れます。戻り値は使いません。 |
+| `nil`、`bool`、`text` | 代入までの処理を実行し、レポートの `result` の文字列をキーとして比較する値をハッシュで返します。Go で nil と等しい場合に限り、nil の比較用に Ruby の `nil` を渡します。 |
+| `predicate` | 条件全体を評価し、`true` か `false` を返します。 |
+| `finish` | その経路の処理を終え、ステータス、ヘッダー、本文を返します。値を返さない `return` でも必要になる場合があります。 |
+
+フックが 1 つでも欠けていると、どのフックも実行せず 501 を返します。
+比較用のキーがない場合や判定が真偽値にならない場合は、その時点で処理を止め、501 を返します。
+それまでの副作用は取り消されません。フックの例外は呼び出し元に伝わります。
+
+## 対応範囲
+
+通常の Go のルート登録で、同じパッケージのハンドラーと、同じパッケージの関数で 1 回包んだハンドラーが対象です。
+`if`、`else if`、`else`、`return` を引き継ぎます。
+リクエストメソッドと文字列の比較や、直前に代入した変数の判定に対応します。
+複雑な条件には `predicate` フックが必要です。
+分岐があり、対応する比較か固定の応答を少なくとも 1 つ含む場合に生成します。
+
+ループ、`switch`、`select`、`defer`、ゴルーチン、入れ子の関数、24 階層を超える分岐は対象外です。
+読み飛ばした項目は `parts.flows.report.issues` で確認し、その経路の処理全体を自分で用意してください。
+単独のコマンドや逆方向の変換はありません。

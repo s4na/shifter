@@ -82,6 +82,7 @@ one request. Review all side effects, error paths and transaction boundaries.
 | `around` | Port the local wrapper. The third argument is a callable. Invoke `inner.call` only after access checks. Return a Rack response. |
 | `run` | Execute the statements in order. Save needed results in state. The return value is ignored. |
 | `nil`, `bool`, `text` | Execute the steps ending in an assignment. Return a hash keyed by the reported `result` string. Supply the actual value for the comparison. For a Go nil test, supply Ruby `nil` only when the Go value compares equal to nil. |
+| `input` | Read one [path input](path-inputs.md) before the next call. Return a hash with a non-nil value for `result` and keep the input in the request state. |
 | `predicate` | Evaluate the whole condition and return `true` or `false`. |
 | `finish` | Complete the path and return a Rack triple, including any headers and body. A bare return may need this hook too. |
 

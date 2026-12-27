@@ -26,6 +26,7 @@ type Program struct {
 	Functions     map[Key]*ast.FuncDecl
 	Values        map[string]*ast.ValueSpec
 	Named         map[string]ast.Expr
+	Aliases       map[string]bool
 	Roots         []Key
 	imports       map[*ast.Ident]string
 	locals        map[*ast.Object]string
@@ -40,7 +41,7 @@ func (p *Program) Reject(n ast.Node, reason string) {
 
 func Parse(files map[string]string) *Program {
 	p := &Program{
-		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{},
+		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{}, Aliases: map[string]bool{},
 		imports: map[*ast.Ident]string{}, locals: map[*ast.Object]string{}, types: schema.Table{}, anonymous: map[*ast.StructType]string{},
 	}
 	var pkg string
@@ -68,6 +69,7 @@ func Parse(files map[string]string) *Program {
 							p.Reject(spec, "duplicate type")
 						}
 						p.Named[spec.Name.Name] = spec.Type
+						p.Aliases[spec.Name.Name] = spec.Assign.IsValid()
 					case *ast.ValueSpec:
 						for _, id := range spec.Names {
 							if id.Name == "_" {
@@ -193,7 +195,7 @@ func (p *Program) Package(x ast.Expr, opaque bool) string {
 		return ""
 	case "github.com/redis/go-redis/v9":
 		return "redis"
-	case "bytes", "context", "crypto/sha256", "database/sql", "encoding/json", "errors", "fmt", "io", "log", "mime", "net/http", "net/url", "strconv", "strings", "time", "math", "sort", "slices":
+	case "github.com/distribution/reference", "text/template", "log/slog", "os", "net", "bytes", "context", "crypto/sha256", "database/sql", "encoding/json", "errors", "fmt", "io", "log", "mime", "net/http", "net/url", "strconv", "strings", "time", "math", "sort", "slices":
 		return path.Base(full)
 	}
 	if !opaque {
@@ -246,8 +248,15 @@ func (p *Program) Reachable() []Key {
 			switch x := n.(type) {
 			case *ast.SelectorExpr:
 				fields[x.Sel] = true
-				if p.Package(x.X, true) == "" {
+				pkg := p.Package(x.X, true)
+				if pkg == "" {
 					queue = append(queue, methods[x.Sel.Name]...)
+				}
+				switch pkg + "." + x.Sel.Name {
+				case "http.Error", "http.NotFound", "fmt.Fprint", "fmt.Fprintln", "fmt.Fprintf", "json.NewEncoder", "io.WriteString", ".ExecuteTemplate":
+					for _, name := range []string{"Write", "Header", "WriteHeader", "WriteString"} {
+						queue = append(queue, methods[name]...)
+					}
 				}
 			case *ast.KeyValueExpr:
 				if id, ok := x.Key.(*ast.Ident); ok {

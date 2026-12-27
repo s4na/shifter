@@ -7,6 +7,7 @@ import (
 )
 
 type index struct {
+	prefix    int
 	info      types.Info
 	functions map[types.Object]*ast.FuncDecl
 	fields    map[types.Object]bool
@@ -150,6 +151,9 @@ func statementCall(stmt ast.Stmt) *ast.CallExpr {
 func (idx *index) construction(fn *ast.FuncDecl) []*ast.CallExpr {
 	main := fn.Recv == nil && fn.Name.Name == "main"
 	body := fn.Body.List
+	if main {
+		body = body[idx.prefix:]
+	}
 	if len(body) < 2 || fn.Type.Params.NumFields() != 0 {
 		return nil
 	}

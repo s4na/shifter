@@ -240,6 +240,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 				sig = decl.Type
 			}
 		case *ast.SelectorExpr:
+			if pos == 0 && fun.Sel.Name == "ParseFS" && p.Package(fun.X, true) == "template" {
+				return "*template.Template"
+			}
 			key := Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
 			if key.Owner != "" && p.Functions[key] != nil {
 				sig = p.Functions[key].Type
@@ -261,4 +264,16 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 // They need the same copy semantics as named struct values.
 func (p *Program) CopyByValue(typ string) bool {
 	return p.Named[typ] != nil || strings.HasPrefix(typ, "@struct")
+}
+
+// EachStruct visits only types reached by the emitter, including anonymous values.
+func (p *Program) EachStruct(visit func(*ast.StructType)) {
+	for name := range p.types {
+		if st, ok := p.Named[name].(*ast.StructType); ok {
+			visit(st)
+		}
+	}
+	for st := range p.anonymous {
+		visit(st)
+	}
 }

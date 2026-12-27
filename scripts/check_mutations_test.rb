@@ -4,9 +4,9 @@ require_relative "check_mutations"
 
 # Exercise the detector against actual go test events, including failures
 # that must never count as evidence of a regression.
-def expect(mutation, expected)
+def expect(mutation, expected, label = "#{mutation.test} (#{mutation.after})")
   actual = mutation.check
-  abort "#{mutation.test} (#{mutation.after}): expected #{expected}, got #{actual}" unless actual == expected
+  abort "#{label}: expected #{expected}, got #{actual}" unless actual == expected
 end
 
 Dir.mktmpdir("shifter-detector") do |dir|
@@ -35,17 +35,26 @@ Dir.mktmpdir("shifter-detector") do |dir|
     GO
     probe = Mutation.new(file: "probe.go", before: "= 0", after: "= 1", package: ".", test: "TestProbe",
                          assertion: /probe_test\.go:\d+: accepted invalid value$/)
+    cases = {
+      "survivor" => [probe.with(after: "= 5"), :survived],
+      "assertion" => [probe.with(after: "= 3"), :invalid_run],
+      "panic" => [probe.with(after: "= 4"), :invalid_run],
+      "missing" => [probe.with(test: "TestAbsent"), :invalid_baseline]
+    }
     if ARGV.any?
-      # The parent runs one case per changed detector, never the entire suite.
-      value, expected = ARGV
-      expect(probe.with(after: "= #{value}"), expected.to_sym)
+      # Run just the relevant assertion against a changed detector.
+      name = ARGV.fetch(0)
+      expect(*cases.fetch(name), name)
       exit
     end
+    cases.each { |name, args| expect(*args, name) }
     expect(probe, :killed)
-    expect(probe.with(after: "= 5"), :survived)
-    expect(probe.with(test: "TestAbsent"), :invalid_baseline)
     expect(probe.with(before: "= 9"), :invalid_site)
-    %w[2 3 4 undefined].each { |value| expect(probe.with(after: "= #{value}"), :invalid_run) }
+    %w[2 undefined].each { |value| expect(probe.with(after: "= #{value}"), :invalid_run) }
+
+    # A matching parent or a passing package cannot replace the named test.
+    expect(probe.with(test: "TestProbe/absent"), :invalid_baseline)
+    expect(probe.with(file: "probe_test.go", before: "func TestProbe", after: "func TestRenamed"), :invalid_run)
     abort "changed the original file" unless File.read("probe.go") == source
 
     File.write("probe.go", source + "// another value = 0\n")

@@ -44,6 +44,28 @@ end
 `)
 }
 
+func TestRemoteAddrWithContext(t *testing.T) {
+	checkWeb(t, `
+app = ShiftedProgram.allocate
+env = {"REQUEST_METHOD" => "GET", "PATH_INFO" => "/", "SERVER_PORT" => "80",
+       "HTTP_X_FORWARDED_FOR" => "192.0.2.2"}
+[
+  [nil, nil, ""],
+  ["192.0.2.1", nil, "192.0.2.1"],
+  ["192.0.2.1", "5151", "192.0.2.1:5151"],
+  ["2001:db8::1", 5151, "[2001:db8::1]:5151"],
+  ["[2001:db8::1]", "5151", "[2001:db8::1]:5151"],
+  ["2001:db8::1", nil, "2001:db8::1"]
+].each do |ip, port, expected|
+  req = app.from_rack(env.merge("REMOTE_ADDR" => ip, "REMOTE_PORT" => port))
+  ctx = ShiftedProgram::Context.new
+  copy = app.call(req, "WithContext", ctx)
+  raise unless app.get(req, "RemoteAddr") == expected && app.get(copy, "RemoteAddr") == expected
+  raise unless app.call(copy, "Context").equal?(ctx) && !app.call(req, "Context").equal?(ctx)
+end
+`)
+}
+
 func TestResponseBodyNotAllowed(t *testing.T) {
 	checkWeb(t, `
 app = ShiftedProgram.allocate

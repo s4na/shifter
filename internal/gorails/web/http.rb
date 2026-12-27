@@ -10,9 +10,12 @@ class ShiftedProgram
     when Request
       return obj.method if key == "Method"
       return obj.host if key == "Host"
+      return obj.remote_addr if key == "RemoteAddr"
       return obj.url if key == "URL"
       return obj.headers if key == "Header"
       return obj.body if key == "Body"
+    when Response
+      return ->(*args) { web_call(obj, key, args) } if RESPONSE_METHODS.include?(key)
     when Address
       return obj.path if key == "Path"
       return obj.query if key == "RawQuery"
@@ -28,7 +31,7 @@ class ShiftedProgram
       return bind_route(obj, *args) if %w[HandleFunc Handle].include?(name)
     when Request
       return obj.context if name == "Context"
-      return Request.new(*obj.to_a[0...-1], args.fetch(0)) if name == "WithContext"
+      return obj.dup.tap { |request| request.context = args.fetch(0) } if name == "WithContext"
       return obj.path_values.fetch(args.fetch(0), "") if name == "PathValue"
     when Address
       if name == "Query"
@@ -131,10 +134,12 @@ class ShiftedProgram
     when "MaxBytesReader" then Limits.new(args[1], args[2], true)
     when "Error"
       res, message, status = args
-      header_call(res.headers, "Set", ["Content-Type", "text/plain; charset=utf-8"])
-      header_call(res.headers, "Set", ["X-Content-Type-Options", "nosniff"])
-      write_status(res, status)
-      write_body(res, "#{message}\n")
+      headers = call(res, "Header")
+      header_call(headers, "Del", ["Content-Length"])
+      header_call(headers, "Set", ["Content-Type", "text/plain; charset=utf-8"])
+      header_call(headers, "Set", ["X-Content-Type-Options", "nosniff"])
+      call(res, "WriteHeader", status)
+      call(res, "Write", "#{message}\n".b)
       nil
     when "NotFound" then http_function("Error", [args.first, "404 page not found", 404])
     else external_invoke("http", name, args)

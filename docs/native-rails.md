@@ -72,6 +72,46 @@ An unsupported runtime operation can return 500. Earlier writes outside
 a transaction may persist. Successful generation does not prove that
 the original program or the output is correct.
 
+## Serve embedded text
+
+A `main` that registers its own handlers may start by configuring
+`log/slog` with the default JSON handler on standard error. It may then
+parse a single package-level `embed.FS` with `text/template.ParseFS`.
+Use the same literal `directory/*` in the embed directive and the call,
+then check the returned error with `if err != nil { panic(err) }`.
+Other initialization effects are unsupported.
+
+- Use up to 128 regular UTF-8 files totaling at most 1 MiB. Keep them
+  directly in one directory. Use ASCII letters, digits, underscores and
+  hyphens, with single dots between name components. Links and nested
+  directories are rejected.
+- Call `ExecuteTemplate` with a literal base filename. Only plain text
+  and direct exported string fields such as `{{.Ink}}` on a named struct
+  value are supported. Pointers and promoted fields are rejected. Shifter
+  parses the template without running it. The generated code contains
+  its text. Treat it as private. Text fields have no HTML or shell escaping.
+- A wrapper can embed `http.ResponseWriter` directly. The generated code
+  delegates writes through the wrapper and stops rendering on a write error.
+  For `io.WriteString`, Shifter checks the receiver and signature, including
+  local aliases for basic argument and result types. It rejects aliases for
+  writer types and other embedded fields in reachable structs
+  when it cannot rule out a promoted string writer.
+  It derives `RemoteAddr` from Rack's peer address and optional peer port.
+  A missing port can change the outcome of `net.SplitHostPort`.
+- Use `slog.Info` or `slog.Error` with literal keys and scalar values.
+  Use a local `time.Now()` result only as input to `time.Since`. Timestamps
+  and elapsed times will vary. For `github.com/distribution/reference`
+  v0.6.0 the adapter checks name syntax only. Discard the first result of
+  `ParseNormalizedNamed` and compare the error with `nil`. Digest support
+  assumes SHA-256, SHA-384 and SHA-512 are available.
+- Just before the listener, the port may come from a literal `os.Getenv`
+  key with a decimal fallback for an empty value. Rack controls the
+  listening address. Configure its port separately.
+
+Run `go test -run '^TestTemplateServer$' ./internal/gorails` to compare
+three synthetic requests in Go and Rails. The test checks the response
+and structured logs without opening a listening socket.
+
 ## Supply test dependencies
 
 The generated server builds the factory receiver from its fields. Supply

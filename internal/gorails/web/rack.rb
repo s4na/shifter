@@ -10,7 +10,7 @@ class ShiftedProgram
     end
   end
   Mux = Class.new(Hash)
-  Request = Struct.new(:method, :headers, :url, :body, :path_values, :host, :context)
+  Request = Struct.new(:method, :headers, :url, :body, :path_values, :host, :context, :remote_addr)
   Response = Struct.new(:status, :headers, :body, :sent)
   Address = Struct.new(:path, :query)
 
@@ -76,6 +76,17 @@ class ShiftedProgram
     String.new(value).force_encoding(Encoding::UTF_8)
   end
 
+  # Rack may omit the peer port. Do not infer it from the server port
+  # or from client-supplied forwarding headers.
+  def remote_addr(env)
+    host = go_string(env["REMOTE_ADDR"].to_s)
+    port = env["REMOTE_PORT"].to_s
+    return host if host.empty? || port.empty?
+
+    host = "[#{host}]" if host.include?(":") && !host.start_with?("[")
+    "#{host}:#{port}"
+  end
+
   def from_rack(env)
     headers = Headers.new
     env.each do |key, value|
@@ -92,7 +103,8 @@ class ShiftedProgram
 
     url = Address.new(go_string(URI::DEFAULT_PARSER.unescape(path)), go_string(env.fetch("QUERY_STRING", "")))
     values = env.fetch("action_dispatch.request.path_parameters", {}).transform_keys(&:to_s).transform_values { |v| go_string(v.to_s) }
-    Request.new(env.fetch("REQUEST_METHOD"), headers, url, env["rack.input"] || StringIO.new, values, go_string(env.fetch("HTTP_HOST", "")), Context.new)
+    Request.new(env.fetch("REQUEST_METHOD"), headers, url, env["rack.input"] || StringIO.new,
+                values, go_string(env.fetch("HTTP_HOST", "")), Context.new, remote_addr(env))
   end
 
   def bind_route(mux, pattern, fn)

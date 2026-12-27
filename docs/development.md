@@ -101,6 +101,7 @@ untouched. The checks cover numeric path parameters, an `action_name`
 override, a prefixed path parameter that conflicts with a write, the shared
 size limit for embedded templates and side effects in a parse error guard.
 Other cases hide a failed action in the audit and empty the schema file.
+Two more remove checks for missing keywords and unsupported case patterns.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

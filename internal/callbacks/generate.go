@@ -22,7 +22,7 @@ func (r Report) Program() (map[string][]Step, error) {
 			return nil, fmt.Errorf("missing or duplicate callback target")
 		}
 		seen[c.Target] = true
-		if len(c.Issues) > 0 || len(c.Steps) == 0 {
+		if len(c.Issues) > 0 || (len(c.Steps) == 0 && c.Rescue == nil) {
 			continue
 		}
 		program[c.Target] = c.Steps
@@ -38,7 +38,17 @@ func Generate(report Report) (map[string][]byte, error) {
 	if len(program) == 0 {
 		return nil, fmt.Errorf("no resolved callbacks")
 	}
-	data, err := json.Marshal(program)
+	type entry struct {
+		Steps  []Step
+		Rescue *Rescue
+	}
+	rules := map[string]entry{}
+	for _, chain := range report.Chains {
+		if steps, ok := program[chain.Target]; ok {
+			rules[chain.Target] = entry{Steps: steps, Rescue: chain.Rescue}
+		}
+	}
+	data, err := json.Marshal(rules)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,5 @@
 // Package callbacks resolves named Rails filter registrations for review.
-// Callback bodies and guards always require an explicit implementation.
+// Callback bodies and named guards require an explicit implementation.
 package callbacks
 
 import (
@@ -15,10 +15,17 @@ type Report struct {
 	Chains []Chain        `json:"chains"`
 }
 
+type Rescue struct {
+	Classes []string `json:"classes"`
+	Status  int      `json:"status"`
+	Body    string   `json:"body"`
+}
+
 type Chain struct {
-	Target string `json:"target"`
-	Steps  []Step `json:"steps"`
-	Issues []int  `json:"issues"`
+	Rescue *Rescue `json:"rescue,omitempty"`
+	Target string  `json:"target"`
+	Steps  []Step  `json:"steps"`
+	Issues []int   `json:"issues"`
 }
 
 type Step struct {
@@ -30,8 +37,9 @@ type Step struct {
 }
 
 type Guard struct {
+	Header    string `json:"header,omitempty"`
 	Condition string `json:"condition"`
-	Method    string `json:"method"`
+	Method    string `json:"method,omitempty"`
 }
 
 //go:embed chain.rb

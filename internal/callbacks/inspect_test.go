@@ -41,7 +41,7 @@ end`,
 		var got []string
 		for _, s := range c.Steps {
 			got = append(got, s.Kind+" "+s.Method)
-			if s.Method == "check" && (s.File != "shared.rb" || s.Line != 4 || !reflect.DeepEqual(s.Guards, []Guard{{"if", "eligible?"}, {"unless", "disabled?"}})) {
+			if s.Method == "check" && (s.File != "shared.rb" || s.Line != 4 || !reflect.DeepEqual(s.Guards, []Guard{{Condition: "if", Method: "eligible?"}, {Condition: "unless", Method: "disabled?"}})) {
 				t.Fatal(s)
 			}
 		}

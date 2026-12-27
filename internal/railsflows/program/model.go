@@ -2,7 +2,10 @@
 // explicit bindings. It needs no Ruby interpreter or application source.
 package program
 
-import "github.com/s4na/shifter/internal/routes"
+import (
+	"github.com/s4na/shifter/internal/railsflows/render"
+	"github.com/s4na/shifter/internal/routes"
+)
 
 type Binding [3]string
 
@@ -34,13 +37,7 @@ type View struct {
 	Implicit bool   `json:"implicit,omitempty"`
 }
 
-// Body marks a terminal render with a dynamic value at Source. It carries
-// the response format and status without copying the source expression.
-type Body struct {
-	Kind   string `json:"kind"`
-	Status int    `json:"status"`
-	Source string `json:"source"`
-}
+type Body = render.Body
 
 type Hook struct {
 	// Wildcard preserves the Rails choice for a bare Accept: */*.

@@ -1,0 +1,114 @@
+package callbacks
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"testing"
+)
+
+type response struct {
+	Status int
+	Body   string
+	Media  string
+	Events []string
+}
+
+var badgeError = errors.New("badge service down")
+var timeout = errors.New("timed out")
+
+func check(t *testing.T, hooks Hooks[*response], header http.Header) response {
+	t.Helper()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header = header
+	w := httptest.NewRecorder()
+	var got response
+	serve := Bind("meters#show", hooks)
+	result := serve(r, &got, func() http.HandlerFunc {
+		got.Events = append(got.Events, "action")
+		switch r.Header.Get("X-Badge") {
+		case "delay":
+			Raise(fmt.Errorf("read: %w", timeout))
+		case "other":
+			Raise(errors.New("unregistered"))
+		case "panic":
+			panic("unrelated")
+		}
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }
+	})
+	result(w, r)
+	got.Status, got.Media, got.Body = w.Code, w.Header().Get("Content-Type"), w.Body.String()
+	return got
+}
+
+func TestGuardAndException(t *testing.T) {
+	hooks := Hooks[*response]{
+		HeaderPresence: true,
+		Exceptions:     map[string]error{"MeterFailure": badgeError, "Sensor::Timeout": timeout},
+		Before: map[string]func(*http.Request, *response) Decision{
+			"check_badge": func(r *http.Request, s *response) Decision {
+				s.Events = append(s.Events, "badge")
+				switch r.Header.Get("X-Badge") {
+				case "":
+					return Decision{Stop: func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "text/html")
+						w.WriteHeader(401)
+					}}
+				case "invalid":
+					Raise(badgeError)
+				}
+				return Decision{Continue: true}
+			},
+		},
+		After: map[string]func(*http.Request, *response){
+			"audit": func(r *http.Request, s *response) {
+				s.Events = append(s.Events, "audit")
+				if r.Header.Get("X-Badge") == "late" {
+					Raise(badgeError)
+				}
+			},
+		},
+	}
+	data, err := os.ReadFile("expected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected []response
+	if err := json.Unmarshal(data, &expected); err != nil || len(expected) != 5 {
+		t.Fatal(err, expected)
+	}
+	for i, h := range []http.Header{nil, {"X-Badge": {""}}, {"X-Badge": {"valid"}}, {"X-Badge": {"invalid"}}, {"X-Badge": {"delay"}}} {
+		if got := check(t, hooks, h); !reflect.DeepEqual(got, expected[i]) {
+			t.Errorf("case %d: got %+v want %+v", i, got, expected[i])
+		}
+	}
+	if got := check(t, hooks, http.Header{"X-Badge": {"late"}}); got.Status != 501 || len(got.Events) != 3 {
+		t.Fatal(got)
+	}
+	if got := check(t, hooks, http.Header{"X-Badge": {"other"}}); got.Status != 501 || len(got.Events) != 2 {
+		t.Fatal(got)
+	}
+	if got := check(t, hooks, http.Header{"X_Badge": {"ambiguous"}}); got.Status != 501 || len(got.Events) != 0 {
+		t.Fatal(got)
+	}
+	incomplete := hooks
+	incomplete.HeaderPresence = false
+	if got := check(t, incomplete, nil); got.Status != 501 || len(got.Events) != 0 {
+		t.Fatal(got)
+	}
+	incomplete = hooks
+	incomplete.Exceptions = map[string]error{"MeterFailure": badgeError}
+	if got := check(t, incomplete, nil); got.Status != 501 || len(got.Events) != 0 {
+		t.Fatal(got)
+	}
+	defer func() {
+		if recover() != "unrelated" {
+			t.Fatal("masked panic")
+		}
+	}()
+	check(t, hooks, http.Header{"X-Badge": {"panic"}})
+}

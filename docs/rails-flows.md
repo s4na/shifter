@@ -142,7 +142,7 @@ Unresolved declarations can change or remove any listed registration.
   Registering a method again for the same kind replaces the earlier entry.
   It also reads parent classes and simple `ActiveSupport::Concern` inclusion blocks.
 - `converted` counts targets with fully resolved declarations and at least
-  one remaining step. If zero, there is no `parts/callbacks` package.
+  one remaining step or a supported rescue block. If zero, there is no `parts/callbacks` package.
   Dynamic settings, unknown class effects and callbacks defined as blocks
   prevent a target from running.
 - Pass a reviewed `controller#action` to `callbacks.Bind` as above.
@@ -154,6 +154,30 @@ Unresolved declarations can change or remove any listed registration.
 - An unknown target, a missing hook or a condition error produces 501.
   Review authentication, initialization, exceptions, middleware and built-in
   framework behavior separately. No route is enabled automatically.
+
+### Check headers and map errors
+
+```sh
+go test ./internal/callbacks -run '^TestInheritedHeaderAndRescue$' -count=1
+```
+
+The test compares Rails with generated Go for five requests, including
+a missing header, an empty value and failures before and during the action.
+
+- A single `skip_before_action` can use `if` or `unless` with a lambda such as
+  `-> { request.has_header?("HTTP_X_BADGE") }` for an unguarded method.
+  Check how the server and proxy map `X-` headers to Rack keys before setting
+  `HeaderPresence: true`. An empty value counts as present. An ambiguous
+  spelling with underscores returns 501. Supply the authentication logic yourself.
+- One inherited or local `rescue_from` can list exception constants and render
+  a fixed JSON object with simple ASCII strings and a numeric 400–599 status.
+  Map every listed name to a Go error in `Exceptions` before binding.
+  Call `callbacks.Raise(err)` synchronously inside a hook or the action,
+  before it returns the HTTP handler. Never call it in a goroutine or in
+  the returned handler. It stops the chain, including pending after actions.
+  A match via `errors.Is` returns the declared response. Unmapped errors
+  return 501 and unrelated panics propagate. Raising after an inner handler
+  returns also gives 501. Earlier side effects may already have occurred.
 
 ## Connect a reviewed route
 
@@ -415,12 +439,15 @@ the format in `body.kind` and `body.status`. The status must be fixed and
 allow a body. Extra render options, conflicting media types and direct
 changes to the response can rule out this shortcut.
 
-Register a function in `WithBodies` under the **hook key**. It receives
+If `body.header` is present, [supply the header and body together](#send-a-custom-header-with-the-body).
+Otherwise, register a function in `WithBodies` under the **hook key**. It receives
 the request, the shared state and [inputs for this step](rails-inputs.md).
 Check permissions and supply the complete UTF-8 body as `[]byte`.
 For JSON, preserve the application's serialization, including field
 names and any omitted values. The handler sends the bytes as supplied,
 sets the status and Content-Type and omits the body on HEAD.
+It copies the body before validation, so `Around` can reuse the hook's
+buffer after `next()` returns. This also applies to `WithHeaderBodies`.
 
 An error, nil slice, invalid UTF-8 or malformed JSON returns 501. Use
 `[]byte("")` for empty text. To select a rescue clause or return your own
@@ -436,6 +463,65 @@ go test -count=1 ./cmd/shifter -run '^TestRailsDynamicResponseBodies$'
 Expect `ok` after 26 requests covering GET, HEAD, POST, denied access,
 path values and filtered parameters. The test also checks rejected hooks
 and invalid bodies.
+
+### Follow a final method call
+
+If an action ends by calling another method on the same controller,
+look for `body.call`. Check the call at `source` and the declaration at
+`target`. Shifter follows one direct call to a method ending in a dynamic
+JSON or text render. Both actions and private helpers can qualify. Keep
+`Around` on the original action. A Ruby method call does not run the other
+action's callbacks a second time.
+
+Supply each hook in order, including any work before the call and inside
+the helper. Use the final render's key for `WithBodies`. If the call takes
+one literal boolean, `in.BoolArgument()` returns that value and `true`.
+With no argument it returns `false, false`. Check for overrides, changes to
+parameters and indirect effects. Use separate state keys for each method's
+locals. The helper does not reuse the action's path and filter bindings.
+Mixins, ambiguous definitions, dynamic arguments or earlier uses of the
+argument can leave the entire call for manual review.
+
+Compare the [controller](../cmd/shifter/rails_tail_test.go) and
+[hooks](../cmd/shifter/testdata/rails_tail_test.go).
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsTerminalCalls$'
+```
+
+Expect `ok` after 24 GET and HEAD requests covering early returns, both
+boolean values and denied access. Removing a helper hook gives 501 before
+any callback runs.
+
+### Send a custom header with the body
+
+Shifter can pair `response.set_header("X-Edition", edition)` with the
+dynamic render immediately after it. The field name must be a literal
+starting with `X-` or `x-`, followed by groups of ASCII letters or digits
+separated by hyphens. Its value must be a local variable. Other direct
+access to the response rules out this pairing.
+
+Read `body.header.source` and review the field with your middleware and
+proxy settings. Supply the original `Around` and all earlier hooks. A
+multiple assignment is one `run` hook. Perform it once and keep the results
+in the shared state. For the final render key, register only
+`WithHeaderBodies`. Return a `flows.HeaderBody` with the exact reviewed
+`Name`, the authorized `Value` and the complete `Body`, plus a nil error.
+Never let the request choose the name. Use a nonempty printable ASCII
+value without leading or trailing spaces. The handler validates the
+header and body before sending either. A mismatch, invalid data or error
+gives 501. HEAD retains the header.
+
+Compare the [controller](../cmd/shifter/rails_header_body_test.go) and
+[hooks](../cmd/shifter/testdata/rails_header_body_test.go).
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsCustomHeaderBody$'
+```
+
+Expect `ok` after eight GET and HEAD requests. The test checks access,
+execution order, status, header, Content-Type and body. It also checks
+that missing hooks and invalid responses cannot send the custom header.
 
 ## Select a rescue clause
 

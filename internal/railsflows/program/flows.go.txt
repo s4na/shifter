@@ -36,6 +36,7 @@ type input struct { Kind, Source, Filter, Path string }
 // Inputs exposes only call sites belonging to this hook.
 type Inputs struct {
 	sites map[string]input
+	{{if .Bodies}}argument *bool{{end}}
 	{{if .Paths}}request *http.Request{{end}}
 }
 {{end}}
@@ -65,7 +66,8 @@ type Hooks struct {
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
 	{{if .Views}}WithViews map[string]ViewHook{{end}}
-	{{if .Bodies}}WithBodies map[string]BodyHook{{end}}
+	{{if .Bodies}}WithBodies map[string]BodyHook
+	WithHeaderBodies map[string]HeaderBodyHook{{end}}
 	{{if .Flashes}}WithFlash map[string]FlashHook{{end}}
 	{{if .Inputs}}WithInputs map[string]InputHook{{end}}
 }
@@ -179,6 +181,12 @@ func (h Hooks) bind(op operation) (Hook, int) {
 		fn = op.bindBody(body)
 		typed++
 	}
+	if op.Body != nil && op.Body.Header != nil {
+		// The original statement and render are one operation. An old
+		// finish hook alone must never silently omit the header.
+		fn = op.bindHeaderBody(h.WithHeaderBodies[op.Key])
+		typed++
+	}
 	{{end}}
 	if typed > 1 || (manual && typed != 0) { return nil,0 }
 	return fn, typed
@@ -196,7 +204,7 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 	{{if .Replies}}originUsed := false
 	if h.RedirectOrigin != "" && !responses.ValidOrigin(h.RedirectOrigin) { return unavailable }{{end}}
 	{{if .Flashes}}stores := make(map[string]FlashHook){{end}}
-	expected := 0 {{if .Inputs}}+len(h.WithInputs){{end}}{{if .Views}}+len(h.WithViews){{end}}{{if .Bodies}}+len(h.WithBodies){{end}}
+	expected := 0 {{if .Inputs}}+len(h.WithInputs){{end}}{{if .Views}}+len(h.WithViews){{end}}{{if .Bodies}}+len(h.WithBodies)+len(h.WithHeaderBodies){{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
 		{{if .Flashes}}

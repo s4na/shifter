@@ -27,6 +27,7 @@ type Route struct {
 	Method    string             `json:"method"`
 	Path      string             `json:"path"`
 	Target    string             `json:"target"`
+	Action    string             `json:"action,omitempty"`
 	File      string             `json:"file"`
 	Line      int                `json:"line"`
 	Defaults  map[string]Default `json:"defaults,omitempty"`
@@ -48,6 +49,7 @@ var (
 	defaultName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 	verb        = regexp.MustCompile("^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$")
 	literal     = regexp.MustCompile("^[a-zA-Z0-9_.~-]+$")
+	prefix      = regexp.MustCompile("^[a-zA-Z0-9_~@-]+$")
 	variable    = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
 )
 
@@ -65,11 +67,15 @@ func portable(r Route) bool {
 	if r.Path == "/" {
 		return r.PathStyle != railsFormat
 	}
-	seen := map[string]bool{"format": r.PathStyle == railsFormat}
+	rails := r.PathStyle == railsFormat || r.PathStyle == railsNoFormat
+	seen := map[string]bool{"format": r.PathStyle == railsFormat, "controller": rails, "action": rails}
 	parts := strings.Split(r.Path[1:], "/")
 	for i, part := range parts {
 		if literal.MatchString(part) && part != "." && part != ".." {
 			continue
+		}
+		if p, key, found := strings.Cut(part, ":"); found && p != "" && rails && prefix.MatchString(p) {
+			part = ":" + key
 		}
 		if !variable.MatchString(part) || part[0] == '*' && i != len(parts)-1 || seen[part[1:]] {
 			return false

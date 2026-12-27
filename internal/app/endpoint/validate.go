@@ -15,7 +15,12 @@ func (e Spec) Validate() error {
 	if e.Write != nil && e.Kind != "write" {
 		return fmt.Errorf("unexpected write mapping")
 	}
+	if e.Exec != nil && e.Kind != "exec" {
+		return fmt.Errorf("unexpected Exec mapping")
+	}
 	switch e.Kind {
+	case "exec":
+		return validateExec(e)
 	case RailsHealth:
 		return validateHealth(e)
 	case "write":

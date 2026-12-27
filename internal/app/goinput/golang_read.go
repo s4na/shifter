@@ -66,33 +66,11 @@ func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 }
 
 func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one bool) bool {
-	if c == nil {
-		return false
-	}
-	sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-	db := u.object(sel.X)
-	if field, ok := ast.Unparen(sel.X).(*ast.SelectorExpr); ok {
-		if u.object(field.X) == nil {
-			return false
-		}
-		db = u.info.Uses[field.Sel]
-	}
-	if !u.db[db] {
-		return false
-	}
 	method := "Query"
 	if one {
 		method = "QueryRow"
 	}
-	args := c.Args
-	if sel.Sel.Name == method+"Context" && len(args) > 0 && u.method(goCall(args[0], 0), r, "Context") {
-		args = args[1:]
-	} else if sel.Sel.Name != method {
-		return false
-	}
+	args := u.dbArgs(c, r, method)
 	if len(args) == 0 {
 		return false
 	}

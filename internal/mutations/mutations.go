@@ -163,3 +163,7 @@ func (p *parser) where() bool {
 		}
 	}
 }
+
+// SQLiteMutation checks the same constrained grammar used by Go discovery.
+// Recheck the statement and binding count before generating either server.
+func SQLiteMutation(sql string, binds int) bool { return validate(sql, binds) == "" }

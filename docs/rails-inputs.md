@@ -105,8 +105,9 @@ in your hook.
 All bindings of the action must have the same named segment, such as
 `:id`. Use `params[:id]`, `params.fetch("id")` or `params.dig(:id)` with
 one literal key. Wildcards, defaults for that key, known changes to
-`params` and chained operations on the value are out of scope. Check
-whether other code changes the segment before you read it.
+`params` and chained operations on the value are out of scope. A call on
+the same value through a local or instance variable can also prevent a
+match. Check whether other code changes the segment before you read it.
 
 `Inputs.Filter` matches inline declarations and simple local helpers without
 arguments. It skips known overrides of `params`, ambiguous helpers and

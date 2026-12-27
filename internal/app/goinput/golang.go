@@ -115,7 +115,7 @@ func readHandlers(root string, registered []routes.Route, selects []queries.Quer
 			out.Issues = append(out.Issues, routes.Issue{File: r.File, Line: r.Line, Reason: "unsupported Go handler, wrapper or signature"})
 		default:
 			ep := endpoint.Spec{Route: r, Status: 200}
-			if u.staticReply(&ep, handler.body.List, args[0]) || u.readReply(&ep, handler.body.List, args[0], args[1]) {
+			if u.execReply(&ep, handler.body.List, args[0], args[1]) || u.staticReply(&ep, handler.body.List, args[0]) || u.readReply(&ep, handler.body.List, args[0], args[1]) {
 				out.Endpoints = append(out.Endpoints, ep)
 			} else {
 				p := u.pos.PositionFor(handler.body.Pos(), false)

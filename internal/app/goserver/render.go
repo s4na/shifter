@@ -10,7 +10,7 @@ import (
 	"text/template"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
-	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/app/goserver/recordwrite"
 )
 
 //go:embed handlers.go.txt
@@ -49,7 +49,7 @@ const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NO
 type handlerSet struct {
 	bindings, actions       strings.Builder
 	database, writes, input bool
-	filters                 params.Report
+	records                 recordwrite.Set
 }
 
 func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
@@ -77,7 +77,7 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 			writeExec(&set.actions, e)
 		case "write":
 			set.writes = true
-			writeGoMutation(&set.actions, e, i, &set.filters)
+			set.records.Handler(&set.actions, e, i)
 		case "one", "list":
 			writeRead(&set.actions, e, goOrigin)
 		case "empty":
@@ -115,12 +115,12 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 		imports += "\n" + `"io"`
 	}
 	if set.writes {
-		if len(set.filters.Filters) > 0 {
+		if set.records.NeedsParams() {
 			imports += "\n" + `"example.invalid/translated/params"`
 		}
 		if goOrigin {
 			set.actions.WriteString(enableExec)
-		} else if err := emitGoWrites(files, set.filters); err != nil {
+		} else if err := set.records.Generate(files); err != nil {
 			return nil, err
 		}
 		fields = ";write bool"

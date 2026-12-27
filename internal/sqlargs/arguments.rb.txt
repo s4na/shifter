@@ -11,38 +11,61 @@ ARGUMENT_DATA
 SHIFTER_ARGUMENTS
   private_constant :PLANS
 
+  class InvalidPath < ArgumentError; end
+
   def self.prepare(binding, call, statement, &resolve)
     plan = PLANS[[binding, call, statement]]
     return unless plan
 
+    builder(plan, nil, &resolve)
+  end
+
+  def self.builder(plan, providers, &resolve)
     slots = plan.fetch("slots")
     manual = slots.reject { |s| s.key?("path") }.map { |s| s.fetch("position") }
-    # Evaluate inline reads once in Go argument order. Local declarations
-    # must already have run in their original positions in the handler.
-    inline = {}
-    slots.select { |s| s["inline"] }.sort_by { |s| s.fetch("parameter") }.each do |slot|
-      key = slot.fetch("path")
-      inline[key] ||= ShiftedPaths.reader(binding, key, &resolve)
-      return unless inline[key]
+    if providers
+      return unless providers.size == manual.size && manual.all? { |i| providers.fetch(i, nil).respond_to?(:call) }
+    end
+
+    # Evaluate inline reads and explicit providers once in Go argument
+    # order. Local declarations must already have run in the handler.
+    actions = {}
+    slots.sort_by { |s| s.fetch("parameter", 0) }.each do |slot|
+      if slot["inline"]
+        key = slot.fetch("path")
+        actions[key] ||= ShiftedPaths.reader(plan.fetch("binding"), key, &resolve)
+        return unless actions[key]
+      elsif providers && !slot.key?("path")
+        position = slot.fetch("position")
+        actions[position] = providers.fetch(position)
+      end
     end
     lambda do |env, state, supplied = {}|
-      unless supplied.is_a?(Hash) && supplied.size == manual.size && manual.all? { |i| supplied.key?(i) }
+      unless providers || (supplied.is_a?(Hash) && supplied.size == manual.size && manual.all? { |i| supplied.key?(i) })
         raise ArgumentError, "supply exactly the unresolved SQL positions"
       end
-      inline.each_value { |read| read.call(env, state) }
+      actions.each do |key, action|
+        value = action.call(env, state)
+        supplied[key] = value if key.is_a?(Integer)
+      end
       slots.map do |slot|
         next supplied.fetch(slot.fetch("position")) unless slot.key?("path")
-        result = state.fetch(slot.fetch("path"))
-        raise ArgumentError, "review the original parse failure" unless result.fetch("error").nil?
-        value = result.fetch("value")
+        result = state.fetch(slot.fetch("path"), nil)
+        unless result.is_a?(Hash) && result.key?("error") && result.fetch("error").nil?
+          raise InvalidPath, "review the original path read and parse failure"
+        end
+        value = result.fetch("value", nil)
         valid = if slot["integer"]
           value.is_a?(Integer) && value.between?(-(2**63), 2**63 - 1)
         else
           value.is_a?(String) && value.valid_encoding? && [Encoding::US_ASCII, Encoding::UTF_8].include?(value.encoding)
         end
-        raise ArgumentError, "wrong path input type" unless valid
+        raise InvalidPath, "wrong path input type" unless valid
         value
       end
     end
   end
+  private_class_method :builder
+
+READ_METHOD
 end

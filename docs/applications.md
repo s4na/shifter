@@ -173,7 +173,10 @@ opens SQLite read-only and binds the captured path values.
 
 - Shifter looks for direct registrations with `net/http` in one package.
   It handles fixed text, empty responses, JSON, single records and lists
-  read with `database/sql`, and simple JSON response helpers.
+  read with `database/sql`, and simple JSON response helpers. A zero-byte
+  write keeps the supplied media type. Without one, both generated servers
+  leave it unset. A 204 or 304 with an explicit `Content-Type` needs manual
+  review because Rack does not allow the header on these responses.
 - It matches the order of `Scan` destinations to JSON tags. Supported fields
   include strings, 64-bit integers, booleans, floating-point numbers and
   pointers to these types. SQLite values must have compatible types. Type

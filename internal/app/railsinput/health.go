@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -42,7 +43,7 @@ func healthInputs(dir *os.Root, registered []routes.Route, files map[string]stri
 		return info, err
 	}
 	info.Locked = true
-	info.Sources, err = rubyFiles(dir, files, "app", "config", "lib")
+	info.Sources, err = railsparse.Files(dir, files, "app", "config", "lib")
 	if err != nil {
 		return nil, err
 	}

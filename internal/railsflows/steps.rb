@@ -3,15 +3,15 @@
 class ActionSteps
   include Syntax
 
-  def initialize(file, replies, helpers)
-    @file, @replies, @helpers = file, replies, helpers
+  def initialize(file, replies, filters)
+    @file, @replies, @filters = file, replies, filters
     @hooks, @useful = [], false
   end
 
   def plan(method)
     source = hook("around", method)
     steps = sequence(method.body, true, 0)
-    raise Unsupported, "no reusable branch or terminal response" unless @useful
+    raise Unsupported, "no reusable branch, filter or terminal response" unless @useful
     { source:, hooks: @hooks, steps:, bindings: [] }
   end
 
@@ -130,15 +130,17 @@ class ActionSteps
 
   def inspect_expression(expr, terminal = false)
     inputs = []
-    walk(expr) do |node|
+    walk(expr) do |node, receiver|
       next unless node.is_a?(Prism::CallNode)
       if local_call?(node) &&
           %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name) &&
           !(terminal && node == expr)
         raise Unsupported, "nonterminal or nested response"
       end
-      if local_call?(node) && !node.arguments && (filter = @helpers[node.name.to_s])
+      if !receiver && (filter = @filters.match(node))
         inputs << { source: at(node), kind: "filter", filter: }
+        @useful = true
+        next :skip_children
       elsif local_call?(node) && node.name == :params
         inputs << { source: at(node), kind: "params" }
       elsif node.receiver && %i[where find find_by find_by! includes first take last order pluck].include?(node.name)
@@ -148,7 +150,7 @@ class ActionSteps
     inputs
   end
 
-  def walk(node, &block)
+  def walk(node, receiver = false, &block)
     case node
     when Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
         Prism::RescueNode, Prism::RescueModifierNode, Prism::EnsureNode, Prism::BreakNode, Prism::NextNode, Prism::ReturnNode,
@@ -156,7 +158,12 @@ class ActionSteps
         Prism::ForNode, Prism::YieldNode, Prism::RedoNode, Prism::RetryNode
       raise Unsupported, "control flow inside a manual operation"
     end
-    yield node
-    node.compact_child_nodes.each { |child| walk(child, &block) }
+    return if yield(node, receiver) == :skip_children
+    node.compact_child_nodes.each do |child|
+      # Parentheses and other wrappers can hide a chained call. Inputs
+      # passed as arguments belong to that operation, not to its receiver.
+      chained = node.is_a?(Prism::CallNode) ? node.receiver == child : receiver
+      walk(child, chained, &block)
+    end
   end
 end

@@ -15,6 +15,7 @@ if you already have Go and Ruby.
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Keep the order of a Rails action's checks | [Rails actions in Go](rails-flows.md) |
+| Apply a Rails filter inside a Go hook | [Rails filter call sites](rails-inputs.md) |
 | Generate a server and reusable libraries together | [Editable projects](projects.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Reuse a fixed reply in Go or Rack | [HTTP responses](responses.md) |

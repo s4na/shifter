@@ -60,7 +60,7 @@ contain sensitive data.
   SQL parameters. Responses can include records as JSON, column selection with
   `only` or `except`, and a static 404 branch for a missing record.
 - Authorization, callbacks, custom serialization, arbitrary inheritance or
-  DSLs and views fall outside this translation. Issues stop generation
+  DSLs and other views fall outside this translation. Issues stop generation
   by default. `app --partial to-go` implements recognized endpoints and
   returns 501 for known routes with unsupported handlers. It cannot protect
   routes the scanner missed.
@@ -72,6 +72,31 @@ contain sensitive data.
   can also differ.
   Review the generated files and check responses and access controls on isolated
   test data before use.
+
+## Read records through a Jbuilder template
+
+For an `ActionController::Base` action, assign the relation to one instance
+variable and call `render formats: [:json], layout: false`. Use a list or a
+single record with a static 404 branch. See the
+[example controller](../demo/view_app/controller.rb).
+
+Shifter can follow a single unambiguous `.json.jbuilder` view with direct
+attribute reads. It supports `json.extract!`, renamed keys, `json.array!`
+blocks and a single level of partials. The generated server selects the
+required columns and writes their JSON keys. Use default Jbuilder settings.
+Helpers, computed fields, caching, competing templates, implicit rendering
+and custom lookup paths are outside this contract. For more shapes, see the
+[standalone renderer](views.md).
+
+```sh
+ruby demo/full.rb --views
+```
+
+The demo adds the controller and templates to a temporary copy of the Rails
+example. Six GETs check status, media type, JSON and database contents in
+Rails, Go and Rails again. The tests check parsed JSON, including a renamed
+field and a missing record. They do not check key order or whitespace.
+Append `--equiv` for the [trace checks](demo.md).
 
 ## Check the standard Rails health action
 

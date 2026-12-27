@@ -68,6 +68,10 @@ func (b *builder) errorFunction(fn *ast.FuncDecl, fun ast.Expr) bool {
 		!b.Symbol(args[0].Type, "net/http", "ResponseWriter") || !b.Same(args[1].Type, types.Universe.Lookup("error")) {
 		return false
 	}
+	return b.sameReceiver(fn, fun)
+}
+
+func (b *builder) sameReceiver(fn *ast.FuncDecl, fun ast.Expr) bool {
 	if fn.Recv == nil {
 		_, plain := ast.Unparen(fun).(*ast.Ident)
 		return plain

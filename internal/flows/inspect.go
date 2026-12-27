@@ -34,6 +34,7 @@ type Flow struct {
 }
 
 type Hook struct {
+	Check *Check `json:"check,omitempty"`
 	// Guard identifies the wrapper declaration and, for methods, the
 	// receiver variable at registration. No access rule is inferred.
 	Guard *Guard `json:"guard,omitempty"`

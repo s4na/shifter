@@ -22,7 +22,7 @@ class Chain
   private
 
   def result
-    { target: @route.fetch("target"), steps: @sequence&.steps || [], issues: @issues.uniq }
+    { rescue: @rescue, target: @route.fetch("target"), steps: @sequence&.steps || [], issues: @issues.uniq }
   end
 
   def issue(file, line, reason)
@@ -79,6 +79,37 @@ class Chain
     blocks.each { |block| inspect_body(key, file, statements(block.body)) }
   end
 
+  # A declaration names exceptions, not their Go equivalents. Preserve every
+  # name for explicit binding. No exception classes are loaded or resolved.
+  def error_mapping(node)
+    block = node.block
+    unless !node.receiver && block.is_a?(Prism::BlockNode) && !block.parameters && node.arguments
+      raise Unsupported, "expected a fixed rescue block"
+    end
+    classes = node.arguments.arguments.map do |arg|
+      unless (arg.is_a?(Prism::ConstantPathNode) || arg.is_a?(Prism::ConstantReadNode)) &&
+          arg.slice.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
+        raise Unsupported, "expected named exceptions"
+      end
+      arg.slice
+    end
+    call = single(statements(block.body))
+    options = pairs(single(arguments(call)), options: true)
+    status = options["status"]
+    unless classes.any? && classes.uniq == classes && call.name == :render && !call.receiver &&
+        options.keys.sort == %w[json status] && status.is_a?(Prism::IntegerNode) && (400..599).cover?(status.value)
+      raise Unsupported, "expected a fixed error response"
+    end
+    data = pairs(options["json"]).transform_values do |value|
+      raise Unsupported, "dynamic error response" unless value.is_a?(Prism::StringNode)
+      value.unescaped
+    end
+    unless data.any? && (data.keys + data.values).all? { |s| s.match?(/\A[a-zA-Z0-9_ .:-]+\z/) }
+      raise Unsupported, "unsupported error strings"
+    end
+    { classes:, status: status.value, body: JSON.generate(data) }
+  end
+
   def inspect_body(owner, file, body)
     body.each do |node|
       next if node.is_a?(Prism::DefNode) && !node.receiver
@@ -86,6 +117,9 @@ class Chain
       case node.name.to_s
       when Sequence::MACRO
         @sequence.read(file, node)
+      when "rescue_from"
+        raise Unsupported, "multiple rescue declarations" if @rescue
+        @rescue = error_mapping(node)
       when "include"
         refs = arguments(node)
         raise Unsupported, "missing included module" if refs.empty?

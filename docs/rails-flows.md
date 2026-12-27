@@ -142,7 +142,7 @@ Unresolved declarations can change or remove any listed registration.
   Registering a method again for the same kind replaces the earlier entry.
   It also reads parent classes and simple `ActiveSupport::Concern` inclusion blocks.
 - `converted` counts targets with fully resolved declarations and at least
-  one remaining step. If zero, there is no `parts/callbacks` package.
+  one remaining step or a supported rescue block. If zero, there is no `parts/callbacks` package.
   Dynamic settings, unknown class effects and callbacks defined as blocks
   prevent a target from running.
 - Pass a reviewed `controller#action` to `callbacks.Bind` as above.
@@ -154,6 +154,29 @@ Unresolved declarations can change or remove any listed registration.
 - An unknown target, a missing hook or a condition error produces 501.
   Review authentication, initialization, exceptions, middleware and built-in
   framework behavior separately. No route is enabled automatically.
+
+### Check headers and map errors
+
+```sh
+go test ./internal/callbacks -run '^TestInheritedHeaderAndRescue$' -count=1
+```
+
+The test compares Rails with generated Go for five requests, including
+a missing header, an empty value and failures before and during the action.
+
+- A single `skip_before_action` can use `if` or `unless` with a lambda such as
+  `-> { request.has_header?("HTTP_X_BADGE") }` for an unguarded method.
+  Check how the server and proxy map `X-` headers to Rack keys before setting
+  `HeaderPresence: true`. An empty value counts as present. An ambiguous
+  spelling with underscores returns 501. Supply the authentication logic yourself.
+- One inherited or local `rescue_from` can list exception constants and render
+  a fixed JSON object with simple ASCII strings and a numeric 400–599 status.
+  Map every listed name to a Go error in `Exceptions` before binding.
+  Call `callbacks.Raise(err)` synchronously inside a hook or the action,
+  before it returns the HTTP handler. Never call it in a goroutine or in
+  the returned handler. It stops the chain, including pending after actions.
+  A match via `errors.Is` returns the declared response. Unmapped errors
+  return 501 and unrelated panics propagate.
 
 ## Connect a reviewed route
 

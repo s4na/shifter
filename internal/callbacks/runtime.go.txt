@@ -3,8 +3,10 @@ package callbacks
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -17,19 +19,32 @@ type Decision struct {
 type Around[S any] func(*http.Request, S, func() http.HandlerFunc) http.HandlerFunc
 
 type Hooks[S any] struct {
-	Before     map[string]func(*http.Request, S) Decision
-	Around     map[string]Around[S]
-	After      map[string]func(*http.Request, S)
-	Conditions map[string]func(*http.Request, S) (bool, error)
+	HeaderPresence bool
+	Exceptions     map[string]error
+	Before         map[string]func(*http.Request, S) Decision
+	Around         map[string]Around[S]
+	After          map[string]func(*http.Request, S)
+	Conditions     map[string]func(*http.Request, S) (bool, error)
 }
 
 type step struct {
 	Kind, Method string
-	Guards       []struct{ Condition, Method string }
+	Guards       []struct{ Condition, Method, Header string }
 }
 
-var chains = func() map[string][]step {
-	var result map[string][]step
+type rescue struct {
+	Classes []string
+	Status  int
+	Body    string
+}
+
+type chain struct {
+	Steps  []step
+	Rescue *rescue
+}
+
+var chains = func() map[string]chain {
+	var result map[string]chain
 	if err := json.Unmarshal([]byte(compiledPlan), &result); err != nil {
 		return nil
 	}
@@ -41,21 +56,65 @@ func unavailable(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.St
 // Bind accepts a reviewed controller#action constant, never a request value.
 // Supply the entire set of hooks before running any callback.
 func Bind[S any](target string, hooks Hooks[S]) Around[S] {
-	steps := chains[target]
-	if len(steps) == 0 || !hooks.ready(steps) {
+	c, ok := chains[target]
+	if !ok || !hooks.ready(c) {
 		return func(*http.Request, S, func() http.HandlerFunc) http.HandlerFunc { return unavailable }
 	}
-	h := Hooks[S]{maps.Clone(hooks.Before), maps.Clone(hooks.Around), maps.Clone(hooks.After), maps.Clone(hooks.Conditions)}
-	return func(r *http.Request, s S, next func() http.HandlerFunc) http.HandlerFunc {
+	h := hooks
+	h.Before = maps.Clone(hooks.Before)
+	h.Around = maps.Clone(hooks.Around)
+	h.After = maps.Clone(hooks.After)
+	h.Conditions = maps.Clone(hooks.Conditions)
+	h.Exceptions = maps.Clone(hooks.Exceptions)
+	return func(r *http.Request, s S, next func() http.HandlerFunc) (response http.HandlerFunc) {
+		defer func() {
+			if caught := recover(); caught != nil {
+				raised, ok := caught.(raisedError)
+				if !ok {
+					panic(caught)
+				}
+				response = h.handle(c.Rescue, raised.cause)
+			}
+		}()
 		if next == nil {
 			return unavailable
 		}
-		return h.run(steps, r, s, next).response
+		return h.run(c.Steps, r, s, next).response
 	}
 }
 
-func (h Hooks[S]) ready(steps []step) bool {
-	for _, step := range steps {
+type raisedError struct{ cause error }
+
+// Raise interrupts this Bind call, including pending after actions. Use only
+// inside a synchronous callback or action, before writing a response.
+func Raise(err error) { panic(raisedError{err}) }
+
+func (h Hooks[S]) handle(mapping *rescue, err error) http.HandlerFunc {
+	if mapping != nil && err != nil {
+		for _, name := range mapping.Classes {
+			if errors.Is(err, h.Exceptions[name]) {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(mapping.Status)
+					if r.Method != http.MethodHead {
+						_, _ = w.Write([]byte(mapping.Body))
+					}
+				}
+			}
+		}
+	}
+	return unavailable
+}
+
+func (h Hooks[S]) ready(c chain) bool {
+	if c.Rescue != nil {
+		for _, name := range c.Rescue.Classes {
+			if h.Exceptions[name] == nil {
+				return false
+			}
+		}
+	}
+	for _, step := range c.Steps {
 		switch step.Kind {
 		case "before":
 			if h.Before[step.Method] == nil {
@@ -73,7 +132,14 @@ func (h Hooks[S]) ready(steps []step) bool {
 			return false
 		}
 		for _, guard := range step.Guards {
-			if guard.Condition != "if" && guard.Condition != "unless" || h.Conditions[guard.Method] == nil {
+			if guard.Condition != "if" && guard.Condition != "unless" {
+				return false
+			}
+			if guard.Header != "" {
+				if !h.HeaderPresence || guard.Method != "" {
+					return false
+				}
+			} else if h.Conditions[guard.Method] == nil {
 				return false
 			}
 		}
@@ -83,7 +149,13 @@ func (h Hooks[S]) ready(steps []step) bool {
 
 func (h Hooks[S]) enabled(step step, r *http.Request, state S) (bool, error) {
 	for _, guard := range step.Guards {
-		value, err := h.Conditions[guard.Method](r, state)
+		var value bool
+		var err error
+		if guard.Header != "" {
+			value, err = headerPresent(r.Header, guard.Header)
+		} else {
+			value, err = h.Conditions[guard.Method](r, state)
+		}
 		if err != nil || value != (guard.Condition == "if") {
 			return false, err
 		}
@@ -152,4 +224,19 @@ func (h Hooks[S]) run(steps []step, r *http.Request, s S, next func() http.Handl
 		return fail
 	}
 	return result{response, nested.completed}
+}
+
+// Empty values count as present. Reject spellings that collapse under the
+// Rack CGI header mapping instead of accidentally skipping an access check.
+func headerPresent(headers http.Header, name string) (bool, error) {
+	found := false
+	for key, values := range headers {
+		if strings.EqualFold(strings.ReplaceAll(key, "_", "-"), name) {
+			if found || strings.Contains(key, "_") || len(values) == 0 {
+				return false, errors.New("ambiguous request header")
+			}
+			found = true
+		}
+	}
+	return found, nil
 }

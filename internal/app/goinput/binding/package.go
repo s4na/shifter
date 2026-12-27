@@ -35,6 +35,7 @@ type site struct {
 
 // Handler carries the exact request and writer objects in the selected declaration.
 type Handler struct {
+	Route           routes.Route
 	Body            *ast.BlockStmt
 	Writer, Request types.Object
 }
@@ -118,7 +119,7 @@ func (u *Package) Lookup(r routes.Route) (Handler, string) {
 	if args == nil || fn.body == nil {
 		return Handler{}, "unsupported Go handler, wrapper or signature"
 	}
-	return Handler{fn.body, args[0], args[1]}, ""
+	return Handler{Route: r, Body: fn.body, Writer: args[0], Request: args[1]}, ""
 }
 
 func (u *Package) Function(obj types.Object) *ast.FuncDecl { return u.funcs[obj] }

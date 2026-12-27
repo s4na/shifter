@@ -1,4 +1,5 @@
-package goinput
+// Package read recognizes query, scan and response chains on a resolved handler.
+package read
 
 import (
 	"go/ast"
@@ -12,11 +13,28 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goinput/binding"
+	"github.com/s4na/shifter/internal/app/goinput/reply"
+	"github.com/s4na/shifter/internal/queries"
 )
+
+type reader struct {
+	*binding.Package
+	queries []queries.Query
+}
+
+// Analyze checks every statement, including the failure paths.
+func Analyze(pkg *binding.Package, h binding.Handler, selects []queries.Query) *endpoint.Spec {
+	u := reader{pkg, selects}
+	ep := &endpoint.Spec{Route: h.Route, Status: 200}
+	if !u.readReply(ep, h.Body.List, h.Writer, h.Request) {
+		return nil
+	}
+	return ep
+}
 
 // Follow the complete query, scan and response chain. Recognizing a SELECT
 // somewhere inside a handler is insufficient evidence of its HTTP behavior.
-func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object) bool {
+func (u *reader) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object) bool {
 	if len(body) < 2 {
 		return false
 	}
@@ -66,7 +84,7 @@ func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 	return u.inlineRow(ep, body[2:], w, item, err)
 }
 
-func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one bool) bool {
+func (u *reader) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one bool) bool {
 	method := "Query"
 	if one {
 		method = "QueryRow"
@@ -107,7 +125,7 @@ func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 	return true
 }
 
-func (u *goUnit) record(stmt ast.Stmt) types.Object {
+func (u *reader) record(stmt ast.Stmt) types.Object {
 	if a := binding.Assign(stmt, token.DEFINE, 1); a != nil && emptyComposite(a.Rhs[0]) {
 		return u.Object(a.Lhs[0])
 	}
@@ -128,7 +146,7 @@ func (u *goUnit) record(stmt ast.Stmt) types.Object {
 
 // Preserve Scan order, including when it differs from declaration order.
 // A custom marshaler or a partially populated struct needs a separate adapter.
-func (u *goUnit) fields(ep *endpoint.Spec, item types.Object, args []ast.Expr) bool {
+func (u *reader) fields(ep *endpoint.Spec, item types.Object, args []ast.Expr) bool {
 	rec, ok := item.Type().Underlying().(*types.Struct)
 	if !ok || len(args) == 0 || rec.NumFields() != len(args) {
 		return false
@@ -213,7 +231,7 @@ func emptyComposite(e ast.Expr) bool {
 	return ok && len(lit.Elts) == 0
 }
 
-func (u *goUnit) emptySlice(e ast.Expr) bool {
+func (u *reader) emptySlice(e ast.Expr) bool {
 	if emptyComposite(e) {
 		return true
 	}
@@ -227,7 +245,7 @@ func (u *goUnit) emptySlice(e ast.Expr) bool {
 
 // Both the query and every Scan must handle errors. Rows.Err must either be
 // passed to the same writer or checked separately before emitting the list.
-func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err types.Object) bool {
+func (u *reader) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err types.Object) bool {
 	base, body := u.replyHeader(body, w)
 	if len(body) < 5 {
 		return false
@@ -259,12 +277,12 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 		if test == nil || !u.Method(binding.Call(test.Rhs[0], 0), rows, "Err") || !checkError(branch, u.Object(test.Lhs[0])) {
 			return false
 		}
-		reply, ok := u.jsonReply(body[5:], w)
-		if !ok || ep.ContentType != reply.mediaType(base) {
+		response, ok := reply.JSON(u.Package, body[5:], w)
+		if !ok || ep.ContentType != response.MediaType(base) {
 			return false
 		}
-		ep.Status = reply.status
-		result = reply.value
+		ep.Status = response.Status
+		result = response.Value
 	}
 	check, ok := body[0].(*ast.IfStmt)
 	if !ok || check.Init != nil || !checkError(check, err) {
@@ -315,7 +333,7 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 	return add != nil && u.Same(add.Fun, types.Universe.Lookup("append")) && u.Same(add.Args[0], list) && u.Same(add.Args[1], item)
 }
 
-func (u *goUnit) errorReturn(branch *ast.IfStmt, err, writer, w types.Object) bool {
+func (u *reader) errorReturn(branch *ast.IfStmt, err, writer, w types.Object) bool {
 	if branch.Else != nil || !u.ErrorTest(branch.Cond, err) || len(branch.Body.List) != 2 {
 		return false
 	}
@@ -324,7 +342,7 @@ func (u *goUnit) errorReturn(branch *ast.IfStmt, err, writer, w types.Object) bo
 	return ok && len(ret.Results) == 0 && c != nil && u.Same(c.Fun, writer) && u.Same(c.Args[0], w) && u.Same(c.Args[1], types.Universe.Lookup("nil")) && u.Same(c.Args[2], err)
 }
 
-func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
+func (u *reader) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
 	f := u.Function(fn)
 	if f == nil || f.Body == nil || len(f.Body.List) != 3 {
 		return false
@@ -335,8 +353,8 @@ func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
 	}
 	w, value, err := args[0], args[1], args[2]
 	body := f.Body.List
-	ep.ContentType = u.contentType(body[0], w)
-	if ep.ContentType == "" || !u.Same(u.encoded(body[2], w), value) {
+	ep.ContentType = reply.ContentType(u.Package, body[0], w)
+	if ep.ContentType == "" || !u.Same(reply.Encoded(u.Package, body[2], w), value) {
 		return false
 	}
 	missing, ok := body[1].(*ast.IfStmt)
@@ -355,23 +373,23 @@ func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
 	return ep.MissingStatus != 0 && ep.FailureStatus >= 400
 }
 
-func (u *goUnit) errorReply(body []ast.Stmt, w, value types.Object) (int, any) {
+func (u *reader) errorReply(body []ast.Stmt, w, value types.Object) (int, any) {
 	if len(body) != 2 {
 		return 0, nil
 	}
-	code := u.status(body[0], w)
+	code := reply.Status(u.Package, body[0], w)
 	a := binding.Assign(body[1], token.ASSIGN, 1)
 	if code == 0 || code == 204 || code == 304 || a == nil || !u.Same(a.Lhs[0], value) {
 		return 0, nil
 	}
-	data, ok := u.literal(a.Rhs[0])
+	data, ok := reply.Literal(u.Package, a.Rhs[0])
 	if !ok {
 		return 0, nil
 	}
 	return code, data
 }
 
-func (u *goUnit) missingTest(expr ast.Expr, err types.Object) bool {
+func (u *reader) missingTest(expr ast.Expr, err types.Object) bool {
 	if cmp, ok := ast.Unparen(expr).(*ast.BinaryExpr); ok {
 		return cmp.Op == token.EQL && u.Same(cmp.X, err) && u.Symbol(cmp.Y, "database/sql", "ErrNoRows")
 	}
@@ -379,9 +397,9 @@ func (u *goUnit) missingTest(expr ast.Expr, err types.Object) bool {
 	return test != nil && u.Symbol(test.Fun, "errors", "Is") && u.Same(test.Args[0], err) && u.Symbol(test.Args[1], "database/sql", "ErrNoRows")
 }
 
-func (u *goUnit) replyHeader(body []ast.Stmt, w types.Object) (string, []ast.Stmt) {
+func (u *reader) replyHeader(body []ast.Stmt, w types.Object) (string, []ast.Stmt) {
 	if len(body) > 0 {
-		if base := u.contentType(body[0], w); base != "" {
+		if base := reply.ContentType(u.Package, body[0], w); base != "" {
 			return base, body[1:]
 		}
 	}
@@ -389,16 +407,9 @@ func (u *goUnit) replyHeader(body []ast.Stmt, w types.Object) (string, []ast.Stm
 	return "text/plain; charset=utf-8", body
 }
 
-func (reply goJSONReply) mediaType(base string) string {
-	if reply.content != "" {
-		return reply.content
-	}
-	return base
-}
-
 // Every error path must be representable. Reject distinct query, scan and
 // iteration errors if the target's single failure response cannot express them.
-func (u *goUnit) readError(ep *endpoint.Spec, branch *ast.IfStmt, w types.Object, base string, missing bool) bool {
+func (u *reader) readError(ep *endpoint.Spec, branch *ast.IfStmt, w types.Object, base string, missing bool) bool {
 	statements := branch.Body.List
 	if branch.Else != nil || len(statements) < 2 {
 		return false
@@ -407,30 +418,30 @@ func (u *goUnit) readError(ep *endpoint.Spec, branch *ast.IfStmt, w types.Object
 	if !ok || len(ret.Results) != 0 {
 		return false
 	}
-	reply, ok := u.jsonReply(statements[:len(statements)-1], w)
-	if !ok || (ep.ContentType != "" && ep.ContentType != reply.mediaType(base)) {
+	response, ok := reply.JSON(u.Package, statements[:len(statements)-1], w)
+	if !ok || (ep.ContentType != "" && ep.ContentType != response.MediaType(base)) {
 		return false
 	}
-	ep.ContentType = reply.mediaType(base)
-	data, ok := u.literal(reply.value)
+	ep.ContentType = response.MediaType(base)
+	data, ok := reply.Literal(u.Package, response.Value)
 	if !ok {
 		return false
 	}
 	if missing {
-		ep.MissingStatus, ep.Missing = reply.status, data
+		ep.MissingStatus, ep.Missing = response.Status, data
 		return true
 	}
-	if reply.status < 400 {
+	if response.Status < 400 {
 		return false
 	}
 	if ep.FailureStatus != 0 {
-		return reply.status == ep.FailureStatus && reflect.DeepEqual(data, ep.Failure)
+		return response.Status == ep.FailureStatus && reflect.DeepEqual(data, ep.Failure)
 	}
-	ep.FailureStatus, ep.Failure = reply.status, data
+	ep.FailureStatus, ep.Failure = response.Status, data
 	return true
 }
 
-func (u *goUnit) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err types.Object) bool {
+func (u *reader) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err types.Object) bool {
 	base, body := u.replyHeader(body, w)
 	for len(body) >= 2 {
 		branch, ok := body[0].(*ast.IfStmt)
@@ -448,11 +459,11 @@ func (u *goUnit) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err type
 		if ep.MissingStatus == 0 {
 			ep.MissingStatus, ep.Missing = ep.FailureStatus, ep.Failure
 		}
-		success, ok := u.jsonReply(body, w)
-		if !ok || !u.Same(success.value, item) || ep.ContentType != success.mediaType(base) {
+		success, ok := reply.JSON(u.Package, body, w)
+		if !ok || !u.Same(success.Value, item) || ep.ContentType != success.MediaType(base) {
 			return false
 		}
-		ep.Status = success.status
+		ep.Status = success.Status
 		return true
 	}
 	return false

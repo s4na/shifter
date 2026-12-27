@@ -1,4 +1,5 @@
-package goinput
+// Package reply recognizes complete HTTP response statements and JSON writers.
+package reply
 
 import (
 	"encoding/json"
@@ -34,7 +35,7 @@ func goLiteralType(typ types.Type) bool {
 	}
 }
 
-func (u *goUnit) literal(e ast.Expr) (any, bool) {
+func Literal(u *binding.Package, e ast.Expr) (any, bool) {
 	if u.Same(e, types.Universe.Lookup("nil")) {
 		return nil, true
 	}
@@ -76,7 +77,7 @@ func (u *goUnit) literal(e ast.Expr) (any, bool) {
 			if _, dup := dict[key]; !ok || dup {
 				return nil, false
 			}
-			val, ok := u.literal(kv.Value)
+			val, ok := Literal(u, kv.Value)
 			if !ok {
 				return nil, false
 			}
@@ -86,7 +87,7 @@ func (u *goUnit) literal(e ast.Expr) (any, bool) {
 	case *types.Slice:
 		list := make([]any, 0, len(lit.Elts))
 		for _, elem := range lit.Elts {
-			val, ok := u.literal(elem)
+			val, ok := Literal(u, elem)
 			if !ok {
 				return nil, false
 			}
@@ -108,15 +109,15 @@ var goStatuses = map[string]int{
 	"StatusServiceUnavailable": 503, "StatusGatewayTimeout": 504,
 }
 
-func (u *goUnit) status(stmt ast.Stmt, w types.Object) int {
+func Status(u *binding.Package, stmt ast.Stmt, w types.Object) int {
 	call := binding.Statement(stmt, 1)
 	if !u.Method(call, w, "WriteHeader") {
 		return 0
 	}
-	return u.statusCode(call.Args[0])
+	return StatusCode(u, call.Args[0])
 }
 
-func (u *goUnit) statusCode(arg ast.Expr) int {
+func StatusCode(u *binding.Package, arg ast.Expr) int {
 	if v := u.Info.Types[arg].Value; v != nil && v.Kind() == constant.Int {
 		if code, ok := constant.Int64Val(v); ok && code >= 200 && code <= 599 {
 			return int(code)
@@ -128,7 +129,7 @@ func (u *goUnit) statusCode(arg ast.Expr) int {
 	return 0
 }
 
-func (u *goUnit) contentType(s ast.Stmt, w types.Object) string {
+func ContentType(u *binding.Package, s ast.Stmt, w types.Object) string {
 	c := binding.Statement(s, 2)
 	if c == nil {
 		return ""
@@ -151,7 +152,7 @@ func (u *goUnit) contentType(s ast.Stmt, w types.Object) string {
 	return value
 }
 
-func (u *goUnit) encoded(s ast.Stmt, w types.Object) ast.Expr {
+func Encoded(u *binding.Package, s ast.Stmt, w types.Object) ast.Expr {
 	c := binding.Statement(s, 1)
 	if c == nil {
 		return nil
@@ -167,7 +168,7 @@ func (u *goUnit) encoded(s ast.Stmt, w types.Object) ast.Expr {
 	return c.Args[0]
 }
 
-func (u *goUnit) plain(s ast.Stmt, w types.Object) (string, bool) {
+func plain(u *binding.Package, s ast.Stmt, w types.Object) (string, bool) {
 	if c := binding.Statement(s, 1); u.Method(c, w, "Write") {
 		data := binding.Call(c.Args[0], 1)
 		if data == nil {
@@ -194,16 +195,16 @@ func (u *goUnit) plain(s ast.Stmt, w types.Object) (string, bool) {
 	return "", false
 }
 
-type goJSONReply struct {
-	content string
-	status  int
-	value   ast.Expr
+type JSONResponse struct {
+	Content string
+	Status  int
+	Value   ast.Expr
 }
 
 // Read either a direct Encode call or one local writer helper. Every argument
 // to such a helper must be accounted for, including the HTTP status.
-func (u *goUnit) jsonReply(body []ast.Stmt, w types.Object) (goJSONReply, bool) {
-	out := goJSONReply{status: 200}
+func JSON(u *binding.Package, body []ast.Stmt, w types.Object) (JSONResponse, bool) {
+	out := JSONResponse{Status: 200}
 	var payload, status types.Object
 	if len(body) == 1 {
 		if c := binding.Statement(body[0], -1); c != nil && (len(c.Args) == 2 || len(c.Args) == 3) {
@@ -219,8 +220,8 @@ func (u *goUnit) jsonReply(body []ast.Stmt, w types.Object) (goJSONReply, bool) 
 				w, payload = params[0], params[1]
 			} else {
 				params := u.Params(helper.Type, "writer", "int", "any")
-				out.status = u.statusCode(c.Args[1])
-				if params == nil || out.status == 0 {
+				out.Status = StatusCode(u, c.Args[1])
+				if params == nil || out.Status == 0 {
 					return out, false
 				}
 				w, status, payload = params[0], params[1], params[2]
@@ -228,12 +229,12 @@ func (u *goUnit) jsonReply(body []ast.Stmt, w types.Object) (goJSONReply, bool) 
 					return out, false
 				}
 			}
-			out.value = c.Args[len(c.Args)-1]
+			out.Value = c.Args[len(c.Args)-1]
 			body = helper.Body.List
 		}
 	}
 	if len(body) > 0 {
-		if out.content = u.contentType(body[0], w); out.content != "" {
+		if out.Content = ContentType(u, body[0], w); out.Content != "" {
 			body = body[1:]
 		}
 	}
@@ -247,62 +248,72 @@ func (u *goUnit) jsonReply(body []ast.Stmt, w types.Object) (goJSONReply, bool) 
 		}
 		body = body[1:]
 	} else if len(body) == 2 {
-		out.status = u.status(body[0], w)
+		out.Status = Status(u, body[0], w)
 		body = body[1:]
 	}
-	if len(body) != 1 || out.status == 0 || out.status == 204 || out.status == 304 {
+	if len(body) != 1 || out.Status == 0 || out.Status == 204 || out.Status == 304 {
 		return out, false
 	}
-	value := u.encoded(body[0], w)
-	if out.value != nil {
+	value := Encoded(u, body[0], w)
+	if out.Value != nil {
 		return out, u.Same(value, payload)
 	}
-	out.value = value
+	out.Value = value
 	return out, value != nil
 }
 
-func (u *goUnit) staticReply(ep *endpoint.Spec, body []ast.Stmt, w types.Object) bool {
-	if reply, ok := u.jsonReply(body, w); ok {
-		value, ok := u.literal(reply.value)
+// Static returns a full response only when all its values are constant.
+func Static(u *binding.Package, h binding.Handler) *endpoint.Spec {
+	ep := &endpoint.Spec{Route: h.Route}
+	body, w := h.Body.List, h.Writer
+	if reply, ok := JSON(u, body, w); ok {
+		value, ok := Literal(u, reply.Value)
 		if !ok {
-			return false
+			return nil
 		}
-		if reply.content == "" {
+		if reply.Content == "" {
 			encoded, err := json.Marshal(value)
 			if err != nil {
-				return false
+				return nil
 			}
-			reply.content = http.DetectContentType(append(encoded, '\n'))
+			reply.Content = http.DetectContentType(append(encoded, '\n'))
 		}
-		ep.Kind, ep.Status, ep.Body, ep.ContentType = "json", reply.status, value, reply.content
-		return true
+		ep.Kind, ep.Status, ep.Body, ep.ContentType = "json", reply.Status, value, reply.Content
+		return ep
 	}
 	var content string
 	if len(body) > 0 {
-		if content = u.contentType(body[0], w); content != "" {
+		if content = ContentType(u, body[0], w); content != "" {
 			body = body[1:]
 		}
 	}
 	status := 200
 	if len(body) > 0 {
-		if code := u.status(body[0], w); code != 0 {
+		if code := Status(u, body[0], w); code != 0 {
 			status = code
 			body = body[1:]
 		}
 	}
 	if len(body) == 0 {
 		ep.Kind, ep.Status, ep.ContentType = "empty", status, content
-		return true
+		return ep
 	}
 	if len(body) != 1 || status == 204 || status == 304 {
-		return false
+		return nil
 	}
-	if text, ok := u.plain(body[0], w); ok {
+	if text, ok := plain(u, body[0], w); ok {
 		if content == "" {
 			content = http.DetectContentType([]byte(text))
 		}
 		ep.Kind, ep.Status, ep.Body, ep.ContentType = "text", status, text, content
-		return true
+		return ep
 	}
-	return false
+	return nil
+}
+
+func (reply JSONResponse) MediaType(base string) string {
+	if reply.Content != "" {
+		return reply.Content
+	}
+	return base
 }

@@ -1,4 +1,5 @@
-package goinput
+// Package command accepts complete Go handlers with a single SQLite write.
+package command
 
 import (
 	"go/ast"
@@ -8,64 +9,65 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goinput/binding"
+	"github.com/s4na/shifter/internal/app/goinput/reply"
 )
 
-// Accept the entire sequence or leave the route unbound. A recognized SQL
+// Analyze accepts the entire sequence or leave the route unbound. A recognized SQL
 // call alone cannot establish that authorization, error handling or side
 // effects have been preserved.
-func (u *goUnit) execReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object) bool {
+func Analyze(u *binding.Package, h binding.Handler) *endpoint.Spec {
+	body, w, r := h.Body.List, h.Writer, h.Request
 	if len(body) < 2 {
-		return false
+		return nil
 	}
 	assign, branch, rest := execGuard(body)
 	if assign == nil || branch == nil || !u.ErrorTest(branch.Cond, u.Object(assign.Lhs[1])) {
-		return false
+		return nil
 	}
 	args := u.DBArgs(binding.Call(assign.Rhs[0], -1), r, "Exec")
 	if len(args) < 2 {
-		return false
+		return nil
 	}
 	command := &endpoint.Exec{}
 	sql, ok := u.String(args[0])
 	if !ok {
-		return false
+		return nil
 	}
 	command.SQL = sql
 	for _, arg := range args[1:] {
 		path := binding.Call(arg, 1)
 		if !u.Method(path, r, "PathValue") {
-			return false
+			return nil
 		}
 		name, ok := u.String(path.Args[0])
 		if !ok {
-			return false
+			return nil
 		}
 		command.Bindings = append(command.Bindings, endpoint.Binding{Path: name})
 	}
-	failure := u.failureReply(branch, w, r)
+	failure := failureReply(u, branch, w, r)
 	if failure == nil {
-		return false
+		return nil
 	}
 	command.Failure = *failure
 	if !blank(assign.Lhs[0]) {
 		// A variable declared by an if initializer cannot be used after it.
 		if branch.Init != nil {
-			return false
+			return nil
 		}
-		command.Zero, rest = u.zeroRows(rest, u.Object(assign.Lhs[0]), w, r, *failure)
+		command.Zero, rest = zeroRows(u, rest, u.Object(assign.Lhs[0]), w, r, *failure)
 		if command.Zero == nil {
-			return false
+			return nil
 		}
 	}
 	if len(rest) != 1 {
-		return false
+		return nil
 	}
-	candidate := endpoint.Spec{Route: ep.Route, Kind: "exec", Status: u.status(rest[0], w), Exec: command}
+	candidate := endpoint.Spec{Route: h.Route, Kind: "exec", Status: reply.Status(u, rest[0], w), Exec: command}
 	if candidate.Validate() != nil {
-		return false
+		return nil
 	}
-	*ep = candidate
-	return true
+	return &candidate
 }
 
 func blank(expr ast.Expr) bool {
@@ -84,7 +86,7 @@ func execGuard(body []ast.Stmt) (*ast.AssignStmt, *ast.IfStmt, []ast.Stmt) {
 	return binding.Assign(body[0], token.DEFINE, 2), branch, body[2:]
 }
 
-func (u *goUnit) failureReply(branch *ast.IfStmt, w, r types.Object) *endpoint.ErrorReply {
+func failureReply(u *binding.Package, branch *ast.IfStmt, w, r types.Object) *endpoint.ErrorReply {
 	if branch.Else != nil || len(branch.Body.List) != 2 {
 		return nil
 	}
@@ -93,7 +95,7 @@ func (u *goUnit) failureReply(branch *ast.IfStmt, w, r types.Object) *endpoint.E
 		return nil
 	}
 	stmt := branch.Body.List[0]
-	if code := u.status(stmt, w); code != 0 {
+	if code := reply.Status(u, stmt, w); code != 0 {
 		return &endpoint.ErrorReply{Status: code}
 	}
 	call := binding.Statement(stmt, -1)
@@ -111,12 +113,12 @@ func (u *goUnit) failureReply(branch *ast.IfStmt, w, r types.Object) *endpoint.E
 	if !ok {
 		return nil
 	}
-	return &endpoint.ErrorReply{Status: u.statusCode(call.Args[2]), Message: &message}
+	return &endpoint.ErrorReply{Status: reply.StatusCode(u, call.Args[2]), Message: &message}
 }
 
 // SQLite exposes the number of changed rows on the same connection. This
 // flag determines whether zero rows should be treated as an HTTP failure.
-func (u *goUnit) zeroRows(body []ast.Stmt, result, w, r types.Object, failure endpoint.ErrorReply) (*endpoint.ErrorReply, []ast.Stmt) {
+func zeroRows(u *binding.Package, body []ast.Stmt, result, w, r types.Object, failure endpoint.ErrorReply) (*endpoint.ErrorReply, []ast.Stmt) {
 	if len(body) < 2 {
 		return nil, nil
 	}
@@ -128,7 +130,7 @@ func (u *goUnit) zeroRows(body []ast.Stmt, result, w, r types.Object, failure en
 		if branch.Init != nil || !u.ErrorTest(branch.Cond, u.Object(a.Lhs[1])) || len(rest) < 2 {
 			return nil, nil
 		}
-		reply := u.failureReply(branch, w, r)
+		reply := failureReply(u, branch, w, r)
 		if reply == nil || !sameError(*reply, failure) {
 			return nil, nil
 		}
@@ -146,7 +148,7 @@ func (u *goUnit) zeroRows(body []ast.Stmt, result, w, r types.Object, failure en
 	if value == nil || value.Kind() != constant.Int || constant.Sign(value) != 0 {
 		return nil, nil
 	}
-	return u.failureReply(branch, w, r), rest
+	return failureReply(u, branch, w, r), rest
 }
 
 func sameError(a, b endpoint.ErrorReply) bool {

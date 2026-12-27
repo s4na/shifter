@@ -1,0 +1,123 @@
+// Hand-written bindings for this fixture only. Production permissions and
+// sessions need application-specific storage and checks.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.invalid/translated/parts/flows"
+	"example.invalid/translated/parts/responses"
+	"example.invalid/translated/parts/views"
+)
+
+// One session per test case, supplied in the request context.
+type sessionKey struct{}
+
+type session struct {
+	member  bool
+	pending map[string]string
+}
+
+const file = "controller.rb:"
+
+func authorize(r *http.Request, state flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+	s, ok := r.Context().Value(sessionKey{}).(*session)
+	if !ok || s == nil || r.Header.Get("Accept") != "application/json" {
+		return nil
+	}
+	if !s.member {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}
+	state["session"] = s
+	return next()
+}
+
+func load(_ *http.Request, state flows.State, in flows.Inputs) flows.Outcome {
+	id, ok := in.PathValue(file + "4:15")
+	if !ok {
+		return flows.Outcome{}
+	}
+	if id == "absent" {
+		return flows.Outcome{Rescue: file + "12:3"}
+	}
+	state["@value"] = id
+	return flows.Outcome{Choice: "continue"}
+}
+
+func matches(value string) flows.Hook {
+	return func(_ *http.Request, s flows.State) flows.Outcome {
+		return flows.Outcome{Choice: strconv.FormatBool(s["@value"] == value)}
+	}
+}
+
+func origin(*http.Request, flows.State) flows.Outcome {
+	return flows.Outcome{Choice: "http://127.0.0.1"}
+}
+
+func save(_ *http.Request, state flows.State, message responses.Flash) error {
+	s, ok := state["session"].(*session)
+	if !ok || s == nil || s.pending != nil {
+		return errors.New("missing session or duplicate message")
+	}
+	s.pending = map[string]string{message.Kind: message.Message}
+	return nil
+}
+
+func summary(_ *http.Request, _ flows.State, in flows.Inputs) ([]byte, error) {
+	id, ok := in.PathValue(file + "8:26")
+	if !ok {
+		return nil, errors.New("missing id")
+	}
+	return json.Marshal(map[string]string{"id": id})
+}
+
+func detail(_ *http.Request, state flows.State) (map[string]any, views.Resolver, error) {
+	return map[string]any{"@value": state["@value"]}, nil, nil
+}
+
+func show() FlowBinding {
+	return FlowBinding{Key: Binding{"GET", "/items/:id", "items#show"}, Hooks: flows.Hooks{
+		Around: authorize,
+		Steps: map[string]flows.Hook{
+			file + "5:8":  matches("blocked"),
+			file + "6:7":  origin,
+			file + "7:11": matches("summary"),
+			file + "13:5": origin,
+		},
+		WithInputs: map[string]flows.InputHook{file + "4:5": load},
+		WithBodies: map[string]flows.BodyHook{file + "8:7": summary},
+		WithViews:  map[string]flows.ViewHook{file + "10:7:view": detail},
+		WithFlash:  map[string]flows.FlashHook{file + "6:7:flash": save, file + "13:5:flash": save},
+	}}
+}
+
+func index() FlowBinding {
+	return FlowBinding{Key: Binding{"GET", "/items", "items#index"}, Hooks: flows.Hooks{
+		Around: func(r *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+			if r.Header.Get("Accept") != "application/json" {
+				return nil
+			}
+			return next()
+		},
+		WithBodies: map[string]flows.BodyHook{file + "16:5": consume},
+	}}
+}
+
+func consume(r *http.Request, _ flows.State, _ flows.Inputs) ([]byte, error) {
+	s, ok := r.Context().Value(sessionKey{}).(*session)
+	if !ok || s == nil {
+		return nil, errors.New("missing session")
+	}
+	if s.pending == nil {
+		return []byte("{}"), nil
+	}
+	data, err := json.Marshal(s.pending)
+	s.pending = nil
+	return data, err
+}

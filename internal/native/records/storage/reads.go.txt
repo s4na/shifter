@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,6 +36,16 @@ func ormName(x any) string {
 
 func ormQuote(s string) string                  { return "`" + ormName(s) + "`" }
 func (m *modelSpec) field(column string) string { return ormQuote(m.table) + "." + ormQuote(column) }
+
+// SQLite compares the stored representation. Reject JSON predicates,
+// sorting and key comparisons, even when SQL folds the column's case.
+func (v *vm) scalarField(m *modelSpec, name string) string {
+	v.ormColumns(m)
+	for column, typ := range m.columns {
+		ormCheck(typ != "JSON" || !strings.EqualFold(column, name))
+	}
+	return m.field(name)
+}
 
 func ormScalar(value any) any {
 	switch value.(type) {
@@ -83,7 +94,7 @@ func (r *relation) where(fields *dict, negative bool) {
 	ormCheck(len(fields.Keys) > 0)
 	var parts []string
 	for _, key := range fields.Keys {
-		parts = append(parts, r.compare(r.model.field(ormName(key)), fields.Data[key]))
+		parts = append(parts, r.compare(r.v.scalarField(r.model, ormName(key)), fields.Data[key]))
 	}
 	expr := strings.Join(parts, " AND ")
 	if negative {
@@ -150,10 +161,10 @@ func (r *relation) selectSQL(fields []any, count bool) (string, []any) {
 	filter, args := r.filter()
 	query += filter
 	if r.group != "" {
-		query += " GROUP BY " + r.model.field(r.group)
+		query += " GROUP BY " + r.v.scalarField(r.model, r.group)
 	}
 	if r.order != "" {
-		query += " ORDER BY " + r.model.field(r.order) + " ASC"
+		query += " ORDER BY " + r.v.scalarField(r.model, r.order) + " ASC"
 	}
 	if r.limit != nil {
 		query += " LIMIT ?"
@@ -191,6 +202,9 @@ WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = ? ORDER BY 3`
 		var pos int
 		ormCheck(rows.Scan(&name, &kind, &pos) == nil)
 		columns[name] = strings.ToUpper(kind)
+		if columns[name] == "JSON" {
+			ormCheck(v.dialect == "sqlite3" && pos == 0 && !strings.EqualFold(name, m.pk) && !ormTimestamp(name))
+		}
 		if pos > 0 {
 			ormCheck(pos == len(primary)+1)
 			primary = append(primary, ormName(name))
@@ -203,6 +217,9 @@ WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = ? ORDER BY 3`
 func ormValue(value any, typ string, boolean bool) any {
 	if value == nil {
 		return nil
+	}
+	if typ == "JSON" {
+		return ormJSONValue(value)
 	}
 	if stamp, ok := value.(time.Time); ok {
 		ormCheck(!stamp.IsZero())
@@ -233,16 +250,25 @@ func ormValue(value any, typ string, boolean bool) any {
 	return ormScalar(value)
 }
 
+// A JSON column has NUMERIC affinity in SQLite. Numeric JSON scalars
+// arrive as numbers, but strings (even "123") include their JSON quotes.
+func ormJSONValue(value any) any {
+	switch x := value.(type) {
+	case string:
+		return parseJSON(x)
+	case float64:
+		ormCheck(!math.IsInf(x, 0) && !math.IsNaN(x))
+	case int64, nil:
+	default:
+		ormCheck(false)
+	}
+	return value
+}
+
 func (r *relation) read(fields []any, count bool, emit func([]string, []any)) {
 	query, args := r.selectSQL(fields, count)
-	if r.v.dialect == "mysql" {
-		if len(fields) == 0 && !count {
-			r.v.ormColumns(r.model)
-		}
-		for _, field := range fields {
-			m, _ := r.projection(field)
-			r.v.ormColumns(m)
-		}
+	if !count {
+		r.v.ormColumns(r.model)
 	}
 	rows, err := r.v.ormDB().QueryContext(r.v.ctx, query, args...)
 	ormCheck(err == nil)

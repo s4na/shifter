@@ -46,6 +46,9 @@ func (c *frame) send(x any, name string, args []any, b block) any {
 	if override := c.v.readers[name]; override != nil {
 		return override(x.(*object))
 	}
+	if result, ok := c.primitive(x, name, args, b); ok {
+		return result
+	}
 	return c.call(x, name, args...)
 }
 func (c *frame) call(x any, name string, args ...any) any {

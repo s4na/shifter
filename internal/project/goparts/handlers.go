@@ -6,11 +6,10 @@ import (
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/layers"
-	"github.com/s4na/shifter/internal/pathinputs"
+	"github.com/s4na/shifter/internal/project/godata"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
-	"github.com/s4na/shifter/internal/sqllinks"
 )
 
 // Only generate control flow for unresolved bindings. Never add an
@@ -56,30 +55,12 @@ func Handlers(root string, plan app.Plan, sqlRoot string, existing map[string]la
 	if len(report.Flows) == 0 {
 		return parts, nil
 	}
-	inputs := pathinputs.Inspect(pkg, report.Flows)
-	if len(inputs.Inputs) > 0 || len(inputs.Issues) > 0 {
-		parts["path_inputs"] = layers.Inspection{
-			Report: inputs,
-			Count:  len(inputs.Inputs),
-			Issues: len(inputs.Issues),
-			Generate: func(bool) (map[string][]byte, error) {
-				return pathinputs.Generate(inputs)
-			},
-		}
+	data, err := godata.Inspect(root, sqlRoot, pkg, report.Flows, existing)
+	if err != nil {
+		return nil, err
 	}
-	if sqlRoot != "" {
-		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, report.Flows, existing)
-		if err != nil {
-			return nil, err
-		}
-		parts["sql_links"] = layers.Inspection{
-			Report: links,
-			Count:  len(links.Reads),
-			Issues: len(links.Issues),
-			Generate: func(bool) (map[string][]byte, error) {
-				return sqllinks.Generate(links)
-			},
-		}
+	for key, part := range data {
+		parts[key] = part
 	}
 	return parts, nil
 }

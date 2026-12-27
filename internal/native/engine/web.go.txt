@@ -200,9 +200,7 @@ func (v *vm) render(args []any) any {
 	} else if s, ok := data.(string); ok {
 		body = s
 	} else {
-		if record, ok := data.(*object); ok {
-			data = (&frame{v: v}).projectRecord(record, record.attrs.Keys, true)
-		}
+		data = (&frame{v: v}).renderValue(data, 0)
 		body = strings.NewReplacer("<", "\\u003c", ">", "\\u003e", "&", "\\u0026", "\u2028", "\\u2028", "\u2029", "\\u2029").Replace(jsonText(data))
 	}
 	v.status = status

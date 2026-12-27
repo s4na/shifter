@@ -111,6 +111,9 @@ and failures classified as unchecked. Other cases drop array copies,
 disable HTML escaping in redirects and return zero on integer overflow.
 Two more force evaluation of an array with a constant length and lose the
 array type of a standard library result.
+Module checks cover routing defaults, nested or unreadable dependencies,
+initializers, shadowed names, adapter collisions, helper diagnostics and
+the different meanings of a plus in paths and queries.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

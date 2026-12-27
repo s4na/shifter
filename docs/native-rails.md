@@ -86,7 +86,8 @@ Other initialization effects are unsupported.
   hyphens, with single dots between name components. Links and nested
   directories are rejected.
 - Call `ExecuteTemplate` with a literal base filename. Only plain text
-  and exported string fields such as `{{.Ink}}` are supported. Shifter
+  and direct exported string fields such as `{{.Ink}}` on a named struct
+  value are supported. Pointers and promoted fields are rejected. Shifter
   parses the template without running it. The generated code contains
   its text. Treat it as private. Text fields have no HTML or shell escaping.
 - A wrapper can embed `http.ResponseWriter` directly. The generated code

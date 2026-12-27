@@ -35,10 +35,28 @@ func (p *Policy) CheckTemplate(sel *ast.SelectorExpr, call *ast.CallExpr) {
 	}
 	typ := p.Result(call.Args[2], 0)
 	for _, part := range parts {
-		if part.Field != "" && p.Field(typ, part.Field) != "string" {
-			p.Reject(call, "expected an exported string field for each template action")
+		if part.Field != "" && !p.directString(typ, part.Field) {
+			p.Reject(call, "expected a direct string field on a named struct value")
 		}
 	}
+}
+
+// Template lookup prefers a method over a promoted field. Restrict the
+// data to a concrete value so a nil embedded pointer cannot erase output
+// already written before the caller receives a template execution error.
+func (p *Policy) directString(typ, name string) bool {
+	st, ok := p.Named[typ].(*ast.StructType)
+	if !ok || p.Named["string"] != nil {
+		return false
+	}
+	for _, f := range st.Fields.List {
+		for _, id := range f.Names {
+			if id.Name == name {
+				return p.Type(f.Type) == "string"
+			}
+		}
+	}
+	return false
 }
 
 // Never treat text as source. Emit byte-preserving literals in stable order.

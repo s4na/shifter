@@ -99,6 +99,7 @@ func TestRejectUnsafeControllerConcerns(t *testing.T) {
 		{"shadowed ancestry", "", "def self.<(mod); true; end; include Coat", ""},
 		{"replaced callback builder", "included { before_action :ink }", "def self._insert_callbacks(a, b); end; include Coat", ""},
 		{"replaced normalization", "included { before_action :ink, only: :show }", "def self._normalize_callback_options(o); end; include Coat", ""},
+		{"overridden action name", "included { before_action :gate, only: :ink }; def gate; head :forbidden; end", "def action_name; 'other'; end; include Coat", ""},
 		{"shadowed block", "included { before_action :ink }", "def self.class_eval; end; include Coat", ""},
 		{"shadowed callback", "included { before_action :ink }", "def self.before_action(key); end; include Coat", ""},
 	} {

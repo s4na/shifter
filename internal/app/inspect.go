@@ -19,8 +19,8 @@ type Plan struct {
 }
 
 func Inspect(direction, root string) (Plan, error) {
-	if direction != "to-go" {
-		return Plan{}, fmt.Errorf("expected to-go")
+	if direction != "to-go" && direction != "to-rails" {
+		return Plan{}, fmt.Errorf("expected to-go or to-rails")
 	}
 	r, err := routes.Inspect(direction, root)
 	if err != nil {
@@ -32,6 +32,17 @@ func Inspect(direction, root string) (Plan, error) {
 	}
 	defer dir.Close()
 	in := Inputs{Routes: r}
+	if direction == "to-rails" {
+		in.Queries, err = queries.Go(root)
+		if err != nil {
+			return Plan{}, err
+		}
+		report, err := fromGo(root, in)
+		if err != nil {
+			return Plan{}, err
+		}
+		return assemble(in, report, "")
+	}
 	const schema = "db/schema.rb"
 	if src, err := optionalFile(dir, schema); err != nil {
 		return Plan{}, err

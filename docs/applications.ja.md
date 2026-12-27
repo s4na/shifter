@@ -1,11 +1,11 @@
-# Rails から Go の HTTP サーバーを生成する
+# Go や Rails の HTTP サーバーを生成する
 
 [English](applications.md) · **日本語** · [ガイド一覧](README.ja.md)
 
 `shifter app` はルート、アクション、モデル、スキーマを照合し、処理を最後まで追えたルートについて、HTTP の受付から SQL の実行、応答までのコードを生成します。
 変換中に入力アプリの起動や DB への接続は行いません。
 
-## サンプルを動かす
+## Rails から Go のサーバーを生成する
 
 [実行環境](development.ja.md)を用意します。
 SQLite を使う Go サーバーのビルドには cgo と C コンパイラーが必要です。
@@ -60,3 +60,19 @@ SQL や応答に機密情報が含まれる可能性があるため、生成物�
 - [ルートの制約](routes.ja.md)があります。
   とくに暗黙の拡張子や不正なパス、アプリ全体の設定やミドルウェア、DB エラーの詳細は再現しません。
   変換後は生成物をレビューし、隔離したテストデータで HTTP 応答やアクセス制御を確認してください。
+
+## Go から Rails の API を生成する
+
+上で用意したサンプル DB と同じシェルを使います。起動には Rackup と Puma を使います。Bundler は不足している gem をダウンロードします。
+
+```sh
+"$out/shifter" app to-rails demo/go
+"$out/shifter" app to-rails demo/go "$out/api"
+(cd "$out/api" && bundle install && SHIFTER_DB="$out/sample.db" bundle exec rackup -s puma -o 127.0.0.1 -p 3000)
+```
+
+Go サーバーを停止してから起動してください。先ほどと同じ3つのリクエストを試せます。確認が済んだら Ctrl+C で終了します。生成した `app/controllers/shifted_controller.rb` の各アクションが SQLite を読み取り専用で開き、パスから受け取った値をバインドします。
+
+- 標準の `net/http` に直接登録した1パッケージ内のハンドラーが対象です。固定テキスト、空の応答、JSON、`database/sql` の1件検索と一覧取得、単純な JSON 応答ヘルパーに対応します。
+- `Scan` の順番と JSON タグを照合し、文字列、64 ビット整数、真偽値、浮動小数点数とそのポインターを扱います。対象列は SQLite で対応する型の値を格納していると仮定します。型変換の境界値、独自のシリアライズや JSON のキー順、他の DB ドライバーの挙動までは再現しません。
+- ミドルウェア、不明な関数呼び出し、追加のヘッダーや更新処理は対象外です。部分変換も `app --partial to-rails` で明示します。ルーターを外から包む処理や別パッケージの初期化は検査できません。

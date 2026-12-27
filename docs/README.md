@@ -12,7 +12,7 @@ if you already have Go and Ruby.
 | Set up the tools or run all checks | [Development and tests](development.md) |
 | Translate a calculation and translate it back | [Go and Ruby functions](functions.md) |
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
-| Run a Rails endpoint in a generated Go server | [Application translation](applications.md) |
+| Generate a Go or Rails server | [Application translation](applications.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Read one row by primary key | [SQLite records](records.md) |
 | Move a model scope or a SELECT statement | [SQLite queries](queries.md) |

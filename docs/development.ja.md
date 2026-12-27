@@ -24,6 +24,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-do
 | 関数を書いたファイル | `to-ruby` または `to-go` | 変換したソースを標準出力に表示 |
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
+| Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
 
 各コマンドの前に `go run ./cmd/shifter` を付けます。

@@ -1,4 +1,4 @@
-# Generate a Go HTTP server from Rails
+# Generate a Go or Rails HTTP server
 
 **English** · [日本語](applications.ja.md) · [Guides](README.md)
 
@@ -6,7 +6,7 @@
 it can follow end to end, it generates the handler, including SQL execution and
 the response. Conversion does not start the source app or connect to a database.
 
-## Run the example
+## Generate a Go server from Rails
 
 Follow the [setup guide](development.md). Building the SQLite server requires
 cgo and a C compiler. Go fetches the SQLite driver on the first build if it
@@ -66,3 +66,30 @@ contain sensitive data.
   application settings, middleware and database error details can differ.
   Review the generated files and check responses and access controls on isolated
   test data before use.
+
+## Generate a Rails API from Go
+
+Use the same sample database and shell as above. This example runs Rackup
+with Puma. Bundler downloads any missing gems.
+
+```sh
+"$out/shifter" app to-rails demo/go
+"$out/shifter" app to-rails demo/go "$out/api"
+(cd "$out/api" && bundle install && SHIFTER_DB="$out/sample.db" bundle exec rackup -s puma -o 127.0.0.1 -p 3000)
+```
+
+Stop the Go server before starting Rails. Try the same three requests and
+stop Rails with Ctrl+C. Each action in `app/controllers/shifted_controller.rb`
+opens SQLite read-only and binds the captured path values.
+
+- Shifter looks for direct registrations with `net/http` in one package.
+  It handles fixed text, empty responses, JSON, single records and lists
+  read with `database/sql`, and simple JSON response helpers.
+- It matches the order of `Scan` destinations to JSON tags. Supported fields
+  include strings, 64-bit integers, booleans, floating-point numbers and
+  pointers to these types. SQLite values must have compatible types. Type
+  conversion edge cases, custom serialization, JSON key order and other
+  database drivers may behave differently.
+- Middleware, unknown calls, additional headers and writes are unsupported.
+  Use `app --partial to-rails` to request a partial translation. Review
+  external wrappers and initialization in other packages separately.

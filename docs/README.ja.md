@@ -12,7 +12,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | 環境を用意し、テストを一通り実行する | [開発とテスト](development.ja.md) |
 | 計算を書き直して元の言語に戻す | [Go と Ruby の関数](functions.ja.md) |
 | 条件の境界で応答を比べる | [GET API と Equivalence](http.ja.md) |
-| Rails の処理を生成した Go サーバーで動かす | [アプリの変換](applications.ja.md) |
+| Go や Rails のサーバーを生成する | [アプリの変換](applications.ja.md) |
 | 自分で書いた HTTP ハンドラーをつなぐ | [ルート](routes.ja.md) |
 | 主キーで 1 行取り出す | [SQLite のレコード](records.ja.md) |
 | モデルのスコープや SELECT 文を移す | [SQLite の検索](queries.ja.md) |

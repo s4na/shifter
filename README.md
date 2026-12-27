@@ -30,7 +30,7 @@ and multiplies by 3. Ruby gives the same answer for this input.
 - [Translate back](docs/functions.md) and check six numbers at every step.
 - [Try a web request](docs/http.md) and find a change that makes the answers differ.
 - [Run the lamp demo](demo/README.md) to compare what two apps read from SQLite.
-- [Generate a Go server](docs/applications.md) from a Rails app.
+- [Generate a server](docs/applications.md) in Go or Rails.
 - [Browse all guides](docs/README.md) for setup, supported features and tests.
 
 Check the generated code before running it. Keep your app, reports and

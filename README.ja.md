@@ -31,7 +31,7 @@ ruby -r "$out/numbers.rb" -e 'puts scale(5)'
 - [元の言語に戻す](docs/functions.ja.md)手順では、各段階で 6 通りの数を試します。
 - [Web のリクエストを送る](docs/http.ja.md)手順では、答えが変わる条件も探します。
 - [照明のデモを動かす](demo/README.ja.md)と、2 つのアプリが SQLite から読み取った値を比べられます。
-- [Rails アプリから Go のサーバーを作る](docs/applications.ja.md)例もあります。
+- [Go や Rails のサーバーを作る](docs/applications.ja.md)例もあります。
 - [ガイド一覧](docs/README.ja.md)から、準備、対応範囲、テストの手順を探せます。
 
 生成したコードは実行する前に読んでください。自分のアプリ、レポート、生成物は非公開で保管してください。

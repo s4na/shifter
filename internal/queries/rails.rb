@@ -13,10 +13,11 @@ class Scope
   COMPARISON = /\A(#{ID})\s*(=|<>|!=|<=|>=|<|>)\s*\?\z/
   ORDER = /\A(?:(?i:lower)\((#{ID})\)|(#{ID}))(?:\s+((?i:asc|desc)))?\z/
 
-  def initialize(model, fields, schema)
+  def initialize(model, fields, normalized, schema)
     @table = identifier(ActiveSupport::Inflector.tableize(model))
     @types = schema.fetch(@table, {})
     @fields = fields
+    @normalized = normalized
     @args = []
     @conditions = []
     @order = []
@@ -112,6 +113,8 @@ class Scope
     end
     raise Unsupported, "unsupported predicate" unless args.one?
     pairs(args.first).map do |field, node|
+      # Normalizers transform hash values, not SQL ordering of stored data.
+      raise Unsupported, "normalized attribute" if @normalized.include?(field[1...-1])
       node.is_a?(Prism::NilNode) ? "#{field} IS NULL" : "#{field} = #{typed_value(field, node)}"
     end.join(" AND ")
   end
@@ -164,6 +167,7 @@ class Reader
     @unsafe = {}
     @abstract = {}
     @fields = Hash.new { |h, model| h[model] = [] }
+    @normalized = Hash.new { |h, model| h[model] = [] }
     @declarations = Hash.new(0)
   end
 
@@ -204,7 +208,7 @@ class Reader
           @unsafe[model] = "custom table mapping"
         end
       when :belongs_to, :has_many, :has_one, :has_and_belongs_to_many, :enum, :attribute,
-           :alias_attribute, :serialize, :encrypts, :store_accessor
+           :alias_attribute, :serialize, :encrypts, :normalizes, :store_accessor
         collect_fields(model, node) if node.is_a?(Prism::CallNode)
       when :primary_abstract_class, :abstract_class=
         (@abstract[model] ||= []) << node
@@ -239,14 +243,15 @@ class Reader
   def collect_fields(model, node)
     args = node.arguments&.arguments.to_a
     fields = case node.name
-    when :encrypts then args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
+    when :encrypts, :normalizes then args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
     when :store_accessor then args.drop(1)
     else args.take(1)
     end
     if fields.empty? || fields.any? { |field| !field.is_a?(Prism::SymbolNode) && !field.is_a?(Prism::StringNode) }
       @unsafe[model] = "dynamic field declaration"
     else
-      @fields[model].concat(fields.map(&:unescaped))
+      target = node.name == :normalizes ? @normalized : @fields
+      target[model].concat(fields.map(&:unescaped))
     end
   end
 
@@ -277,6 +282,7 @@ class Reader
       raise Unsupported, "not a direct model scope"
     end
     fields = []
+    normalized = []
     model_chain(model).each do |klass|
       reason = @unsafe[klass] || @unsafe[nil]
       raise Unsupported, reason if reason
@@ -287,6 +293,7 @@ class Reader
         raise Unsupported, "expected abstract ApplicationRecord"
       end
       fields.concat(@fields[klass])
+      normalized.concat(@normalized[klass])
     end
     args = call.arguments&.arguments.to_a
     unless !call.block && args.length == 2 && args.first.is_a?(Prism::SymbolNode) &&
@@ -295,7 +302,7 @@ class Reader
     end
     raise Unsupported, "duplicate declaration" if @declarations[[model, args.first.unescaped]] > 1
     name = "#{ActiveSupport::Inflector.underscore(model.name.to_s)}_#{args.first.unescaped}"
-    Scope.new(model.name.to_s, fields, @schema).compile(args.last).merge(name:)
+    Scope.new(model.name.to_s, fields, normalized, @schema).compile(args.last).merge(name:)
   end
 end
 

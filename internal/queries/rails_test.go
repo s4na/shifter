@@ -290,3 +290,26 @@ end`)
 		}
 	}
 }
+
+func TestNormalizedFields(t *testing.T) {
+	root := t.TempDir()
+	writeSchema(t, root, `create_table "trays" do |t|
+  t.string "label", "code", "area", "tag"
+end`)
+	modelFile(t, root, "tray.rb", `class ApplicationRecord < ActiveRecord::Base
+  primary_abstract_class
+  normalizes :label, :code, with: ->(s) { s.downcase }
+end
+class Tray < ApplicationRecord
+  normalizes :area, with: ->(s) { s.strip }
+  scope :labelled, -> { where(label: "INK") }
+  scope :coded, ->(key) { where.not(code: key) }
+  scope :placed, -> { where(area: " west ") }
+  scope :ordinary, -> { where(tag: "untouched") }
+  scope :ordered, -> { order(:label) }
+end`)
+	r, err := Rails(root)
+	if err != nil || len(r.Issues) != 3 || len(r.Queries) != 2 || r.Queries[0].Name != "tray_ordinary" || r.Queries[1].Name != "tray_ordered" {
+		t.Fatal(err, r)
+	}
+}

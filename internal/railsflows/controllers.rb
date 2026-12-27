@@ -61,30 +61,9 @@ class ControllerPlans
   end
 
   def methods_for(body, action, file)
-    methods, hidden = {}, []
-    visible = true
-    body.each do |node|
-      if node.is_a?(Prism::CallNode) && !node.receiver
-        case node.name
-        when :private, :protected, :public
-          args = arguments(node)
-          if args.empty?
-            visible = node.name == :public
-          elsif node.name != :public
-            hidden.concat(args.map { |a| a.is_a?(Prism::DefNode) ? a.name.to_s : name(a) })
-          end
-        when :define_method, :alias_method, :remove_method, :undef_method
-          raise Unsupported, "dynamic controller methods"
-        end
-      elsif node.is_a?(Prism::DefNode) && !node.receiver
-        key = node.name.to_s
-        raise Unsupported, "duplicate controller method" if methods.key?(key)
-        methods[key] = node
-        hidden << key unless visible
-      end
-    end
+    methods, visible = controller_methods(body)
     method = methods[action]
-    unless method && !hidden.include?(action) && !method.parameters && method.body
+    unless method && visible[action] && !method.parameters && method.body
       raise Unsupported, "expected a public action without arguments and with explicit statements"
     end
     [method, filter_helpers(methods, file)]

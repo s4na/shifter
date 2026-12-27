@@ -97,3 +97,25 @@ end`, pending...)
 		t.Fatal(report)
 	}
 }
+
+func TestActionsAndRepliesUseTheSameVisibility(t *testing.T) {
+	var pending []routes.Route
+	for _, name := range []string{"show", "copy", "helper"} {
+		pending = append(pending, routes.Route{Method: "GET", Path: "/" + name, Target: "samples#" + name})
+	}
+	report := analyze(t, `class SamplesController < ApplicationController
+  private
+  public def show; head :no_content; end
+  def copy; head :no_content; end
+  public :copy
+  def helper; head :no_content; end
+end`, pending...)
+	if len(report.Flows) != 2 || len(report.Issues) != 1 {
+		t.Fatal(report)
+	}
+	for index, plan := range report.Flows {
+		if plan.Bindings[0][2] != pending[index].Target || len(plan.Steps) != 1 || plan.Steps[0].Op != "reply" {
+			t.Fatal(plan)
+		}
+	}
+}

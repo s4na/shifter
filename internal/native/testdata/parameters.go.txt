@@ -30,8 +30,18 @@ func TestStrongParameters(t *testing.T) {
 			t.Fatal("unfiltered object was exposed as a hash")
 		}
 	}
-	allowed := stamp.read("permit", []any{sym("extra"), "title", sym("active"), sym("shade")}, nil).(*dict)
-	if !reflect.DeepEqual(allowed.Data, map[any]any{"shade": "gold", "title": nil, "active": false}) {
+	allowed := stamp.read("permit", []any{sym("extra"), "title", sym("active"), sym("shade")}, nil).(parameters)
+	c := &frame{v: v}
+	missing := c.protect(func() any {
+		return allowed.read("fetch", []any{sym("label")}, nil)
+	}, []string{"ActionController::ParameterMissing"}, func() any { return true })
+	if allowed.read("fetch", []any{sym("label")}, func(args ...any) any { return len(args) }) != 0 {
+		t.Fatal("fetch fallback received the missing key")
+	}
+	if missing != true {
+		t.Fatal("missing key did not raise ParameterMissing")
+	}
+	if !reflect.DeepEqual(ormHash(allowed).Data, map[any]any{"shade": "gold", "title": nil, "active": false}) {
 		t.Fatal("unexpected permitted keys")
 	}
 }

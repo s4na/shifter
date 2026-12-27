@@ -7,10 +7,23 @@ import (
 
 // Keep unfiltered objects distinct from ordinary attribute hashes, even
 // after nested reads. Only permit can produce a hash for mass assignment.
-type parameters struct{ fields *dict }
+type parameters struct {
+	fields    *dict
+	permitted bool
+}
+
+func (p parameters) permittedAttributes() *dict {
+	if !p.permitted {
+		raise("ActiveModel::ForbiddenAttributesError")
+	}
+	return p.fields
+}
 
 func (p parameters) read(name string, args []any, b block) any {
 	switch name {
+	case "is_a?":
+		supported(len(args) == 1 && args[0] == klass("Hash"))
+		return false
 	case "require":
 		supported(len(args) == 1 && b == nil)
 		value := p.fields.Data[p.fields.key(args[0])]
@@ -31,11 +44,17 @@ func (p parameters) read(name string, args []any, b block) any {
 				}
 			}
 		}
-		return out
+		return parameters{fields: out, permitted: true}
 	case "[]", "key?", "include?", "fetch", "dig":
 		supported(len(args) > 0)
-		if name == "fetch" && len(args) == 1 && b == nil {
+		if name == "fetch" {
 			if _, ok := p.fields.Data[p.fields.key(args[0])]; !ok {
+				if b != nil {
+					return parameterValue(b())
+				}
+				if len(args) == 2 {
+					return parameterValue(args[1])
+				}
 				raise("ActionController::ParameterMissing")
 			}
 		}
@@ -50,7 +69,7 @@ func (p parameters) read(name string, args []any, b block) any {
 
 func parameterValue(value any) any {
 	if fields, ok := value.(*dict); ok {
-		return parameters{fields}
+		return parameters{fields: fields}
 	}
 	return value
 }
@@ -94,7 +113,7 @@ func (v *vm) bodyParameters() (out *dict) {
 
 func (v *vm) params() parameters {
 	if v.parameters != nil {
-		return parameters{v.parameters}
+		return parameters{fields: v.parameters}
 	}
 	out := v.bodyParameters()
 	out.indifferent = true
@@ -104,5 +123,5 @@ func (v *vm) params() parameters {
 		}
 	}
 	v.parameters = out
-	return parameters{out}
+	return parameters{fields: out}
 }

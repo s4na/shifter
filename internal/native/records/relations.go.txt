@@ -17,6 +17,9 @@ type relation struct {
 }
 
 func ormHash(x any) *dict {
+	if params, ok := x.(interface{ permittedAttributes() *dict }); ok {
+		return params.permittedAttributes()
+	}
 	d, ok := x.(*dict)
 	ormCheck(ok && d != nil)
 	return d

@@ -20,7 +20,7 @@ module Expressions
       sequence(arm.statements, target)
       line "} else {"
     end
-    sequence(node.else_clause&.statements, target)
+    sequence(alternative(node)&.statements, target)
     node.conditions.size.times { line "}" }
   end
 

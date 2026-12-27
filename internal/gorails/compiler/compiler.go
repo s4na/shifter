@@ -7,12 +7,14 @@ import (
 	"go/ast"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/library"
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
+	"github.com/s4na/shifter/internal/gorails/startup"
 )
 
 type writer struct {
-	*model.Program
+	*library.Policy
 	body, globals  *strings.Builder
 	serial, indent int
 	variables      map[*ast.Object]string
@@ -45,7 +47,11 @@ func (w *writer) local(id *ast.Ident) string {
 
 // Compile emits reachable declarations starting at the specified factories.
 // Without explicit roots, compile the functions with direct registrations.
-func Compile(files map[string]string, roots ...model.Key) (result string, err error) {
+func Compile(files map[string]string, roots ...model.Key) (string, error) {
+	return CompileServer(files, startup.Config{}, roots...)
+}
+
+func CompileServer(files map[string]string, cfg startup.Config, roots ...model.Key) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(model.Issue)
@@ -64,15 +70,16 @@ func Compile(files map[string]string, roots ...model.Key) (result string, err er
 		}
 		p.Roots = roots
 	}
-	w := &writer{Program: p, body: &strings.Builder{}, globals: &strings.Builder{}, variables: map[*ast.Object]string{}, constants: map[string]bool{}}
+	w := &writer{Policy: library.New(p, cfg), body: &strings.Builder{}, globals: &strings.Builder{}, variables: map[*ast.Object]string{}, constants: map[string]bool{}}
 	for _, key := range p.Reachable() {
 		decl := p.Functions[key]
+		w.CheckFunction(decl)
 		callback := w.function(decl.Recv, decl.Type, decl.Body)
 		w.line(ruby("register", quote(key.Owner), quote(key.Name), callback))
 	}
 	code := p.Descriptors() + "@globals = {}\n" + w.globals.String() + w.body.String()
 	code = strings.ReplaceAll(strings.TrimSuffix(code, "\n"), "\n", "\n    ")
-	return "class ShiftedProgram\n  def initialize_types\n    " + code + "\n  end\nend\n", nil
+	return "class ShiftedProgram\n  def initialize_types\n    " + code + "\n  end\nend\n" + w.TemplateRuntime(), nil
 }
 
 func (w *writer) constant(id *ast.Ident) string {

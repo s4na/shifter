@@ -86,7 +86,7 @@ func Inspect(root string) (Entry, error) {
 			factory, expected = fn, calls
 		}
 	}
-	if !directEntry(mainSource, e) {
+	if !directEntry(mainSource, e) || idx.prefix > 0 && mainFn != factory {
 		return Entry{}, fmt.Errorf("unverified server handoff or external middleware")
 	}
 	if multipleDatabases(files, e.Owner) {

@@ -43,6 +43,7 @@ func (w *writer) expr(e ast.Expr) string {
 			w.CheckPackageValue(pkg, n)
 			return ruby("package_value", quote(pkg), quote(n.Sel.Name))
 		}
+		w.CheckTemplate(n, nil)
 		if owner, receiver := w.methodReceiver(n); owner != "" {
 			return ruby("method_value", quote(owner), receiver, quote(n.Sel.Name))
 		}
@@ -262,9 +263,13 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 				fn, prefix = "cast", []string{quote(pkg + "." + name)}
 			} else {
 				w.CheckPackageCall(pkg, name, c)
+				if pkg == "template" {
+					return "load_text_templates()"
+				}
 				fn, prefix = "invoke", []string{quote(pkg), quote(name)}
 			}
 		} else {
+			w.CheckTemplate(f, c)
 			if name != "Query" || len(c.Args) != 0 {
 				w.CheckSQL(f, c.Args)
 			}

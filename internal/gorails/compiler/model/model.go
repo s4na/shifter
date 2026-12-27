@@ -193,7 +193,7 @@ func (p *Program) Package(x ast.Expr, opaque bool) string {
 		return ""
 	case "github.com/redis/go-redis/v9":
 		return "redis"
-	case "bytes", "context", "crypto/sha256", "database/sql", "encoding/json", "errors", "fmt", "io", "log", "mime", "net/http", "net/url", "strconv", "strings", "time", "math", "sort", "slices":
+	case "github.com/distribution/reference", "text/template", "log/slog", "os", "net", "bytes", "context", "crypto/sha256", "database/sql", "encoding/json", "errors", "fmt", "io", "log", "mime", "net/http", "net/url", "strconv", "strings", "time", "math", "sort", "slices":
 		return path.Base(full)
 	}
 	if !opaque {

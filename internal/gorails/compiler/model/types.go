@@ -240,6 +240,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 				sig = decl.Type
 			}
 		case *ast.SelectorExpr:
+			if pos == 0 && fun.Sel.Name == "ParseFS" && p.Package(fun.X, true) == "template" {
+				return "*template.Template"
+			}
 			key := Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
 			if key.Owner != "" && p.Functions[key] != nil {
 				sig = p.Functions[key].Type

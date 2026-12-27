@@ -28,7 +28,7 @@ func Generate(root string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, err := compiler.Compile(entry.Files, model.Key{Owner: entry.Owner, Name: entry.Name})
+	code, err := compiler.CompileServer(entry.Files, entry.Setup, model.Key{Owner: entry.Owner, Name: entry.Name})
 	if err != nil {
 		return nil, err
 	}

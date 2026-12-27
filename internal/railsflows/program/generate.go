@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/s4na/shifter/internal/railsflows/negotiation"
 )
 
 //go:embed views.go.txt
@@ -24,8 +26,8 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters, Paths, Views, Bodies, Rescues, Flashes bool
-	Data                                                     string
+	Replies, Filters, Paths, Views, Bodies, Rescues, Flashes, Formats bool
+	Data                                                              string
 }
 
 func (l libraries) Inputs() bool { return l.Filters || l.Paths }
@@ -106,6 +108,9 @@ func (report Report) Generate() (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
+			if h.Kind == "format" || h.Kind == "head_format" {
+				output.Formats = true
+			}
 			if err := output.response(h); err != nil {
 				return nil, err
 			}
@@ -135,6 +140,9 @@ func (report Report) Generate() (map[string][]byte, error) {
 		return nil, err
 	}
 	files := map[string][]byte{"flows.go": code}
+	if output.Formats {
+		files["negotiation/format.go"] = negotiation.Source()
+	}
 	if output.Views {
 		files["views.go"] = viewRuntime
 	}

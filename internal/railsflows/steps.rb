@@ -52,10 +52,10 @@ class ActionSteps
     "#{@file}:#{node.location.start_line}:#{node.location.start_column + 1}"
   end
 
-  def hook(kind, node, suffix = nil, inputs = [], view: nil, body: nil)
+  def hook(kind, node, suffix = nil, inputs = [], view: nil, body: nil, wildcard: nil)
     key = [at(node), suffix].compact.join(":")
     ending = "#{@file}:#{node.location.end_line}:#{node.location.end_column + 1}"
-    @hooks << { key:, end: ending, kind:, inputs:, view:, body: }.compact
+    @hooks << { key:, end: ending, kind:, inputs:, view:, body:, wildcard: }.compact
     key
   end
 
@@ -102,7 +102,10 @@ class ActionSteps
       segment = hook("segment", arg, nil, inspect_expression(arg))
       "origin"
     end
-    key = option && hook(option, node)
+    # Rails uses the negotiated format for head inside respond_to. An
+    # unqualified head outside it defaults to HTML for an Accept wildcard.
+    wildcard = (@format || :html) if option == "head_format"
+    key = option && hook(option, node, wildcard:)
     flash = hook("flash", node, "flash") if r["flash"]
     { op: "reply", reply: at(node), key:, segment:, flash: }.compact
   end
@@ -142,6 +145,9 @@ class ActionSteps
     end
     param = single(b.parameters.parameters&.compact_child_nodes.to_a)
     raise Unsupported, "expected a format parameter" unless param.is_a?(Prism::RequiredParameterNode)
+    # A JSON object cannot preserve the declaration order through a Go
+    # map. Record which branch Rails would choose for a bare */*.
+    index = @hooks.size
     key = hook("format", node)
     choices = {}
     statements(b.body).each do |call|
@@ -160,6 +166,7 @@ class ActionSteps
       @format = outer
     end
     raise Unsupported, "empty respond_to block" if choices.empty?
+    @hooks.fetch(index)[:wildcard] = choices.keys.first
     @useful = true if choices.size > 1
     { op: "format", key:, formats: choices }
   end

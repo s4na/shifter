@@ -7,11 +7,12 @@ import (
 	"github.com/s4na/shifter/internal/routes"
 )
 
-func Inspect(root string, registered routes.Report) (endpoint.Report, error) {
-	in, err := catalog.Collect(root, registered)
+func Inspect(root string, registered routes.Registry) (endpoint.Report, error) {
+	in, err := catalog.Collect(root, registered.Report)
 	if err != nil {
 		return endpoint.Report{}, err
 	}
+	in.Rack = registered.Rack
 	report, err := readActions(root, in)
 	if err != nil {
 		return endpoint.Report{}, err

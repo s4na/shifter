@@ -85,7 +85,7 @@ end`,
   end
 end`,
 	})
-	registered, err := router.Inspect("to-go", root, "")
+	registered, err := router.InspectRegistry("to-go", root)
 	if err != nil {
 		t.Fatal(err)
 	}

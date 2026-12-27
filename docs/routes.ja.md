@@ -161,6 +161,29 @@ Rails に戻すと、既定値は元の文字列とシンボルの区別を保�
 go test -count=1 -run '^TestPathStyles$' ./internal/routes/router
 ```
 
+## Rack の固定応答を返す
+
+GET の処理として、引数を 1 つ取るラムダ式を指定できます。たとえば
+`->(_) { [200, { "content-type" => "application/json" }, ["[]"]] }` のように、
+固定の Rack 応答だけを記述します。ステータスは 200 から 599 の範囲で、204、205、304 は対象外です。
+ヘッダーは `content-type` の 1 つだけです。`application/json`、
+`text/plain; charset=utf-8`、`text/html; charset=utf-8` に対応します。
+本文は UTF-8 の固定文字列の配列です。JSON を解析せず、文字列を順につなぎます。
+ラムダ式は実行しません。ルーターには `rack:0` のような処理名を記録します。
+応答も生成するときは [app](applications.ja.md) または [project](projects.ja.md) を使います。
+
+`scope format: false, constraints: { token: %r{[^/]+} }` を指定すると、
+パスの変数が `:token` だけの経路で、ドットを含む値を 1 区間として扱います。
+`path_style` は Go のワイルドカードと同じ `go` です。正規表現はこの表記だけを認識し、
+入力の正規表現を実行しません。ほかの種類のパス変数と組み合わせることはできません。
+
+```sh
+go test ./internal/app -run '^TestConstantRackRoundTrip$' -count=1
+```
+
+`ok` と表示されれば成功です。[往復テスト](../internal/app/rack_test.go)では HEAD やドットを含むパスなど、
+7 件の応答を Rails、Go、復元した Rails で照合します。
+
 ## Rails の GET で別のパスに転送する
 
 コントローラーを呼ばずに、ルートの宣言だけで別のパスへ転送できます。

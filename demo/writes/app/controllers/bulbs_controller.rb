@@ -1,11 +1,13 @@
 class BulbsController < ActionController::API
+  before_action :load_visible, only: :show
+  before_action :load_for_update, only: %i[update destroy]
+
   def index
     render json: Bulb.order(:id)
   end
 
   def show
-    bulb = Bulb.find_by(id: params[:id])
-    bulb ? render(json: bulb) : render(json: { error: "missing" }, status: 404)
+    render json: @bulb
   end
 
   def create
@@ -14,18 +16,25 @@ class BulbsController < ActionController::API
   end
 
   def update
-    bulb = Bulb.find(params[:id])
-    bulb.update!(params.expect(bulb: [:label, :watts, :lit]))
-    render json: bulb
+    @bulb.update!(params.expect(bulb: [:label, :watts, :lit]))
+    render json: @bulb
   end
 
   def destroy
-    bulb = Bulb.find(params[:id])
-    bulb.destroy!
+    @bulb.destroy!
     head :no_content
   end
 
   private
+
+  def load_visible
+    @bulb = Bulb.find_by(id: params[:id])
+    render json: { error: "missing" }, status: :not_found unless @bulb
+  end
+
+  def load_for_update
+    @bulb = Bulb.find(params[:id])
+  end
 
   def bulb_params
     params.require(:bulb).permit(:label, :watts, :lit)

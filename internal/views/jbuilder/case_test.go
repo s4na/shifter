@@ -1,7 +1,9 @@
 package jbuilder_test
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/s4na/shifter/internal/views"
@@ -62,5 +64,21 @@ json.id 2`,
 	r := inspect(t, files)
 	if len(r.Views) != 0 || len(r.Issues) != len(files) {
 		t.Fatal(r)
+	}
+}
+
+func TestLongCaseDoesNotBlockIndependentViews(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("case @row\n")
+	for i := range 105 {
+		fmt.Fprintf(&b, "when Type%d then json.number %d\n", i, i)
+	}
+	b.WriteString("end")
+	r := inspect(t, map[string]string{"long.json.jbuilder": b.String(), "small.json.jbuilder": "json.active true"})
+	if len(r.Issues) != 1 || r.Issues[0].File != "app/views/long.json.jbuilder" || !slices.Equal(r.Names(), []string{"small.json.jbuilder"}) {
+		t.Fatal(r)
+	}
+	if _, err := r.Generate(true); err != nil {
+		t.Fatal(err)
 	}
 }

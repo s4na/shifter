@@ -101,6 +101,8 @@ gets `===` with the constant name as a string and the input as the second
 argument. Return a boolean for each reviewed test or an error for any
 unknown type. Shifter never loads the constant. The first match wins.
 Without a match or an `else`, a field gets null and a statement adds no keys.
+Very long chains can exceed the JSON nesting limit for the generated plan.
+The report lists those views as issues and keeps independent views available.
 
 For a [condition on a local](../demo/views/app/views/tiles/visibility.json.jbuilder)
 such as `local_assigns[:full]`, pass a `map[string]any` under

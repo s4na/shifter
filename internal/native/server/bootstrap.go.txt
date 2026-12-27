@@ -14,13 +14,33 @@ var initialSchema string
 
 func init() { createDatabase = initializeSQLite }
 
-// Reserve the path before opening SQLite. An existing file, link or
-// directory is never an initialization candidate.
+// Build in a private directory. SQLite must never open the destination
+// or consume a journal left by another database with the same name.
 func initializeSQLite(path string) error {
 	full, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
+	dir, err := os.MkdirTemp(filepath.Dir(full), ".shifter-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	stage := filepath.Join(dir, "initial.db")
+	if err := buildSQLite(stage); err != nil {
+		return err
+	}
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		if _, err := os.Lstat(full + suffix); err == nil {
+			return errors.New("SQLite companion file exists")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return os.Link(stage, full)
+}
+
+func buildSQLite(full string) (err error) {
 	f, err := os.OpenFile(full, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -33,7 +53,7 @@ func initializeSQLite(path string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(initialSchema); err != nil {
 		return err

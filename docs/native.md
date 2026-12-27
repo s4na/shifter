@@ -107,9 +107,10 @@ go test -run '^TestNativeSchema$' ./internal/native
 
 Initialization exits with status 0 and leaves an empty database with
 two tables. The test checks a separate copy for uniqueness, a foreign
-key, a default and repeated requests. Existing files and symbolic links
-are refused. On failure a new file may remain. Inspect it and choose a
-fresh path to retry. To start the API in the same shell, run the
+key, a default and repeated requests. Use a private directory on a file system that supports hard links.
+Shifter publishes the closed database only if the path is new. It
+refuses existing files, symbolic links and SQLite companion files
+(`-wal`, `-shm`, `-journal`). To start the API in the same shell, run the
 following command and stop it with Ctrl+C.
 
 ```sh

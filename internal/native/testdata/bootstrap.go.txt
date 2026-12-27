@@ -66,3 +66,22 @@ func TestEmptySQLite(t *testing.T) {
 		t.Fatal("missing default")
 	}
 }
+
+func TestSQLiteCompanions(t *testing.T) {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "new.db")
+		if err := os.WriteFile(path+suffix, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := initializeSQLite(path); err == nil {
+			t.Fatal("accepted companion", suffix)
+		}
+		if b, err := os.ReadFile(path + suffix); err != nil || string(b) != "keep" {
+			t.Fatal("changed companion", suffix)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Fatal("left partial database", suffix)
+		}
+	}
+}

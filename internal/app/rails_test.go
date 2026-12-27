@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -85,13 +86,13 @@ end`,
 	}
 	index, show, lookup := p.Endpoints[0], p.Endpoints[1], p.Endpoints[2]
 	if index.Kind != "list" || index.SQL != "SELECT [id], [code] FROM [items] WHERE [available] = ? AND [rack] = ? ORDER BY [id] DESC LIMIT 10" ||
-		!reflect.DeepEqual(index.Args, []Param{{"available", "rails_boolean"}, {"rack", "string"}}) ||
-		!reflect.DeepEqual(index.Fields, []Field{{"id", "integer", false}, {"code", "string", true}}) {
+		!reflect.DeepEqual(index.Args, []endpoint.Param{{"available", "rails_boolean"}, {"rack", "string"}}) ||
+		!reflect.DeepEqual(index.Fields, []endpoint.Field{{"id", "integer", false}, {"code", "string", true}}) {
 		t.Fatal(index)
 	}
 	if show.Kind != "one" || show.MissingStatus != 404 || show.Missing != nil ||
-		!reflect.DeepEqual(show.Args, []Param{{"id", "rails_integer"}}) ||
-		!reflect.DeepEqual(show.Fields, []Field{{"id", "integer", false}, {"rack", "string", false}, {"code", "string", true}, {"available", "boolean", false}, {"weight", "float", true}}) {
+		!reflect.DeepEqual(show.Args, []endpoint.Param{{"id", "rails_integer"}}) ||
+		!reflect.DeepEqual(show.Fields, []endpoint.Field{{"id", "integer", false}, {"rack", "string", false}, {"code", "string", true}, {"available", "boolean", false}, {"weight", "float", true}}) {
 		t.Fatal(show)
 	}
 	if lookup.Kind != "one" || lookup.MissingStatus != 200 || lookup.Missing != nil ||
@@ -129,7 +130,7 @@ end`,
 	if err != nil || len(report.Issues) != 0 || len(report.Endpoints) != 4 {
 		t.Fatal(err, report)
 	}
-	want := []Endpoint{
+	want := []endpoint.Spec{
 		{Kind: "json", Status: 202, ContentType: "application/json; charset=utf-8", Body: map[string]any{"labels": []any{"blue", nil, true, json.Number("9007199254740993")}}},
 		{Kind: "text", Status: 200, Body: "こんにちは"},
 		{Kind: "text", Status: 200, Body: `{"ok":true}`, ContentType: "application/json; charset=utf-8"},

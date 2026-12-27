@@ -1,4 +1,4 @@
-package app
+package endpoint
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 
 var identifier = regexp.MustCompile(`^[a-z_][a-z_0-9]*$`)
 
-func validateWrite(e Endpoint) error {
+func validateWrite(e Spec) error {
 	w := e.Write
 	if w == nil || !identifier.MatchString(w.Table) || len(e.Fields) == 0 || e.SQL != "" || len(e.Args) > 0 {
 		return fmt.Errorf("missing write mapping")
@@ -60,7 +60,7 @@ func validateWrite(e Endpoint) error {
 	if w.Filter == nil {
 		return fmt.Errorf("expected an explicit attribute filter")
 	}
-	fields, _, err := permitted(*w.Filter)
+	fields, _, err := Permitted(*w.Filter)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func validateWrite(e Endpoint) error {
 	return nil
 }
 
-func permitted(f params.Filter) ([]params.Field, string, error) {
+func Permitted(f params.Filter) ([]params.Field, string, error) {
 	switch f.Mode {
 	case "require_permit":
 		if identifier.MatchString(f.Root) && len(f.Fields) > 0 {

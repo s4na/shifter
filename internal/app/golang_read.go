@@ -9,11 +9,13 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
 // Follow the complete query, scan and response chain. Recognizing a SELECT
 // somewhere inside a handler is insufficient evidence of its HTTP behavior.
-func (u *goUnit) readReply(ep *Endpoint, body []ast.Stmt, w, r types.Object) bool {
+func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object) bool {
 	if len(body) < 2 {
 		return false
 	}
@@ -63,7 +65,7 @@ func (u *goUnit) readReply(ep *Endpoint, body []ast.Stmt, w, r types.Object) boo
 	return u.inlineRow(ep, body[2:], w, item, err)
 }
 
-func (u *goUnit) query(ep *Endpoint, c *ast.CallExpr, r types.Object, one bool) bool {
+func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one bool) bool {
 	if c == nil {
 		return false
 	}
@@ -121,7 +123,7 @@ func (u *goUnit) query(ep *Endpoint, c *ast.CallExpr, r types.Object, one bool) 
 		if !ok || (!slices.Contains(parts, ":"+name) && !slices.Contains(parts, "*"+name)) {
 			return false
 		}
-		ep.Args = append(ep.Args, Param{Name: name, Kind: "string"})
+		ep.Args = append(ep.Args, endpoint.Param{Name: name, Kind: "string"})
 	}
 	return true
 }
@@ -147,7 +149,7 @@ func (u *goUnit) record(stmt ast.Stmt) types.Object {
 
 // Preserve Scan order, including when it differs from declaration order.
 // A custom marshaler or a partially populated struct needs a separate adapter.
-func (u *goUnit) fields(ep *Endpoint, item types.Object, args []ast.Expr) bool {
+func (u *goUnit) fields(ep *endpoint.Spec, item types.Object, args []ast.Expr) bool {
 	rec, ok := item.Type().Underlying().(*types.Struct)
 	if !ok || len(args) == 0 || rec.NumFields() != len(args) {
 		return false
@@ -160,7 +162,7 @@ func (u *goUnit) fields(ep *Endpoint, item types.Object, args []ast.Expr) bool {
 			}
 		}
 	}
-	fields := map[types.Object]Field{}
+	fields := map[types.Object]endpoint.Field{}
 	seen := map[string]bool{}
 	for i := 0; i < rec.NumFields(); i++ {
 		f := rec.Field(i)
@@ -178,7 +180,7 @@ func (u *goUnit) fields(ep *Endpoint, item types.Object, args []ast.Expr) bool {
 			return false
 		}
 		seen[name] = true
-		field := Field{Name: name}
+		field := endpoint.Field{Name: name}
 		typ := types.Unalias(f.Type())
 		if ptr, ok := typ.(*types.Pointer); ok {
 			field.Nullable = true
@@ -246,7 +248,7 @@ func (u *goUnit) emptySlice(e ast.Expr) bool {
 
 // Both the query and every Scan must handle errors. Rows.Err must either be
 // passed to the same writer or checked separately before emitting the list.
-func (u *goUnit) rowsReply(ep *Endpoint, body []ast.Stmt, w, rows, err types.Object) bool {
+func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err types.Object) bool {
 	base, body := u.replyHeader(body, w)
 	if len(body) < 5 {
 		return false
@@ -348,7 +350,7 @@ func (u *goUnit) errorReturn(branch *ast.IfStmt, err, writer, w types.Object) bo
 	return ok && len(ret.Results) == 0 && c != nil && u.same(c.Fun, writer) && u.same(c.Args[0], w) && u.same(c.Args[1], types.Universe.Lookup("nil")) && u.same(c.Args[2], err)
 }
 
-func (u *goUnit) jsonWriter(ep *Endpoint, fn types.Object) bool {
+func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
 	f := u.funcs[fn]
 	if f == nil || f.Body == nil || len(f.Body.List) != 3 {
 		return false
@@ -422,7 +424,7 @@ func (reply goJSONReply) mediaType(base string) string {
 
 // Every error path must be representable. Reject distinct query, scan and
 // iteration errors if the target's single failure response cannot express them.
-func (u *goUnit) readError(ep *Endpoint, branch *ast.IfStmt, w types.Object, base string, missing bool) bool {
+func (u *goUnit) readError(ep *endpoint.Spec, branch *ast.IfStmt, w types.Object, base string, missing bool) bool {
 	statements := branch.Body.List
 	if branch.Else != nil || len(statements) < 2 {
 		return false
@@ -454,7 +456,7 @@ func (u *goUnit) readError(ep *Endpoint, branch *ast.IfStmt, w types.Object, bas
 	return true
 }
 
-func (u *goUnit) inlineRow(ep *Endpoint, body []ast.Stmt, w, item, err types.Object) bool {
+func (u *goUnit) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err types.Object) bool {
 	base, body := u.replyHeader(body, w)
 	for len(body) >= 2 {
 		branch, ok := body[0].(*ast.IfStmt)

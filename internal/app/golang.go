@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -34,11 +35,11 @@ type goSite struct {
 	pattern string
 }
 
-func fromGo(root string, input Inputs) (Report, error) {
+func fromGo(root string, input Inputs) (endpoint.Report, error) {
 	u := goUnit{pos: token.NewFileSet(), input: input, funcs: map[types.Object]*ast.FuncDecl{}, db: map[types.Object]bool{}}
 	files, err := source.GoFiles(root, u.pos)
 	if err != nil {
-		return Report{}, err
+		return endpoint.Report{}, err
 	}
 	u.info = types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 	// Only resolve bindings inside this package. Never load the application's
@@ -98,7 +99,7 @@ func fromGo(root string, input Inputs) (Report, error) {
 			sites[key] = append(sites[key], call.Args[1])
 		}
 	}
-	out := Report{}
+	out := endpoint.Report{}
 	for _, r := range input.Routes.Routes {
 		key := goSite{r.File, r.Line, goPattern(r)}
 		candidates := sites[key]
@@ -112,7 +113,7 @@ func fromGo(root string, input Inputs) (Report, error) {
 		case args == nil || handler.body == nil:
 			out.Issues = append(out.Issues, routes.Issue{File: r.File, Line: r.Line, Reason: "unsupported Go handler, wrapper or signature"})
 		default:
-			ep := Endpoint{Route: r, Status: 200}
+			ep := endpoint.Spec{Route: r, Status: 200}
 			if u.staticReply(&ep, handler.body.List, args[0]) || u.readReply(&ep, handler.body.List, args[0], args[1]) {
 				out.Endpoints = append(out.Endpoints, ep)
 			} else {

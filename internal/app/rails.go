@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
 //go:embed rails.rb
@@ -20,10 +22,10 @@ var railsActions string
 
 // fromRails passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.
-func fromRails(root string, input Inputs) (Report, error) {
+func fromRails(root string, input Inputs) (endpoint.Report, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return Report{}, err
+		return endpoint.Report{}, err
 	}
 	defer dir.Close()
 	files := map[string]string{}
@@ -34,10 +36,10 @@ func fromRails(root string, input Inputs) (Report, error) {
 			continue
 		}
 		if err != nil {
-			return Report{}, err
+			return endpoint.Report{}, err
 		}
 		if (path == "controller.rb") != info.Mode().IsRegular() || path != "controller.rb" && !info.IsDir() {
-			return Report{}, fmt.Errorf("unexpected Rails source kind: %s", path)
+			return endpoint.Report{}, fmt.Errorf("unexpected Rails source kind: %s", path)
 		}
 		err = fs.WalkDir(dir.FS(), path, func(name string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -63,12 +65,12 @@ func fromRails(root string, input Inputs) (Report, error) {
 			return nil
 		})
 		if err != nil {
-			return Report{}, err
+			return endpoint.Report{}, err
 		}
 	}
 	data, err := json.Marshal([]any{input, files})
 	if err != nil {
-		return Report{}, err
+		return endpoint.Report{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -86,16 +88,16 @@ func fromRails(root string, input Inputs) (Report, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
-		return Report{}, fmt.Errorf("Rails action analysis: %w", ctx.Err())
+		return endpoint.Report{}, fmt.Errorf("Rails action analysis: %w", ctx.Err())
 	}
 	if err != nil {
-		return Report{}, fmt.Errorf("Rails action analysis: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return endpoint.Report{}, fmt.Errorf("Rails action analysis: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	dec.UseNumber()
-	var result Report
+	var result endpoint.Report
 	if err := dec.Decode(&result); err != nil {
-		return Report{}, err
+		return endpoint.Report{}, err
 	}
 	return result, nil
 }

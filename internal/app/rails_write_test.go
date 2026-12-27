@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -93,11 +94,11 @@ end`,
 			}
 			continue
 		}
-		if err := validateWrite(e); err != nil {
+		if err := e.Validate(); err != nil {
 			t.Fatal(err, e)
 		}
 		w := e.Write
-		want := []Field{{"id", "integer", false}, {"name", "string", false}, {"visible", "boolean", true}, {"price", "float", true}}
+		want := []endpoint.Field{{"id", "integer", false}, {"name", "string", false}, {"visible", "boolean", true}, {"price", "float", true}}
 		if e.Kind != "write" || w.Table != "labels" || !reflect.DeepEqual(e.Fields, want) {
 			t.Fatal(e)
 		}

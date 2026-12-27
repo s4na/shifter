@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
@@ -15,7 +16,7 @@ import (
 // Plan retains even the known routes whose handlers could not be converted.
 // Omitting one could silently direct its requests to a more general handler.
 type Plan struct {
-	Report
+	endpoint.Report
 	Origin string         `json:"origin"`
 	Routes []routes.Route `json:"routes"`
 }
@@ -100,7 +101,7 @@ func optionalFile(dir *os.Root, name string) ([]byte, error) {
 	return dir.ReadFile(name)
 }
 
-func assemble(in Inputs, r Report, origin, schema string) (Plan, error) {
+func assemble(in Inputs, r endpoint.Report, origin, schema string) (Plan, error) {
 	p := Plan{Report: r, Origin: origin, Routes: in.Routes.Routes}
 	p.Issues = append(p.Issues, in.Routes.Issues...)
 	for _, issue := range in.Records.Issues {
@@ -113,7 +114,7 @@ func assemble(in Inputs, r Report, origin, schema string) (Plan, error) {
 		p.Issues = []routes.Issue{}
 	}
 	if p.Endpoints == nil {
-		p.Endpoints = []Endpoint{}
+		p.Endpoints = []endpoint.Spec{}
 	}
 	if len(p.Endpoints) != len(p.Routes) && len(p.Issues) == 0 {
 		return Plan{}, fmt.Errorf("missing handler diagnostics")

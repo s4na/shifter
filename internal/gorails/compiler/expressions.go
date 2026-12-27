@@ -168,7 +168,7 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 	for _, arg := range c.Args {
 		args = append(args, lower(arg))
 	}
-	expand := len(args) == 1 && !c.Ellipsis.IsValid() && w.expands(c.Args[0])
+	expand := len(args) == 1 && !c.Ellipsis.IsValid() && w.Expands(c.Args[0])
 	if fn, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && fn.Name == "append" && !w.Local(fn) {
 		if len(args) == 0 || c.Ellipsis.IsValid() && len(args) != 2 || w.Functions[model.Key{Name: "append"}] != nil {
 			w.Reject(c, "expected a built-in slice append")

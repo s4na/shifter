@@ -20,6 +20,7 @@ module DynamicBodies
     case node
     when Prism::CallNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode
       true
+    when Prism::ImplicitNode then dynamic_value?(node.value)
     when Prism::ArrayNode then node.elements.any? { |item| dynamic_value?(item) }
     when Prism::HashNode then pairs(node).values.any? { |item| dynamic_value?(item) }
     else false

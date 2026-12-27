@@ -11,13 +11,11 @@ import (
 	"text/template"
 
 	"github.com/s4na/shifter/internal/railsflows/negotiation"
+	"github.com/s4na/shifter/internal/railsflows/render"
 )
 
 //go:embed views.go.txt
 var viewRuntime []byte
-
-//go:embed bodies.go.txt
-var bodyRuntime []byte
 
 //go:embed flows.go.txt
 var runtime string
@@ -43,7 +41,7 @@ func (l *libraries) response(h Hook) error {
 		l.Views = true
 	}
 	if b := h.Body; b != nil {
-		if !canSend(b.Status) || b.Source == "" || (b.Kind != "json" && b.Kind != "plain") || h.View != nil {
+		if !canSend(b.Status) || !b.Valid() || h.View != nil {
 			return fmt.Errorf("invalid dynamic response")
 		}
 		l.Bodies = true
@@ -147,7 +145,7 @@ func (report Report) Generate() (map[string][]byte, error) {
 		files["views.go"] = viewRuntime
 	}
 	if output.Bodies {
-		files["bodies.go"] = bodyRuntime
+		files["bodies.go"] = render.Source()
 	}
 	return files, nil
 }

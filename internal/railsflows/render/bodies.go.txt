@@ -14,6 +14,15 @@ type BodyHook func(*http.Request, State, Inputs) ([]byte, error)
 type bodySite struct {
 	Kind   string
 	Status int
+	Call   *struct{ Argument *bool }
+}
+
+// BoolArgument returns the reviewed call's literal argument, if present.
+func (in Inputs) BoolArgument() (bool, bool) {
+	if in.argument == nil {
+		return false, false
+	}
+	return *in.argument, true
 }
 
 func (op operation) bindBody(fn BodyHook) Hook {
@@ -21,6 +30,9 @@ func (op operation) bindBody(fn BodyHook) Hook {
 		return nil
 	}
 	in := op.inputs()
+	if op.Body.Call != nil {
+		in.argument = op.Body.Call.Argument
+	}
 	return func(r *http.Request, state State) Outcome {
 		body, err := fn(r, state, in.forRequest(r))
 		if err != nil || body == nil || !utf8.Valid(body) {

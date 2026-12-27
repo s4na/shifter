@@ -36,6 +36,7 @@ type input struct { Kind, Source, Filter, Path string }
 // Inputs exposes only call sites belonging to this hook.
 type Inputs struct {
 	sites map[string]input
+	{{if .Bodies}}argument *bool{{end}}
 	{{if .Paths}}request *http.Request{{end}}
 }
 {{end}}

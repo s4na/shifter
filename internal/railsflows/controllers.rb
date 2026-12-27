@@ -47,7 +47,10 @@ class ControllerPlans
   def resolve(binding, route)
     controller, action = action_key(binding.last)
     raise Unsupported, "expected a controller action" unless action
-    file, methods, visible, _, definitions = @index.lookup(controller)
+    mixed = false
+    file, methods, visible, review, definitions = @index.lookup(controller) do |klass|
+      mixed ||= statements(klass.body).any? { |n| local_call?(n) && %i[include prepend].include?(n.name) }
+    end
     method = methods[action]
     view_path = ActiveSupport::Inflector.underscore(controller.delete_suffix("Controller"))
     manual = touches_response?(method&.body)
@@ -59,7 +62,9 @@ class ControllerPlans
     @plans[source] ||= begin
       sites = FilterSites.new(@filters, file, action, methods, definitions)
       paths = PathSites.new(@routes.fetch([controller, action]), method, definitions)
-      ActionSteps.new(file, @replies, sites, paths, views).plan(method, manual_reply: manual)
+      tail = ActionTail.new(method, methods, definitions) unless manual || mixed || review
+      tail = nil if !tail&.target || touches_response?(tail.target.body)
+      ActionSteps.new(file, @replies, sites, paths, views).plan(method, manual_reply: manual, tail:)
     end
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error

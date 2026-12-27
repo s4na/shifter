@@ -12,11 +12,23 @@ class ActionSteps
     @hooks, @useful = [], false
   end
 
-  def plan(method, manual_reply:)
+  # A helper may contain unsupported Ruby. In that case leave the whole
+  # call as one manual operation without retaining any tentative hooks.
+  def plan(method, manual_reply:, tail: nil)
+    compile(method, manual_reply, tail)
+  rescue Unsupported
+    raise unless tail
+    self.class.new(@file, @replies, @filters, @paths, @views).plan(method, manual_reply:)
+  end
+
+  private
+
+  def compile(method, manual_reply, tail)
     @review_media = manual_reply
     source = hook("around", method)
     clauses = RescueClauses.new(method.body)
-    steps = normal_steps(method, clauses.body)
+    steps = tail_steps(method, tail) if tail
+    steps ||= normal_steps(method, clauses.body)
     if clauses.any? && @hooks.none? { |h| %w[run predicate finish].include?(h[:kind]) }
       raise Unsupported, "rescue requires an explicit operation"
     end
@@ -30,7 +42,28 @@ class ActionSteps
     { source:, hooks: @hooks, steps:, rescues:, bindings: [] }
   end
 
-  private
+  def tail_steps(method, tail)
+    helper = statements(tail.target.body)
+    render = helper.last
+    body = dynamic_body(render)
+    return unless body
+    body[:call] = { source: at(tail.call), target: at(tail.target), argument: tail.argument }.compact
+    before = before_tail(statements(method.body))
+    # A helper can see params after an earlier change. A path or filter
+    # inferred for the original action is not proof of its value here.
+    @in_helper = true
+    before.concat(before_tail(helper))
+    inputs = inspect_expression(render, true)
+    before << { op: "finish", key: hook("finish", render, nil, inputs, body:) }
+    @useful = true
+    before
+  end
+
+  def before_tail(items, count = 1)
+    prefix = items[0...-count]
+    raise Unsupported, "statements after return" if prefix.last.is_a?(Prism::ReturnNode)
+    ordered(prefix, false, 0)
+  end
 
   def normal_steps(method, statements_node)
     body = statements(statements_node)
@@ -60,8 +93,11 @@ class ActionSteps
   end
 
   def sequence(body, terminal, depth)
+    ordered(statements(body), terminal, depth)
+  end
+
+  def ordered(items, terminal, depth)
     raise Unsupported, "too many nested branches" if depth > 24
-    items = statements(body)
     items.each_with_index.map do |node, i|
       last = i == items.length - 1
       raise Unsupported, "statements after return" if !last && node.is_a?(Prism::ReturnNode)
@@ -190,11 +226,11 @@ class ActionSteps
           !(terminal && node == expr)
         raise Unsupported, "nonterminal or nested response"
       end
-      if !receiver && (filter = @filters.match(node))
+      if !receiver && !@in_helper && (filter = @filters.match(node))
         inputs << { source: at(node), kind: "filter", filter: }
         @useful = true
         next :skip_children
-      elsif !receiver && (path = @paths.match(node))
+      elsif !receiver && !@in_helper && (path = @paths.match(node))
         inputs << { source: at(node), kind: "path", path: }
         @useful = true
         next :skip_children

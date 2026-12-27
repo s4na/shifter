@@ -432,6 +432,35 @@ Expect `ok` after 26 requests covering GET, HEAD, POST, denied access,
 path values and filtered parameters. The test also checks rejected hooks
 and invalid bodies.
 
+### Follow a final method call
+
+If an action ends by calling another method on the same controller,
+look for `body.call`. Check the call at `source` and the declaration at
+`target`. Shifter follows one direct call to a method ending in a dynamic
+JSON or text render. Both actions and private helpers can qualify. Keep
+`Around` on the original action. A Ruby method call does not run the other
+action's callbacks a second time.
+
+Supply each hook in order, including any work before the call and inside
+the helper. Use the final render's key for `WithBodies`. If the call takes
+one literal boolean, `in.BoolArgument()` returns that value and `true`.
+With no argument it returns `false, false`. Check for overrides, changes to
+parameters and indirect effects. Use separate state keys for each method's
+locals. The helper does not reuse the action's path and filter bindings.
+Mixins, ambiguous definitions, dynamic arguments or earlier uses of the
+argument can leave the entire call for manual review.
+
+Compare the [controller](../cmd/shifter/rails_tail_test.go) and
+[hooks](../cmd/shifter/testdata/rails_tail_test.go).
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsTerminalCalls$'
+```
+
+Expect `ok` after 24 GET and HEAD requests covering early returns, both
+boolean values and denied access. Removing a helper hook gives 501 before
+any callback runs.
+
 ## Select a rescue clause
 
 For a method with `rescue` clauses, read `rescues` in source order. Each

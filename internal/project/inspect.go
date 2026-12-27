@@ -16,6 +16,7 @@ import (
 	"github.com/s4na/shifter/internal/project/railsparts"
 
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/views"
 )
 
 type Options struct {
@@ -120,7 +121,8 @@ func (p *Project) railsParts(root string) error {
 		}
 	}
 	if exists("controller.rb") || exists("app/controllers") {
-		parts, err := railsparts.Handlers(root, p.Application, layers.ViewNames(p.generators["views"]))
+		templates, _ := p.Parts["views"].Report.(views.Report)
+		parts, err := railsparts.Handlers(root, p.Application, templates.Names())
 		if err != nil {
 			return err
 		}

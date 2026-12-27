@@ -1,0 +1,92 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+
+	"github.com/s4na/shifter/internal/queries"
+	"github.com/s4na/shifter/internal/records"
+	"github.com/s4na/shifter/internal/routes"
+)
+
+// Plan retains even the known routes whose handlers could not be converted.
+// Omitting one could silently direct its requests to a more general handler.
+type Plan struct {
+	Report
+	Routes []routes.Route `json:"routes"`
+}
+
+func Inspect(direction, root string) (Plan, error) {
+	if direction != "to-go" {
+		return Plan{}, fmt.Errorf("expected to-go")
+	}
+	r, err := routes.Inspect(direction, root)
+	if err != nil {
+		return Plan{}, err
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return Plan{}, err
+	}
+	defer dir.Close()
+	in := Inputs{Routes: r}
+	const schema = "db/schema.rb"
+	if src, err := optionalFile(dir, schema); err != nil {
+		return Plan{}, err
+	} else if src != nil {
+		in.Records, err = records.Rails(src)
+		if err != nil {
+			return Plan{}, err
+		}
+	}
+	if info, err := dir.Lstat("app/models"); err == nil && info.IsDir() {
+		in.Queries, err = queries.Rails(root)
+		if err != nil {
+			return Plan{}, err
+		}
+	} else if err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return Plan{}, fmt.Errorf("expected a directory at app/models")
+	}
+	report, err := fromRails(root, in)
+	if err != nil {
+		return Plan{}, err
+	}
+	return assemble(in, report, schema)
+}
+
+func optionalFile(dir *os.Root, name string) ([]byte, error) {
+	info, err := dir.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular file: %s", name)
+	}
+	return dir.ReadFile(name)
+}
+
+func assemble(in Inputs, r Report, schema string) (Plan, error) {
+	p := Plan{Report: r, Routes: in.Routes.Routes}
+	p.Issues = append(p.Issues, in.Routes.Issues...)
+	for _, issue := range in.Records.Issues {
+		p.Issues = append(p.Issues, routes.Issue{File: schema, Line: issue.Line, Reason: issue.Reason})
+	}
+	for _, issue := range in.Queries.Issues {
+		p.Issues = append(p.Issues, routes.Issue{File: issue.File, Line: issue.Line, Reason: issue.Reason})
+	}
+	if p.Issues == nil {
+		p.Issues = []routes.Issue{}
+	}
+	if p.Endpoints == nil {
+		p.Endpoints = []Endpoint{}
+	}
+	if len(p.Endpoints) != len(p.Routes) && len(p.Issues) == 0 {
+		return Plan{}, fmt.Errorf("missing handler diagnostics")
+	}
+	return p, nil
+}

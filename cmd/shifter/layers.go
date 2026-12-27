@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app"
+	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -29,6 +30,14 @@ func inspect(layer, direction, input string) (inspection, error) {
 		r, err := routes.Inspect(direction, input)
 		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
 			return routes.Generate(direction, r, partial)
+		}}, err
+	case "params":
+		if direction != "to-go" {
+			return inspection{}, fmt.Errorf("params は to-go を指定してください")
+		}
+		r, err := params.Rails(input)
+		return inspection{r, len(r.Filters), len(r.Issues), "JSON の入力項目を絞り込む処理だけを移します。認可や更新処理は含みません。", func(partial bool) (map[string][]byte, error) {
+			return params.Generate(r, partial)
 		}}, err
 	case "queries":
 		var r queries.Report
@@ -73,7 +82,11 @@ func convertLayer(layer string, args []string) error {
 		args = args[1:]
 	}
 	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 || args[0] != "to-go" && args[0] != "to-rails" {
-		return fmt.Errorf("使い方: shifter %s [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]", layer)
+		directions := "(to-go | to-rails)"
+		if layer == "params" {
+			directions = "to-go"
+		}
+		return fmt.Errorf("使い方: shifter %s [--partial] %s 入力 [新規ディレクトリ]", layer, directions)
 	}
 	result, err := inspect(layer, args[0], args[1])
 	if err != nil {

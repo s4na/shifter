@@ -14,7 +14,7 @@ DECIMAL_PARSER
       checks.each do |check|
         name = check.fetch("name")
         value, error = decimal(path.fetch(name.to_sym))
-        if error
+CHECK_INTEGER
           failure = check.fetch("failure")
           break
         end

@@ -45,7 +45,7 @@ func TestPrimaryKeyReadNeedsAnExplicitMissingRecordResponse(t *testing.T) {
 	}
 
 	var methods strings.Builder
-	var registered routes.Report
+	var registered routes.Registry
 	for key, body := range cases {
 		action := "check_" + key
 		methods.WriteString("def " + action + "; " + body + "; end\n")

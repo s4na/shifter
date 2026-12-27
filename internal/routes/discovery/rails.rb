@@ -9,6 +9,7 @@ require "active_support/core_ext/string/inflections"
 # calls, constants, blocks, regular expressions or interpolated strings.
 class RouteReader
   include RouteRedirects
+  include RackReplies
 
   FILE = "config/routes.rb"
   VERBS = %i[get post put patch delete options head].freeze
@@ -26,6 +27,8 @@ class RouteReader
     @set = ActionDispatch::Routing::RouteSet.new
     @mapper = ActionDispatch::Routing::Mapper.new(@set)
     @redirects = {}
+    @rack = {}
+    @replies = {}
     @lines = []
     @routes = []
     @named_paths = {}
@@ -44,7 +47,7 @@ class RouteReader
     end
     @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
     paths = standard_helpers(program)
-    { routes: @routes, issues: @issues, named_paths: paths }
+    { routes: @routes, issues: @issues, named_paths: paths, rack: @replies }
   end
 
   private
@@ -101,11 +104,26 @@ class RouteReader
     end
   end
 
+  # Recognize just this one grammar. Never compile an application's regexp.
+  WHOLE_SEGMENT = %r{[^/]+}
+
+  def scope_constraints(node)
+    pair = node.elements.first
+    if node.elements.one? && pair.is_a?(Prism::AssocNode) && pair.value.is_a?(Prism::RegularExpressionNode) &&
+        pair.value.slice == '%r{[^/]+}'
+      key = literal(pair.key)
+      if key.is_a?(Symbol) && key.match?(/\A[a-zA-Z_]\w*\z/) && !%i[controller action format].include?(key)
+        return { key => WHOLE_SEGMENT }
+      end
+    end
+    literal(node)
+  end
+
   def arguments(call)
     nodes = call.arguments&.arguments.to_a.dup
     options = {}
     if nodes.last.is_a?(Prism::KeywordHashNode)
-      options = call.name == :get ? get_options(nodes.pop) : literal(nodes.pop)
+      options = route_options(nodes.pop, call.name)
     end
     args = nodes.map { |node| literal(node) }
     unless args.all? { |v| v.is_a?(String) || v.is_a?(Symbol) }
@@ -134,7 +152,9 @@ class RouteReader
     end
     if options.key?(:constraints)
       values = options[:constraints]
-      unless values.is_a?(Hash) && values.keys == [:format] && extension?(values[:format])
+      if values.is_a?(Hash) && values.values == [WHOLE_SEGMENT]
+        raise RouteSyntaxError, "expected format: false for segment" unless options[:format] == false
+      elsif !values.is_a?(Hash) || values.keys != [:format] || !extension?(values[:format])
         raise RouteSyntaxError, "expected a single literal format constraint"
       end
     end
@@ -202,8 +222,12 @@ class RouteReader
     verbs = route.verb.split("|")
     controller, action = route.defaults.values_at(:controller, :action)
     redirect = @redirects[route.app.app] if route.app.respond_to?(:app)
-    if ((!controller || !action) && !redirect) || !(route.segment_keys & %i[controller action]).empty?
+    rack = @rack[route.app.app] if route.app.respond_to?(:app)
+    if ((!controller || !action) && !redirect && !rack) || !(route.segment_keys & %i[controller action]).empty?
       return issue(line, "dynamic target")
+    end
+    if rack && (controller || action || verbs != ["GET"])
+      return issue(line, "unresolved Rack binding")
     end
     if redirect
       key = redirect.split(":", 4)[3]
@@ -217,16 +241,28 @@ class RouteReader
     # A scope can have a format constraint without a suffix (for example
     # a root route). That is a request constraint, not a path requirement.
     extension = route.path.requirements[:format]
-    if route.constraints.key?(:format) || extension && (style != "rails" || !extension?(extension))
+    if !route.constraints.empty? || extension && (style != "rails" || !extension?(extension))
       return issue(line, "unsupported request or format constraint")
+    end
+    segments = route.path.requirements.select { |_, value| value == WHOLE_SEGMENT }
+    if segments.any?
+      unless style == "rails-no-format" && route.segment_keys == segments.keys &&
+          route.segment_keys.all? { |key| path.split("/").include?(":#{key}") }
+        return issue(line, "unsupported mixed segment constraints")
+      end
+      style = "go"
     end
     # Action Dispatch merges nested defaults at registration time.
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
     remember_path(route.name, path) if defaults.empty? && !extension
+    if rack
+      name = "rack:#{@replies.size}"
+      @replies[name] = rack
+    end
     verbs.each do |method|
-      row = { method:, path:, target: redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
+      row = { method:, path:, target: name || redirect || "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?
       row[:extension] = extension.to_s if extension
       @routes << row

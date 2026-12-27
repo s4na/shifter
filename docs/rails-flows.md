@@ -185,8 +185,9 @@ Return an early handler to stop or call `next()` to evaluate the action
 once. Wrap the returned handler as needed. A fresh `State` map is shared
 by hooks on one request.
 
-Supply every other hook by key, including branches the current request may
-never take. Use `Steps` or, for hooks with a path value or parameter filter,
+Cover every other hook, including branches the current request may never take.
+You can [share format and origin settings](#share-format-selection-and-a-redirect-origin).
+For the rest use `Steps` or, for hooks with a path value or parameter filter,
 [`WithInputs`](rails-inputs.md). For a terminal `render`, check for a
 [generated view](#render-a-json-response) or a [body hook](#supply-json-or-text).
 Use one registration per key. Return `Outcome{Stop: handler}` for a terminal
@@ -208,6 +209,55 @@ The report marks `params`, [filter calls](parameters.md) and possible
 reads inside hooks. Check the original code. A method name alone
 cannot tell you which records to load. Keep reads, writes, error handling
 and parameter checks in their original order.
+
+## Share format selection and a redirect origin
+
+For a reviewed action, set `hooks.StandardFormats = true` to fill every
+`format` and `head_format` hook. Set `hooks.RedirectOrigin = "https://example.invalid"`
+to fill every `origin` hook with the same trusted HTTP(S) origin. Supply no
+path, credentials, query or fragment. A port must be between 1 and 65535.
+Never use request headers to set the origin.
+These fields appear only when the generated project includes the corresponding
+support. Use either option or both. Remove the matching entries from `Steps`.
+A duplicate, unused option or missing hook stops the request with **501**
+before callbacks. Keep `Around`, authorization, route arguments, flash storage
+and the other hooks for every branch.
+
+The generated selector runs when `Around` calls `next`, before action steps.
+
+1. It checks the router's extension or default, then the `format` query
+   parameter, then the top-level `format` parameter in the body. When needed,
+   it reads up to 1 MiB of a JSON object or URL-encoded form, plus one byte
+   to detect overflow. The action can still read the original body.
+2. Otherwise, it reads one `Accept` header in order. Supported formats are
+   HTML, JSON, plain text, YAML and Turbo Stream. Check that the original
+   application uses the matching MIME registrations. A generated `head`
+   that sets Content-Type requires HTML, JSON or plain text. Without a header
+   or with a browser list such as `application/json, */*`, the selector checks
+   for an extension on the original escaped path. For a wildcard route with
+   `format: false`, `/bundle/item.json` selects JSON here, while an explicit
+   `Accept: text/plain` takes priority. With no extension it uses HTML.
+   A bare `*/*` selects the first declared `respond_to` branch. The report
+   records this choice as `wildcard`. A standalone `head` uses HTML for `*/*`.
+3. The action picks the first requested format it supports. An unreadable
+   preference list stops the action before its first step. If no branch matches,
+   the action stops at that branch. Both cases return **501**. If a nested
+   `respond_to` selects a different format, the action returns **501** before
+   entering the inner branch. Earlier operations may already have run.
+   Keep manual hooks
+   for custom formats, weighted preferences, XHR defaults or requests whose
+   parameters or body were already consumed or changed.
+
+Run the [comparison](../cmd/shifter/rails_flows_test.go) on the bundled
+synthetic controller.
+
+```sh
+go test -count=1 ./cmd/shifter -run '^TestRailsFlow(PreservesOrderAndReturns|NestedFormats)$'
+```
+
+Expect `ok`. The test compares 32 GET and POST requests with Rails, both
+with manual hooks and with these options. It checks execution order, status,
+Content-Type, Location and body.
 
 ## Redirect to a named route
 

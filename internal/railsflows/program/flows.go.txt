@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 
+	{{if .Formats}}"example.invalid/translated/parts/flows/negotiation"{{end}}
 	{{if .Filters}}"example.invalid/translated/parts/params"{{end}}
 	{{if .Replies}}"example.invalid/translated/parts/responses"{{end}}
 )
@@ -59,6 +60,8 @@ func (in Inputs) PathValue(site string) (string, bool) {
 }
 {{end}}
 type Hooks struct {
+	{{if .Formats}}StandardFormats bool{{end}}
+	{{if .Replies}}RedirectOrigin string{{end}}
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
 	{{if .Views}}WithViews map[string]ViewHook{{end}}
@@ -76,6 +79,7 @@ type step struct {
 
 type operation struct {
 	Key, Kind string
+	{{if .Formats}}Wildcard string{{end}}
 	{{if .Views}}View *viewSite{{end}}
 	{{if .Bodies}}Body *bodySite{{end}}
 	{{if or .Bodies .Inputs}}Inputs []input{{end}}
@@ -187,6 +191,10 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
+	{{if .Formats}}var formats map[string]string
+	if h.StandardFormats { formats = make(map[string]string) }{{end}}
+	{{if .Replies}}originUsed := false
+	if h.RedirectOrigin != "" && !responses.ValidOrigin(h.RedirectOrigin) { return unavailable }{{end}}
 	{{if .Flashes}}stores := make(map[string]FlashHook){{end}}
 	expected := 0 {{if .Inputs}}+len(h.WithInputs){{end}}{{if .Views}}+len(h.WithViews){{end}}{{if .Bodies}}+len(h.WithBodies){{end}}
 	for _, required := range plan.Hooks {
@@ -199,12 +207,29 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 			continue
 		}
 		{{end}}
+		{{if .Formats}}
+		if h.StandardFormats && (required.Kind == "format" || required.Kind == "head_format") {
+			if _, duplicate := h.Steps[required.Key]; duplicate || required.Wildcard == "" { return unavailable }
+			formats[required.Key] = required.Wildcard
+			continue
+		}
+		{{end}}
+		{{if .Replies}}
+		if required.Kind == "origin" && h.RedirectOrigin != "" {
+			if _, duplicate := h.Steps[required.Key]; duplicate { return unavailable }
+			originUsed = true
+			hooks[required.Key] = func(*http.Request, State) Outcome { return Outcome{Choice: h.RedirectOrigin} }
+			continue
+		}
+		{{end}}
 		fn, used := h.bind(required)
 		if fn == nil { return unavailable }
 		expected -= used
 		hooks[required.Key] = fn
 	}
 	if expected != 0 { return unavailable }
+	{{if .Formats}}if h.StandardFormats && len(formats) == 0 { return unavailable }{{end}}
+	{{if .Replies}}if h.RedirectOrigin != "" && !originUsed { return unavailable }{{end}}
 	{{if .Flashes}}if len(stores) != len(h.WithFlash) { return unavailable }{{end}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
@@ -214,6 +239,10 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		state := State{}
 		next := sync.OnceValue(func() http.HandlerFunc {
 			run := execution{r:r,state:state,hooks:hooks, {{if .Rescues}}rescues:plan.Rescues,{{end}} {{if .Flashes}}stores:stores,{{end}}}
+			{{if .Formats}}if h.StandardFormats {
+				run.formats, run.preferences = formats, negotiation.Select(r)
+				if len(run.preferences) == 0 { return unavailable }
+			}{{end}}
 			if result := run.walk(plan.Steps); result != nil { return result }
 			return unavailable
 		})
@@ -227,11 +256,22 @@ type execution struct {
 	r *http.Request
 	state State
 	hooks map[string]Hook
+	{{if .Formats}}formats map[string]string
+	preferences []string
+	negotiated string{{end}}
 	{{if .Rescues}}rescues []clause{{end}}
 	{{if .Flashes}}stores map[string]FlashHook{{end}}
 }
 
-func (run execution) choose(key string) (string, http.HandlerFunc) {
+func (run execution) choose(key string, offered map[string][]step) (string, http.HandlerFunc) {
+	{{if .Formats}}if fallback, ok := run.formats[key]; ok {
+		if offered == nil && run.negotiated != "" { return run.negotiated,nil }
+		for _, name := range run.preferences {
+			if name == "*/*" { return fallback, nil }
+			if offered == nil || len(offered[name])>0 { return name, nil }
+		}
+		return "", unavailable
+	}{{end}}
 	fn := run.hooks[key]
 	if fn == nil { return "", unavailable }
 	out := fn(run.r,run.state)
@@ -279,11 +319,11 @@ func (run execution) walk(steps []step) http.HandlerFunc {
 		var choice, segment string
 		var stop http.HandlerFunc
 		if s.Segment != "" {
-			segment, stop = run.choose(s.Segment)
+			segment, stop = run.choose(s.Segment,nil)
 			if stop != nil { return stop }
 		}
 		if s.Key != "" {
-			choice, stop = run.choose(s.Key)
+			choice, stop = run.choose(s.Key,s.Formats)
 			if stop != nil { return stop }
 		}
 		switch s.Op {
@@ -297,6 +337,13 @@ func (run execution) walk(steps []step) http.HandlerFunc {
 		case "format":
 			branch, ok := s.Formats[choice]
 			if !ok { return unavailable }
+			{{if .Formats}}
+			if run.formats != nil {
+				// Rails rejects a conflicting nested respond_to before its block runs.
+				if run.negotiated != "" && run.negotiated != choice { return unavailable }
+				run.negotiated = choice
+			}
+			{{end}}
 			if result := run.walk(branch); result != nil { return result }
 			return unavailable
 		case "reply":

@@ -67,7 +67,7 @@ end`,
   end
 end`,
 	})
-	routes, err := router.Inspect("to-go", root, "")
+	routes, err := router.InspectRegistry("to-go", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestPresenceRejectsUnknownEffects(t *testing.T) {
     end`
 	const validation = "validates :title, presence: true"
 	files := map[string]string{}
-	var registered routes.Report
+	var registered routes.Registry
 	var schema strings.Builder
 	schema.WriteString("ActiveRecord::Schema.define do\n")
 	add := func(name, verb, body, model, column string) {

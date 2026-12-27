@@ -29,6 +29,9 @@ func readHandlers(root string, registered []routes.Route, selects []queries.Quer
 			ep = reply.Standalone(pkg, handler)
 		}
 		if ep == nil {
+			ep = reply.Calculation(pkg, handler)
+		}
+		if ep == nil {
 			ep = read.Analyze(pkg, handler, selects)
 		}
 		if ep != nil {

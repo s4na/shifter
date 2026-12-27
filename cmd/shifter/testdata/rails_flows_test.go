@@ -6,12 +6,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"example.invalid/translated/parts/flows"
+	"example.invalid/translated/shifted"
 )
 
 type sample struct {
+	URL, Method, Accept, Kind, Input          string
 	Path, Role, Format, Media, Location, Body string
 	Status                                    int
 	Events                                    []string
@@ -44,7 +47,7 @@ func hookKeys(t *testing.T) map[string]string {
 	}
 	readFile(t, "shifter-project.json", &project)
 	part := project.Parts.Flows
-	if part.Converted != 1 || len(part.Report.Flows) != 1 || len(part.Report.Flows[0].Bindings) != 2 {
+	if part.Converted != 1 || len(part.Report.Flows) != 1 || len(part.Report.Flows[0].Bindings) != 4 {
 		t.Fatal(part)
 	}
 	keys := map[string]string{}
@@ -54,11 +57,27 @@ func hookKeys(t *testing.T) map[string]string {
 	return keys
 }
 
+func (tc sample) probe(h http.Handler) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(tc.Method, tc.URL, nil)
+	if tc.Input != "" {
+		req = httptest.NewRequest(tc.Method, tc.URL, strings.NewReader(tc.Input))
+		req.Header.Set("Content-Type", tc.Kind)
+	}
+	if tc.Accept != "" {
+		req.Header.Set("Accept", tc.Accept)
+	}
+	req.Host = "untrusted.invalid"
+	req.Header.Set("X-Forwarded-Host", "untrusted.invalid")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
 func TestCallbacks(t *testing.T) {
 	keys := hookKeys(t)
 	var rows []sample
 	readFile(t, "expected.json", &rows)
-	if len(rows) != 18 {
+	if len(rows) != 32 {
 		t.Fatal(len(rows))
 	}
 	server, err := Handler(nil)
@@ -67,13 +86,7 @@ func TestCallbacks(t *testing.T) {
 	}
 	for _, tc := range rows {
 		var events []string
-		key := flows.Binding{"GET", tc.Path, "samples#show"}
-		req := httptest.NewRequest("GET", tc.Path, nil)
-		probe := func(h http.Handler) *httptest.ResponseRecorder {
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, req)
-			return w
-		}
+		key := flows.Binding{tc.Method, tc.Path, "samples#show"}
 		hooks := flows.Hooks{
 			Around: func(r *http.Request, s flows.State, next func() http.HandlerFunc) http.HandlerFunc {
 				if len(s) != 0 {
@@ -111,21 +124,54 @@ func TestCallbacks(t *testing.T) {
 				keys["head_format"]: func(*http.Request, flows.State) flows.Outcome { return flows.Outcome{Choice: tc.Format} },
 			},
 		}
-		if probe(server).Code != 501 || probe(flows.Bind(key, hooks)).Code != 501 || len(events) != 0 {
+		if tc.probe(server).Code != 501 || tc.probe(flows.Bind(key, hooks)).Code != 501 || len(events) != 0 {
 			t.Fatal("an omitted redirect origin must block every path before callbacks")
 		}
 		hooks.Steps[keys["origin"]] = func(*http.Request, flows.State) flows.Outcome { return flows.Outcome{Choice: "http://127.0.0.1"} }
-		h := flows.Bind(key, hooks)
-		for range 2 {
+		manual := flows.Bind(key, hooks)
+		hooks.StandardFormats = true
+		hooks.RedirectOrigin = "http://127.0.0.1"
+		automatic := []string{"origin", "format", "head_format"}
+		for _, kind := range automatic {
+			delete(hooks.Steps, keys[kind])
+		}
+		for _, kind := range automatic {
+			hooks.Steps[keys[kind]] = nil
+			if tc.probe(flows.Bind(key, hooks)).Code != 501 || len(events) != 0 {
+				t.Fatal("duplicate " + kind)
+			}
+			delete(hooks.Steps, keys[kind])
+		}
+		for _, origin := range []string{"", "https://example.invalid/path", "https://name@example.invalid", "http://example.invalid:70000"} {
+			bad := hooks
+			bad.RedirectOrigin = origin
+			if tc.probe(flows.Bind(key, bad)).Code != 501 || len(events) != 0 {
+				t.Fatal("unsafe or missing origin")
+			}
+		}
+		generated, err := shifted.Bind(func(route shifted.Route) (http.Handler, error) {
+			return flows.Bind(flows.Binding{route.Method, route.Path, "samples#show"}, hooks), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range []http.Handler{manual, generated, manual, generated} {
 			events = nil
-			w := probe(h)
+			w := tc.probe(h)
 			if w.Code != tc.Status || w.Header().Get("Content-Type") != tc.Media || w.Header().Get("Location") != tc.Location ||
 				w.Body.String() != tc.Body || !slices.Equal(events, tc.Events) {
 				t.Fatalf("Rails %+v, Go %d %v %q %v", tc, w.Code, w.Header(), w.Body.String(), events)
 			}
 		}
+		if tc.Role == "member" && tc.Method == "GET" && tc.Accept == "*/*" {
+			tc.Accept = "application/json;q=0"
+			events = nil
+			if tc.probe(generated).Code != 501 || !slices.Equal(events, []string{"around"}) {
+				t.Fatal("unsupported negotiation must stop after authorization and before action effects")
+			}
+		}
 		hooks.Around = nil
-		if probe(flows.Bind(key, hooks)).Code != 501 {
+		if tc.probe(flows.Bind(key, hooks)).Code != 501 {
 			t.Fatal("missing wrapper")
 		}
 	}

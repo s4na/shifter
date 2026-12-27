@@ -1,7 +1,32 @@
 # Declarations are inspected, never executed. Preserve registration order in
 # each class and put the superclass's registrations before its descendants'.
 module Declarations
+  # Only a direct subclass whose entire body declares it abstract can
+  # provide independent tables to descendants. Other model inheritance
+  # would need STI, inherited callbacks or connection configuration.
+  def identify_abstract_records
+    primary = false
+    @types.each do |owner, node|
+      next unless @parents[owner] == self.class::RECORD
+      members = statements(node.body)
+      next unless members.one?
+      marker = members.first
+      next unless marker.is_a?(Prism::CallNode) && !marker.block && !marker.safe_navigation?
+      if marker.name == :primary_abstract_class && !marker.receiver && !marker.arguments
+        reject(marker, "multiple primary abstract records") if primary
+        primary = true
+      elsif marker.name == :abstract_class= && marker.receiver.is_a?(Prism::SelfNode)
+        value = one(marker.arguments&.arguments.to_a, marker)
+        next unless value.is_a?(Prism::TrueNode)
+      else
+        next
+      end
+      @abstract[owner] = true
+    end
+  end
+
   def install(owner, members)
+    return if @abstract.key?(owner)
     model(owner, members) if model?(owner)
     members.each do |node|
       case node

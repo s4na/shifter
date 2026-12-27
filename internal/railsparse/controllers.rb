@@ -44,6 +44,26 @@ class ControllerIndex
     [file, methods, visible, review.first, names]
   end
 
+  # Resolve a single static declaration. Reject multiple plausible
+  # nesting scopes rather than choosing one by file or definition order.
+  def source(reference, owner = "")
+    raise Unsupported, "expected a static constant" unless reference.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)
+    scope = reference.start_with?("::") ? [] : owner.split("::")
+    candidates = []
+    loop do
+      key = (scope + [reference.delete_prefix("::")]).join("::")
+      candidates << key if @declarations.key?(key) || @changed[key]
+      break if scope.empty?
+      scope.pop
+    end
+    if candidates.empty? && %w[ActionController::Base ActionController::API].include?(reference.delete_prefix("::"))
+      return [reference, nil, nil]
+    end
+    raise Unsupported, "missing or ambiguous constant" unless candidates.one?
+    key = candidates.first
+    [key, *declaration(key)]
+  end
+
   private
 
   def collect(file, body, prefix)
@@ -87,7 +107,8 @@ class ControllerIndex
       end
       if MUTATIONS.include?(node.name) && local_call?(node)
         @changed[prefix.delete_suffix("::")] = true
-      elsif MUTATIONS.include?(node.name) || %i[include prepend].include?(node.name)
+      elsif MUTATIONS.include?(node.name) || %i[include prepend set_callback skip_callback reset_callbacks].include?(node.name) ||
+          node.name.to_s.end_with?("_action")
         node.receiver unless local_call?(node)
       end
     end

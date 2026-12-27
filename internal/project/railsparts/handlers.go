@@ -3,6 +3,7 @@ package railsparts
 
 import (
 	"github.com/s4na/shifter/internal/app"
+	"github.com/s4na/shifter/internal/callbacks"
 	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/railsflows"
@@ -39,6 +40,15 @@ func Handlers(root string, application app.Plan) (map[string]plan.Inspection, er
 	if len(pending) == 0 {
 		return parts, nil
 	}
+	chains, err := callbacks.Inspect(files, pending)
+	if err != nil {
+		return nil, err
+	}
+	ready, err := chains.Program()
+	if err != nil {
+		return nil, err
+	}
+	parts["callbacks"] = plan.New(chains, len(ready), len(chains.Issues), "", func(bool) (map[string][]byte, error) { return callbacks.Generate(chains) })
 	report, err := railsflows.Inspect(files, pending, replies, filters)
 	if err != nil {
 		return nil, err

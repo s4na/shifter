@@ -139,7 +139,7 @@ once. Wrap the returned handler as needed. A fresh `State` map is shared
 by hooks on one request.
 
 Supply every other hook by key, including branches the current request may
-never take. Use `Steps` or, for hooks with a matching parameter filter,
+never take. Use `Steps` or, for hooks with a path value or parameter filter,
 [`WithInputs`](rails-inputs.md). Return `Outcome{Stop: handler}` for a terminal
 response or set only `Choice` as shown below.
 
@@ -255,7 +255,7 @@ formats. Only terminal fixed responses can run automatically. Before
 binding, check the [response report](responses.md) for `review_declarations`
 and look for overrides, dynamic definitions and custom rendering.
 Ambiguous matches, loops, rescue blocks, a reply followed by more work
-and actions with no reusable branch, filter or reply can appear in `issues`.
+and actions with no reusable branch, path value, filter or reply can appear in `issues`.
 
 Missing hooks cause 501 before any hook runs. An invalid result can also
 produce 501 after earlier steps. Shifter does not roll back those effects.

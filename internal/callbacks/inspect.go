@@ -34,12 +34,9 @@ type Guard struct {
 	Method    string `json:"method"`
 }
 
-//go:embed sequence.rb
-var sequence string
-
 //go:embed chain.rb
 var chain string
 
 func Inspect(files map[string]string, pending []routes.Route) (Report, error) {
-	return ruby.Parse[Report]("Rails callback analysis", railsparse.WithControllers(sequence, chain), []any{files, pending})
+	return ruby.Parse[Report]("Rails callback analysis", railsparse.WithControllers(railsparse.CallbackSequence(), chain), []any{files, pending})
 }

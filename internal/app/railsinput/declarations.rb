@@ -82,9 +82,14 @@ class Declarations
         raise Unsupported, "overridden framework class" if @classes.key?(base) || @reopened.key?(base)
       end
     end
+    loader = RecordLoader.new(file, action)
     methods, helpers = {}, {}
     visible = methods
     statements(klass.body).each do |decl|
+      if local_call?(decl) && decl.name == :before_action
+        loader.register(decl)
+        next
+      end
       destination = visible
       if decl.is_a?(Prism::CallNode) && !decl.receiver && decl.name == :private
         args = arguments(decl)
@@ -105,7 +110,7 @@ class Declarations
     end
     selected = methods.fetch(action.to_sym) { raise Unsupported, "missing public action" }
     raise Unsupported, "action with parameters" if selected.parameters
-    [file, selected, helpers, framework]
+    [file, selected, helpers, framework, loader.resolve(methods, helpers, writing:)]
   end
 
   def unshadowed(controller, key)

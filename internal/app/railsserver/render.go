@@ -10,6 +10,9 @@ import (
 	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
+//go:embed handlers.rb.txt
+var handlers string
+
 //go:embed environment.rb.txt
 var railsEnvironment string
 
@@ -31,7 +34,8 @@ func rubyQuote(s string) string {
 }
 
 // Render creates the server files. The caller supplies routing separately.
-func Render(endpoints []endpoint.Spec, goOrigin bool) (map[string][]byte, error) {
+func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[string][]byte, error) {
+	goOrigin := options.GoOrigin
 	files := map[string][]byte{}
 	var code, bindings, models strings.Builder
 	database := false
@@ -86,7 +90,13 @@ raise ArgumentError, "expected an existing SQLite file" unless File.file?(SHIFTE
 	code.WriteString("end\n")
 	files["app/controllers/shifted_controller.rb"] = []byte(code.String())
 	files["Gemfile"] = []byte(gemfile)
-	files["config/environment.rb"] = []byte(strings.NewReplacer("# database\n", open, "  # endpoints\n", bindings.String()).Replace(railsEnvironment))
+	manual, resolve := "", "actions.fetch(route.fetch(\"target\"))"
+	if options.Manual {
+		files["config/handlers.rb"] = []byte(handlers)
+		manual = "require_relative \"handlers\"\n"
+		resolve = "ShiftedHandlers.resolve(route, actions)"
+	}
+	files["config/environment.rb"] = []byte(strings.NewReplacer("# manual handlers\n", manual, "# resolve handler", resolve, "# database\n", open, "  # endpoints\n", bindings.String()).Replace(railsEnvironment))
 	files["config.ru"] = []byte("require_relative \"config/environment\"\nrun Rails.application\n")
 	return files, nil
 }

@@ -14,6 +14,7 @@ if you already have Go and Ruby.
 | Translate a calculation and translate it back | [Go and Ruby functions](functions.md) |
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
 | Generate a Go or Rails server | [Application translation](applications.md) |
+| Generate a server and reusable libraries together | [Editable projects](projects.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Keep only permitted JSON fields | [Rails request parameters](parameters.md) |
 | Load related rows | [Rails associations](associations.md) |

@@ -6,6 +6,8 @@
 it can follow end to end, it generates the handler, including SQL execution and
 the response. Conversion does not start the source app or connect to a database.
 
+Use [editable projects](projects.md) to export libraries with the server.
+
 ## Generate a Go server from Rails
 
 Follow the [setup guide](development.md). Building the SQLite server requires

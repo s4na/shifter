@@ -7,6 +7,8 @@ From SQLite table definitions, including those used in Go apps, it generates
 Active Record models. Translation does not open the database or execute
 the input SQL or Ruby.
 
+Supply the schema as a regular file. Symbolic links are rejected.
+
 ## Try a small table
 
 Follow the [setup guide](development.md). Parsing a Rails schema requires Go

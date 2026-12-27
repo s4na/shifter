@@ -25,6 +25,7 @@ type application struct{ db *sql.DB /* optional fields */ }
 func Handler(db *sql.DB) (http.Handler,error) {
  // build application
  return shifted.Bind(func(route shifted.Route)(http.Handler,error){
+  // manual bindings
   switch route.Target{
   // bindings
   case "unsupported":

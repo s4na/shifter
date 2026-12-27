@@ -1,0 +1,55 @@
+# アプリを部分ごとに移植する
+
+[English](projects.md) · **日本語** · [ガイド一覧](README.ja.md)
+
+`project` は編集できるサーバーと、対応する処理ごとのライブラリを生成します。
+元の言語に戻す場合は [app](applications.ja.md) を使います。手を加えるためのプロジェクトは自動で逆変換できません。
+
+## 両方向で試す
+
+[開発環境](development.ja.md)と C コンパイラーを用意してください。
+初回のビルドで Go の SQLite ドライバーをダウンロードすることがあります。
+生成したコードは実行前に確認します。ここでは照明のサンプルを使います。
+
+```sh
+out=$(mktemp -d)
+go build -o "$out/shifter" ./cmd/shifter
+"$out/shifter" project to-go demo/rails
+"$out/shifter" project to-go demo/rails "$out/server"
+(cd "$out/server" && go build ./...)
+"$out/shifter" project --schema demo/go/schema.sql to-rails demo/go "$out/api"
+(cd "$out/api" && ruby -r ./parts -e 'puts ShiftedRecords, ShiftedQueries')
+```
+
+どちらの向きでも 2 件の処理を変換できます。Go のビルドではサーバーと `parts/` 以下のライブラリを確認します。
+最後のコマンドで `ShiftedRecords`、`ShiftedQueries` と表示されます。
+使い捨ての DB を用意して起動する方法は[サーバーのガイド](applications.ja.md)を参照してください。
+
+## 先にレポートを読む
+
+出力先を省くと JSON を表示します。`application.routes`、`application.endpoints`、`application.issues` を一緒に確認します。
+処理全体を移せたものだけが `endpoints` に入ります。`parts` には各部の変換件数、要確認の件数、調査結果が入ります。
+一つの問題が複数の箇所に影響することがあるため、件数は合算しません。
+
+- Rails はアプリのルートを指定します。標準のスキーマ、モデル、コントローラーを探し、[レコード](records.ja.md)、[検索](queries.ja.md)、[関連の読み取り](associations.ja.md)、[入力フィルター](parameters.ja.md)を生成します。
+- Go は HTTP パッケージを指定します。`to-rails` の前に `--sql-root DIR` を付けると、単独で使える検索や[書き込み](mutations.ja.md)を別のパッケージから取り出せます。
+  SQLite のテーブル定義を渡すときは `--schema FILE` で通常のファイルを指定します。別パッケージの処理とハンドラーの接続は自動化していません。
+- Go の[ルート表](routes.ja.md)を使う場合は `--table NAME` を指定します。通常のルート登録の検出をこの表で置き換えます。各項目に処理を接続してください。
+- 任意の入力がない場合はその部分を省きます。変換できる操作がない場合はライブラリを生成せず、要確認の箇所をレポートに残します。
+
+## 残りの処理を接続する
+
+新規ディレクトリを指定すると、サーバー、`parts/`、`shifter-project.json` を保存します。
+元アプリの情報を含むため、ディレクトリ全体を非公開で保管します。エラーの終了コードは **1** です。
+調査は要確認箇所があっても **0** で終了します。生成は要確認箇所があると止まります。
+確認後に一部だけを出力するときは `project` の後に `--partial` を付けてください。
+ルートは 1 件以上必要です。処理全体を移せた件数が 0 件でも出力できます。
+ルートの省略によって別の処理が呼ばれる場合があります。使う前に登録順を確認します。
+
+未移植のルートは処理を接続するまで **501** を返します。レポートにある元の HTTP メソッド、パスのパターン、呼び出し先の組を使います。
+
+- Go は `handlers.go` のマップに `Binding` と `http.Handler` を追加します。ライブラリのインポート先は `example.invalid/translated/parts/` に各部の名前を続けたものです。
+- Rails は `config/handlers.rb` で 3 要素のキーに Rack アプリを割り当てます。生成されたライブラリを使うには、プロジェクト直下の `parts.rb` があれば読み込みます。Active Record の接続先とトランザクションは明示的に設定します。
+
+未移植の処理には認可、ミドルウェア、例外処理、副作用を実装してください。各ライブラリは操作単位で使えます。
+元の条件を確認してから公開ルートに接続し、隔離したテスト環境で応答と保存結果を比べてください。

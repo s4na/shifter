@@ -1,0 +1,167 @@
+# frozen_string_literal: true
+
+require "json"
+require "prism"
+require "action_dispatch"
+require "active_support/core_ext/string/inflections"
+
+# Only this parser's own blocks run. The application's AST supplies data, never
+# calls, constants, blocks, regular expressions or interpolated strings.
+class RouteReader
+  class Unsupported < StandardError; end
+
+  FILE = "config/routes.rb"
+  VERBS = %i[get post put patch delete options head].freeze
+  ENDPOINTS = ((VERBS - [:head]) + %i[match root]).freeze
+  SCOPES = %i[namespace scope controller collection member new nested shallow].freeze
+  RESOURCES = %i[resources resource].freeze
+  OPTIONS = %i[to as controller action via on path module param only except
+               path_names shallow shallow_path shallow_prefix format defaults].freeze
+
+  def initialize
+    @set = ActionDispatch::Routing::RouteSet.new
+    @mapper = ActionDispatch::Routing::Mapper.new(@set)
+    @lines = []
+    @routes = []
+    @issues = []
+    @declarations = 0
+  end
+
+  def read(program)
+    program.statements.body.each do |call|
+      if call.is_a?(Prism::CallNode) && call.receiver&.slice == "Rails.application.routes" &&
+          call.name == :draw && !call.arguments && plain_block?(call.block)
+        visit(call.block.body)
+      else
+        issue(call.location.start_line, "expected Rails.application.routes.draw")
+      end
+    end
+    @set.routes.each_with_index { |route, i| record(route, @lines.fetch(i)) }
+    { routes: @routes, issues: @issues }
+  end
+
+  private
+
+  def issue(line, reason)
+    @issues << { file: FILE, line:, reason: }
+  end
+
+  def plain_block?(block)
+    block.is_a?(Prism::BlockNode) && !block.parameters &&
+      (block.body.nil? || block.body.is_a?(Prism::StatementsNode))
+  end
+
+  def literal(node)
+    case node
+    when Prism::StringNode then node.unescaped
+    when Prism::SymbolNode then node.unescaped.to_sym
+    when Prism::TrueNode then true
+    when Prism::FalseNode then false
+    when Prism::NilNode then nil
+    when Prism::IntegerNode then node.value
+    when Prism::ArrayNode then node.elements.map { |item| literal(item) }
+    when Prism::HashNode, Prism::KeywordHashNode
+      node.elements.to_h do |pair|
+        raise Unsupported, "dynamic route options" unless pair.is_a?(Prism::AssocNode)
+        [literal(pair.key), literal(pair.value)]
+      end
+    else
+      raise Unsupported, "nonliteral route argument"
+    end
+  end
+
+  def arguments(call)
+    nodes = call.arguments&.arguments.to_a.dup
+    options = nodes.last.is_a?(Prism::KeywordHashNode) ? literal(nodes.pop) : {}
+    args = nodes.map { |node| literal(node) }
+    unless args.all? { |v| v.is_a?(String) || v.is_a?(Symbol) }
+      raise Unsupported, "unsupported positional argument"
+    end
+    paths = options.keys.grep(String)
+    unless paths.empty? || (ENDPOINTS.include?(call.name) && paths.one? && args.empty?)
+      raise Unsupported, "ambiguous route mapping"
+    end
+    unless (options.keys - paths - OPTIONS).empty?
+      raise Unsupported, "unsupported option or constraint"
+    end
+    if options.key?(:on) && !%i[member collection new].include?(options[:on])
+      raise Unsupported, "unsupported route scope"
+    end
+    if options.key?(:via) && !Array(options[:via]).all? { |v| VERBS.include?(v.to_s.downcase.to_sym) }
+      raise Unsupported, "unsupported HTTP method"
+    end
+    if options.key?(:format) && options[:format] != false
+      raise Unsupported, "explicit format constraint"
+    end
+    if options.key?(:defaults)
+      issue(call.location.start_line, "route defaults are not transferred")
+    end
+    [args, options]
+  end
+
+  def visit(statements)
+    statements&.body&.each do |call|
+      # Multiple resource names in nested blocks can expand exponentially.
+      @declarations += 1
+      abort "too many route declarations" if @declarations > 20_000
+      line = call.location.start_line
+      unless call.is_a?(Prism::CallNode) && !call.receiver
+        issue(line, "conditional or dynamic route declaration")
+        next
+      end
+      expand(call, line)
+    rescue Unsupported => error
+      issue(line, error.message)
+    end
+  end
+
+  def expand(call, line)
+    name = call.name
+    # Direct and polymorphic URL helpers do not register inbound routes.
+    return if %i[direct resolve].include?(name)
+    unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
+      raise Unsupported, "unsupported route macro"
+    end
+    if (call.block && (!plain_block?(call.block) || ENDPOINTS.include?(name))) ||
+        (!call.block && SCOPES.include?(name))
+      raise Unsupported, "unsupported route block"
+    end
+    args, options = arguments(call)
+    first = @set.routes.size
+    if call.block
+      @mapper.public_send(name, *args, **options) { visit(call.block.body) }
+    else
+      @mapper.public_send(name, *args, **options)
+    end
+    # Child declarations already marked their own routes, including those
+    # declared before the default resource routes.
+    (first...@set.routes.size).each { |i| @lines[i] ||= line }
+  rescue ArgumentError, TypeError, NoMethodError
+    abort "#{FILE}:#{line}: invalid route declaration"
+  end
+
+  def mixed_segment?(path)
+    path.split("/").any? do |part|
+      part.match?(/[:*]/) && !part.match?(/\A[:*][a-zA-Z_]\w*\z/)
+    end
+  end
+
+  def record(route, line)
+    path = route.path.spec.to_s.delete_suffix("(.:format)")
+    verbs = route.verb.split("|")
+    controller, action = route.defaults.values_at(:controller, :action)
+    if !controller || !action || !(route.segment_keys & %i[controller action]).empty?
+      return issue(line, "dynamic target")
+    end
+    if verbs.empty? || path.match?(/[()]/) || path.match?(%r{\*[^/]+/}) || mixed_segment?(path)
+      return issue(line, "unsupported route pattern")
+    end
+    verbs.each do |method|
+      @routes << { method:, path:, target: "#{controller}##{action}", file: FILE, line: }
+    end
+  end
+end
+
+result = Prism.parse(STDIN.read)
+abort "config/routes.rb:#{result.errors.first.location.start_line}: syntax error" unless result.success?
+puts JSON.generate(RouteReader.new.read(result.value))

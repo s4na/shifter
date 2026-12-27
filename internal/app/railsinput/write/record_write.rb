@@ -170,7 +170,7 @@ class RecordWrite
       raise Unsupported, "expected require and permit or expect"
     end
     if !key.match?(IDENTIFIER) || %w[controller action format].include?(key) || @route.dig("defaults", key) ||
-        @route.fetch("path").split("/").intersect?([":" + key, "*" + key])
+        @route.fetch("path").split("/").any? { |part| part.end_with?(":" + key, "*" + key) }
       raise Unsupported, "ambiguous parameter root"
     end
     columns = fields.map { |field| field.fetch("name") } - ["id"]

@@ -72,9 +72,14 @@ func validateWrite(e Spec) error {
 	if w.Filter == nil {
 		return fmt.Errorf("expected an explicit attribute filter")
 	}
-	fields, _, err := Permitted(*w.Filter)
+	fields, root, err := Permitted(*w.Filter)
 	if err != nil {
 		return err
+	}
+	for part := range strings.SplitSeq(e.Route.Path, "/") {
+		if strings.HasSuffix(part, ":"+root) || strings.HasSuffix(part, "*"+root) {
+			return fmt.Errorf("ambiguous parameter root")
+		}
 	}
 	for _, f := range fields {
 		if f.Kind != "scalar" || f.Key == "id" || columns[f.Key] == "" {

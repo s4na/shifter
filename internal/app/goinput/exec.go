@@ -7,6 +7,7 @@ import (
 	"go/types"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/goinput/binding"
 )
 
 // Accept the entire sequence or leave the route unbound. A recognized SQL
@@ -17,25 +18,25 @@ func (u *goUnit) execReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 		return false
 	}
 	assign, branch, rest := execGuard(body)
-	if assign == nil || branch == nil || !u.errorTest(branch.Cond, u.object(assign.Lhs[1])) {
+	if assign == nil || branch == nil || !u.ErrorTest(branch.Cond, u.Object(assign.Lhs[1])) {
 		return false
 	}
-	args := u.dbArgs(goCall(assign.Rhs[0], -1), r, "Exec")
+	args := u.DBArgs(binding.Call(assign.Rhs[0], -1), r, "Exec")
 	if len(args) < 2 {
 		return false
 	}
 	command := &endpoint.Exec{}
-	sql, ok := u.str(args[0])
+	sql, ok := u.String(args[0])
 	if !ok {
 		return false
 	}
 	command.SQL = sql
 	for _, arg := range args[1:] {
-		path := goCall(arg, 1)
-		if !u.method(path, r, "PathValue") {
+		path := binding.Call(arg, 1)
+		if !u.Method(path, r, "PathValue") {
 			return false
 		}
-		name, ok := u.str(path.Args[0])
+		name, ok := u.String(path.Args[0])
 		if !ok {
 			return false
 		}
@@ -51,7 +52,7 @@ func (u *goUnit) execReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 		if branch.Init != nil {
 			return false
 		}
-		command.Zero, rest = u.zeroRows(rest, u.object(assign.Lhs[0]), w, r, *failure)
+		command.Zero, rest = u.zeroRows(rest, u.Object(assign.Lhs[0]), w, r, *failure)
 		if command.Zero == nil {
 			return false
 		}
@@ -74,13 +75,13 @@ func blank(expr ast.Expr) bool {
 
 func execGuard(body []ast.Stmt) (*ast.AssignStmt, *ast.IfStmt, []ast.Stmt) {
 	if branch, ok := body[0].(*ast.IfStmt); ok {
-		return goAssign(branch.Init, token.DEFINE, 2), branch, body[1:]
+		return binding.Assign(branch.Init, token.DEFINE, 2), branch, body[1:]
 	}
 	branch, ok := body[1].(*ast.IfStmt)
 	if !ok || branch.Init != nil {
 		return nil, nil, nil
 	}
-	return goAssign(body[0], token.DEFINE, 2), branch, body[2:]
+	return binding.Assign(body[0], token.DEFINE, 2), branch, body[2:]
 }
 
 func (u *goUnit) failureReply(branch *ast.IfStmt, w, r types.Object) *endpoint.ErrorReply {
@@ -95,18 +96,18 @@ func (u *goUnit) failureReply(branch *ast.IfStmt, w, r types.Object) *endpoint.E
 	if code := u.status(stmt, w); code != 0 {
 		return &endpoint.ErrorReply{Status: code}
 	}
-	call := goStmt(stmt, -1)
-	if call == nil || len(call.Args) < 2 || !u.same(call.Args[0], w) {
+	call := binding.Statement(stmt, -1)
+	if call == nil || len(call.Args) < 2 || !u.Same(call.Args[0], w) {
 		return nil
 	}
-	if len(call.Args) == 2 && u.symbol(call.Fun, "net/http", "NotFound") && u.same(call.Args[1], r) {
+	if len(call.Args) == 2 && u.Symbol(call.Fun, "net/http", "NotFound") && u.Same(call.Args[1], r) {
 		message := "404 page not found"
 		return &endpoint.ErrorReply{Status: 404, Message: &message}
 	}
-	if len(call.Args) != 3 || !u.symbol(call.Fun, "net/http", "Error") {
+	if len(call.Args) != 3 || !u.Symbol(call.Fun, "net/http", "Error") {
 		return nil
 	}
-	message, ok := u.str(call.Args[1])
+	message, ok := u.String(call.Args[1])
 	if !ok {
 		return nil
 	}
@@ -120,11 +121,11 @@ func (u *goUnit) zeroRows(body []ast.Stmt, result, w, r types.Object, failure en
 		return nil, nil
 	}
 	a, branch, rest := execGuard(body)
-	if a == nil || branch == nil || !u.method(goCall(a.Rhs[0], 0), result, "RowsAffected") {
+	if a == nil || branch == nil || !u.Method(binding.Call(a.Rhs[0], 0), result, "RowsAffected") {
 		return nil, nil
 	}
 	if !blank(a.Lhs[1]) {
-		if branch.Init != nil || !u.errorTest(branch.Cond, u.object(a.Lhs[1])) || len(rest) < 2 {
+		if branch.Init != nil || !u.ErrorTest(branch.Cond, u.Object(a.Lhs[1])) || len(rest) < 2 {
 			return nil, nil
 		}
 		reply := u.failureReply(branch, w, r)
@@ -138,10 +139,10 @@ func (u *goUnit) zeroRows(body []ast.Stmt, result, w, r types.Object, failure en
 		rest = rest[1:]
 	}
 	cond, ok := ast.Unparen(branch.Cond).(*ast.BinaryExpr)
-	if !ok || cond.Op != token.EQL || !u.same(cond.X, u.object(a.Lhs[0])) {
+	if !ok || cond.Op != token.EQL || !u.Same(cond.X, u.Object(a.Lhs[0])) {
 		return nil, nil
 	}
-	value := u.info.Types[cond.Y].Value
+	value := u.Info.Types[cond.Y].Value
 	if value == nil || value.Kind() != constant.Int || constant.Sign(value) != 0 {
 		return nil, nil
 	}

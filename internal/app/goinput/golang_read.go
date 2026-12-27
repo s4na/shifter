@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/goinput/binding"
 )
 
 // Follow the complete query, scan and response chain. Recognizing a SELECT
@@ -19,22 +20,22 @@ func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 	if len(body) < 2 {
 		return false
 	}
-	if a := goAssign(body[0], token.DEFINE, 2); a != nil {
-		rows, err := u.object(a.Lhs[0]), u.object(a.Lhs[1])
-		if !u.query(ep, goCall(a.Rhs[0], -1), r, false) {
+	if a := binding.Assign(body[0], token.DEFINE, 2); a != nil {
+		rows, err := u.Object(a.Lhs[0]), u.Object(a.Lhs[1])
+		if !u.query(ep, binding.Call(a.Rhs[0], -1), r, false) {
 			return false
 		}
 		ep.Kind = "list"
 		if len(body) == 2 {
-			c := goStmt(body[1], 3)
-			if c == nil || !u.same(c.Args[0], w) || !u.same(c.Args[1], rows) || !u.same(c.Args[2], err) {
+			c := binding.Statement(body[1], 3)
+			if c == nil || !u.Same(c.Args[0], w) || !u.Same(c.Args[1], rows) || !u.Same(c.Args[2], err) {
 				return false
 			}
-			f := u.funcs[u.object(c.Fun)]
+			f := u.Function(u.Object(c.Fun))
 			if f == nil || f.Body == nil {
 				return false
 			}
-			args := u.params(f.Type, "writer", "rows", "error")
+			args := u.Params(f.Type, "writer", "rows", "error")
 			return args != nil && u.rowsReply(ep, f.Body.List, args[0], args[1], args[2])
 		}
 		return u.rowsReply(ep, body[1:], w, rows, err)
@@ -44,23 +45,23 @@ func (u *goUnit) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 		return false
 	}
 	item := u.record(body[0])
-	a := goAssign(body[1], token.DEFINE, 1)
+	a := binding.Assign(body[1], token.DEFINE, 1)
 	if item == nil || a == nil {
 		return false
 	}
-	scan := goCall(a.Rhs[0], -1)
+	scan := binding.Call(a.Rhs[0], -1)
 	if scan == nil || !u.fields(ep, item, scan.Args) {
 		return false
 	}
 	method, ok := ast.Unparen(scan.Fun).(*ast.SelectorExpr)
-	if !ok || method.Sel.Name != "Scan" || !u.query(ep, goCall(method.X, -1), r, true) {
+	if !ok || method.Sel.Name != "Scan" || !u.query(ep, binding.Call(method.X, -1), r, true) {
 		return false
 	}
 	ep.Kind = "one"
-	err := u.object(a.Lhs[0])
+	err := u.Object(a.Lhs[0])
 	if len(body) == 3 {
-		reply := goStmt(body[2], 3)
-		return reply != nil && u.same(reply.Args[0], w) && u.same(reply.Args[1], item) && u.same(reply.Args[2], err) && u.jsonWriter(ep, u.object(reply.Fun))
+		reply := binding.Statement(body[2], 3)
+		return reply != nil && u.Same(reply.Args[0], w) && u.Same(reply.Args[1], item) && u.Same(reply.Args[2], err) && u.jsonWriter(ep, u.Object(reply.Fun))
 	}
 	return u.inlineRow(ep, body[2:], w, item, err)
 }
@@ -70,18 +71,18 @@ func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 	if one {
 		method = "QueryRow"
 	}
-	args := u.dbArgs(c, r, method)
+	args := u.DBArgs(c, r, method)
 	if len(args) == 0 {
 		return false
 	}
-	sql, ok := u.str(args[0])
+	sql, ok := u.String(args[0])
 	if !ok {
 		return false
 	}
 
 	// Reuse the SQL grammar and placeholder checks from queries.Go. Match the
 	// source location and SQL text, not just a function or query name.
-	pos := u.pos.PositionFor(c.Pos(), false)
+	pos := u.Pos.PositionFor(c.Pos(), false)
 	for _, q := range u.queries {
 		if q.File == pos.Filename && q.Line == pos.Line && q.Single == one && sql == q.SQL && len(q.Args) == len(args)-1 {
 			ep.SQL = sql
@@ -93,11 +94,11 @@ func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 	}
 	parts := strings.Split(ep.Route.Path, "/")
 	for _, arg := range args[1:] {
-		key := goCall(arg, 1)
-		if !u.method(key, r, "PathValue") {
+		key := binding.Call(arg, 1)
+		if !u.Method(key, r, "PathValue") {
 			return false
 		}
-		name, ok := u.str(key.Args[0])
+		name, ok := u.String(key.Args[0])
 		if !ok || (!slices.Contains(parts, ":"+name) && !slices.Contains(parts, "*"+name)) {
 			return false
 		}
@@ -107,8 +108,8 @@ func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 }
 
 func (u *goUnit) record(stmt ast.Stmt) types.Object {
-	if a := goAssign(stmt, token.DEFINE, 1); a != nil && emptyComposite(a.Rhs[0]) {
-		return u.object(a.Lhs[0])
+	if a := binding.Assign(stmt, token.DEFINE, 1); a != nil && emptyComposite(a.Rhs[0]) {
+		return u.Object(a.Lhs[0])
 	}
 	decl, ok := stmt.(*ast.DeclStmt)
 	if !ok {
@@ -122,7 +123,7 @@ func (u *goUnit) record(stmt ast.Stmt) types.Object {
 	if !ok || len(v.Names) != 1 || len(v.Values) != 0 {
 		return nil
 	}
-	return u.info.Defs[v.Names[0]]
+	return u.Info.Defs[v.Names[0]]
 }
 
 // Preserve Scan order, including when it differs from declaration order.
@@ -184,10 +185,10 @@ func (u *goUnit) fields(ep *endpoint.Spec, item types.Object, args []ast.Expr) b
 			return false
 		}
 		field, ok := ast.Unparen(address.X).(*ast.SelectorExpr)
-		if !ok || !u.same(field.X, item) {
+		if !ok || !u.Same(field.X, item) {
 			return false
 		}
-		obj := u.info.Uses[field.Sel]
+		obj := u.Info.Uses[field.Sel]
 		dest, ok := fields[obj]
 		if !ok {
 			return false
@@ -216,11 +217,11 @@ func (u *goUnit) emptySlice(e ast.Expr) bool {
 	if emptyComposite(e) {
 		return true
 	}
-	c := goCall(e, 2)
-	if c == nil || !u.same(c.Fun, types.Universe.Lookup("make")) {
+	c := binding.Call(e, 2)
+	if c == nil || !u.Same(c.Fun, types.Universe.Lookup("make")) {
 		return false
 	}
-	size := u.info.Types[c.Args[1]].Value
+	size := u.Info.Types[c.Args[1]].Value
 	return size != nil && size.Kind() == constant.Int && constant.Sign(size) == 0
 }
 
@@ -234,11 +235,11 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 	var result ast.Expr
 	var checkError func(*ast.IfStmt, types.Object) bool
 	if len(body) == 5 {
-		reply := goStmt(body[4], 3)
-		if reply == nil || !u.same(reply.Args[0], w) || !u.method(goCall(reply.Args[2], 0), rows, "Err") {
+		reply := binding.Statement(body[4], 3)
+		if reply == nil || !u.Same(reply.Args[0], w) || !u.Method(binding.Call(reply.Args[2], 0), rows, "Err") {
 			return false
 		}
-		writer := u.object(reply.Fun)
+		writer := u.Object(reply.Fun)
 		if !u.jsonWriter(ep, writer) {
 			return false
 		}
@@ -248,14 +249,14 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 		}
 	} else {
 		checkError = func(branch *ast.IfStmt, err types.Object) bool {
-			return u.errorTest(branch.Cond, err) && u.readError(ep, branch, w, base, false)
+			return u.ErrorTest(branch.Cond, err) && u.readError(ep, branch, w, base, false)
 		}
 		branch, ok := body[4].(*ast.IfStmt)
 		if !ok {
 			return false
 		}
-		test := goAssign(branch.Init, token.DEFINE, 1)
-		if test == nil || !u.method(goCall(test.Rhs[0], 0), rows, "Err") || !checkError(branch, u.object(test.Lhs[0])) {
+		test := binding.Assign(branch.Init, token.DEFINE, 1)
+		if test == nil || !u.Method(binding.Call(test.Rhs[0], 0), rows, "Err") || !checkError(branch, u.Object(test.Lhs[0])) {
 			return false
 		}
 		reply, ok := u.jsonReply(body[5:], w)
@@ -270,15 +271,15 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 		return false
 	}
 	closeRows, ok := body[1].(*ast.DeferStmt)
-	if !ok || !u.method(goCall(closeRows.Call, 0), rows, "Close") {
+	if !ok || !u.Method(binding.Call(closeRows.Call, 0), rows, "Close") {
 		return false
 	}
-	init := goAssign(body[2], token.DEFINE, 1)
+	init := binding.Assign(body[2], token.DEFINE, 1)
 	if init == nil {
 		return false
 	}
-	list := u.object(init.Lhs[0])
-	if !u.emptySlice(init.Rhs[0]) || !u.same(result, list) {
+	list := u.Object(init.Lhs[0])
+	if !u.emptySlice(init.Rhs[0]) || !u.Same(result, list) {
 		return false
 	}
 	slice, ok := list.Type().(*types.Slice)
@@ -286,7 +287,7 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 		return false
 	}
 	loop, ok := body[3].(*ast.ForStmt)
-	if !ok || loop.Init != nil || loop.Post != nil || !u.method(goCall(loop.Cond, 0), rows, "Next") || len(loop.Body.List) != 3 {
+	if !ok || loop.Init != nil || loop.Post != nil || !u.Method(binding.Call(loop.Cond, 0), rows, "Next") || len(loop.Body.List) != 3 {
 		return false
 	}
 	steps := loop.Body.List
@@ -298,49 +299,44 @@ func (u *goUnit) rowsReply(ep *endpoint.Spec, body []ast.Stmt, w, rows, err type
 	if !ok {
 		return false
 	}
-	a := goAssign(check.Init, token.DEFINE, 1)
-	if a == nil || !checkError(check, u.object(a.Lhs[0])) {
+	a := binding.Assign(check.Init, token.DEFINE, 1)
+	if a == nil || !checkError(check, u.Object(a.Lhs[0])) {
 		return false
 	}
-	scan := goCall(a.Rhs[0], -1)
-	if !u.method(scan, rows, "Scan") || !u.fields(ep, item, scan.Args) {
+	scan := binding.Call(a.Rhs[0], -1)
+	if !u.Method(scan, rows, "Scan") || !u.fields(ep, item, scan.Args) {
 		return false
 	}
-	push := goAssign(steps[2], token.ASSIGN, 1)
-	if push == nil || !u.same(push.Lhs[0], list) {
+	push := binding.Assign(steps[2], token.ASSIGN, 1)
+	if push == nil || !u.Same(push.Lhs[0], list) {
 		return false
 	}
-	add := goCall(push.Rhs[0], 2)
-	return add != nil && u.same(add.Fun, types.Universe.Lookup("append")) && u.same(add.Args[0], list) && u.same(add.Args[1], item)
-}
-
-func (u *goUnit) errorTest(e ast.Expr, err types.Object) bool {
-	test, ok := ast.Unparen(e).(*ast.BinaryExpr)
-	return ok && test.Op == token.NEQ && u.same(test.X, err) && u.same(test.Y, types.Universe.Lookup("nil"))
+	add := binding.Call(push.Rhs[0], 2)
+	return add != nil && u.Same(add.Fun, types.Universe.Lookup("append")) && u.Same(add.Args[0], list) && u.Same(add.Args[1], item)
 }
 
 func (u *goUnit) errorReturn(branch *ast.IfStmt, err, writer, w types.Object) bool {
-	if branch.Else != nil || !u.errorTest(branch.Cond, err) || len(branch.Body.List) != 2 {
+	if branch.Else != nil || !u.ErrorTest(branch.Cond, err) || len(branch.Body.List) != 2 {
 		return false
 	}
-	c := goStmt(branch.Body.List[0], 3)
+	c := binding.Statement(branch.Body.List[0], 3)
 	ret, ok := branch.Body.List[1].(*ast.ReturnStmt)
-	return ok && len(ret.Results) == 0 && c != nil && u.same(c.Fun, writer) && u.same(c.Args[0], w) && u.same(c.Args[1], types.Universe.Lookup("nil")) && u.same(c.Args[2], err)
+	return ok && len(ret.Results) == 0 && c != nil && u.Same(c.Fun, writer) && u.Same(c.Args[0], w) && u.Same(c.Args[1], types.Universe.Lookup("nil")) && u.Same(c.Args[2], err)
 }
 
 func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
-	f := u.funcs[fn]
+	f := u.Function(fn)
 	if f == nil || f.Body == nil || len(f.Body.List) != 3 {
 		return false
 	}
-	args := u.params(f.Type, "writer", "any", "error")
+	args := u.Params(f.Type, "writer", "any", "error")
 	if args == nil {
 		return false
 	}
 	w, value, err := args[0], args[1], args[2]
 	body := f.Body.List
 	ep.ContentType = u.contentType(body[0], w)
-	if ep.ContentType == "" || !u.same(u.encoded(body[2], w), value) {
+	if ep.ContentType == "" || !u.Same(u.encoded(body[2], w), value) {
 		return false
 	}
 	missing, ok := body[1].(*ast.IfStmt)
@@ -351,7 +347,7 @@ func (u *goUnit) jsonWriter(ep *endpoint.Spec, fn types.Object) bool {
 		return false
 	}
 	failure, ok := missing.Else.(*ast.IfStmt)
-	if !ok || failure.Init != nil || failure.Else != nil || !u.errorTest(failure.Cond, err) {
+	if !ok || failure.Init != nil || failure.Else != nil || !u.ErrorTest(failure.Cond, err) {
 		return false
 	}
 	ep.MissingStatus, ep.Missing = u.errorReply(missing.Body.List, w, value)
@@ -364,8 +360,8 @@ func (u *goUnit) errorReply(body []ast.Stmt, w, value types.Object) (int, any) {
 		return 0, nil
 	}
 	code := u.status(body[0], w)
-	a := goAssign(body[1], token.ASSIGN, 1)
-	if code == 0 || code == 204 || code == 304 || a == nil || !u.same(a.Lhs[0], value) {
+	a := binding.Assign(body[1], token.ASSIGN, 1)
+	if code == 0 || code == 204 || code == 304 || a == nil || !u.Same(a.Lhs[0], value) {
 		return 0, nil
 	}
 	data, ok := u.literal(a.Rhs[0])
@@ -377,10 +373,10 @@ func (u *goUnit) errorReply(body []ast.Stmt, w, value types.Object) (int, any) {
 
 func (u *goUnit) missingTest(expr ast.Expr, err types.Object) bool {
 	if cmp, ok := ast.Unparen(expr).(*ast.BinaryExpr); ok {
-		return cmp.Op == token.EQL && u.same(cmp.X, err) && u.symbol(cmp.Y, "database/sql", "ErrNoRows")
+		return cmp.Op == token.EQL && u.Same(cmp.X, err) && u.Symbol(cmp.Y, "database/sql", "ErrNoRows")
 	}
-	test := goCall(expr, 2)
-	return test != nil && u.symbol(test.Fun, "errors", "Is") && u.same(test.Args[0], err) && u.symbol(test.Args[1], "database/sql", "ErrNoRows")
+	test := binding.Call(expr, 2)
+	return test != nil && u.Symbol(test.Fun, "errors", "Is") && u.Same(test.Args[0], err) && u.Symbol(test.Args[1], "database/sql", "ErrNoRows")
 }
 
 func (u *goUnit) replyHeader(body []ast.Stmt, w types.Object) (string, []ast.Stmt) {
@@ -442,7 +438,7 @@ func (u *goUnit) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err type
 			return false
 		}
 		missing := ep.MissingStatus == 0 && u.missingTest(branch.Cond, err)
-		if (!missing && !u.errorTest(branch.Cond, err)) || !u.readError(ep, branch, w, base, missing) {
+		if (!missing && !u.ErrorTest(branch.Cond, err)) || !u.readError(ep, branch, w, base, missing) {
 			return false
 		}
 		body = body[1:]
@@ -453,7 +449,7 @@ func (u *goUnit) inlineRow(ep *endpoint.Spec, body []ast.Stmt, w, item, err type
 			ep.MissingStatus, ep.Missing = ep.FailureStatus, ep.Failure
 		}
 		success, ok := u.jsonReply(body, w)
-		if !ok || !u.same(success.value, item) || ep.ContentType != success.mediaType(base) {
+		if !ok || !u.Same(success.value, item) || ep.ContentType != success.mediaType(base) {
 			return false
 		}
 		ep.Status = success.status

@@ -54,6 +54,56 @@ end`
 	checkArgumentResponse(t, source, `[[1,2,3,4,5,6,6,8,7,7],"zero",null,["S","red","a\nb","tall",2,null,false,true,[],{},null,false,0]]`)
 }
 
+func TestCaseDelegation(t *testing.T) {
+	const source = `class Tag
+  def initialize(log)
+    @log = log
+  end
+  def to_str
+    @log << "convert"
+    "plain"
+  end
+  def ==(other)
+    @log << other
+    true
+  end
+end
+class Silent < Tag
+  private
+  def to_str
+    "plain"
+  end
+end
+class MarksController < ActionController::API
+  def show
+    log = []
+    visible = Tag.new(log)
+    silent = Silent.new(log)
+    render json: [test_match(visible), test_text(visible), test_number(visible),
+                  test_match(silent), test_text(silent), log]
+  end
+  def test_match(value)
+    case value
+    when /PLAIN/i then true
+    else false
+    end
+  end
+  def test_text(value)
+    case value
+    when "test" then true
+    else false
+    end
+  end
+  def test_number(value)
+    case value
+    when 10 then true
+    else false
+    end
+  end
+end`
+	checkArgumentResponse(t, source, `[true,true,true,true,false,["convert","test",10]]`)
+}
+
 func TestRejectCasePatterns(t *testing.T) {
 	for _, pattern := range []string{"1..3", "probe", "*[1]", "/a/x", "Custom"} {
 		source := "class Custom; end; class MarksController < ActionController::API; def show; case 1; when " + pattern + "; head :ok; end; end; end"

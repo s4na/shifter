@@ -57,13 +57,16 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 			bindings.WriteString("return http.HandlerFunc(app.railsHealth), nil\n")
 			continue
 		}
-		if e.SQL != "" || e.Kind == "write" {
+		if e.SQL != "" || e.Kind == "write" || e.Kind == "exec" {
 			database = true
 			bindings.WriteString("if app.db==nil{return nil,errors.New(\"missing SQLite connection\")};")
 		}
 		fmt.Fprintf(&bindings, "return http.HandlerFunc(app.endpoint%d),nil\n", i)
 		fmt.Fprintf(&actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
 		switch e.Kind {
+		case "exec":
+			writes = true
+			writeExec(&actions, e)
 		case "write":
 			writes = true
 			writeGoMutation(&actions, e, i, &filters)
@@ -93,7 +96,9 @@ func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[strin
 		if len(filters.Filters) > 0 {
 			imports += "\n" + `"example.invalid/translated/params"`
 		}
-		if err := emitGoWrites(files, filters); err != nil {
+		if goOrigin {
+			actions.WriteString(enableExec)
+		} else if err := emitGoWrites(files, filters); err != nil {
 			return nil, err
 		}
 		fields = ";write bool"

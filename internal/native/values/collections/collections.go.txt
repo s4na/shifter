@@ -88,15 +88,41 @@ func checkArity(args []any, low, high int) {
 	}
 }
 
-func listValue(values *list, key any) (any, bool) {
+func listIndex(values *list, key any) int64 {
 	index := valueInt(key)
 	if index < 0 {
 		index += int64(len(*values))
 	}
+	return index
+}
+
+func listValue(values *list, key any) (any, bool) {
+	index := listIndex(values, key)
 	if index >= 0 && index < int64(len(*values)) {
 		return (*values)[index], true
 	}
 	return nil, false
+}
+
+func listAssign(values *list, args []any) (any, bool) {
+	if len(args) != 2 {
+		return nil, false // Slice assignment is not supported.
+	}
+	index := listIndex(values, args[0])
+	if index < 0 {
+		raise("IndexError")
+	}
+	if size := int64(len(*values)); index >= size {
+		// Bound growth from an arbitrary index before adding one. This limit
+		// is specific to the generated server and must bypass Ruby rescue.
+		const maxLength = 1 << 19 // 8 MiB of interface values on a 64-bit host.
+		if index >= maxLength {
+			return nil, false
+		}
+		*values = append(*values, make(list, index+1-size)...)
+	}
+	(*values)[index] = args[1]
+	return args[1], true
 }
 
 func valueDig(value any, args []any) any {
@@ -186,6 +212,8 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 func (c *frame) listCall(values *list, name string, args []any, b block) (any, bool) {
 	key := arg(args, 0)
 	switch name {
+	case "[]=":
+		return listAssign(values, args)
 	case "[]", "slice", "fetch":
 		checkArity(args, 1, 2)
 		if name != "fetch" && len(args) == 2 {

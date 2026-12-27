@@ -1,0 +1,141 @@
+# Move a Rails action to Go in steps
+
+**English** · [日本語](rails-flows.ja.md) · [Guides](README.md)
+
+A [partial project](projects.md) can preserve the order of a controller's
+branches and some [fixed replies](responses.md). You supply the other work
+as Go functions called hooks. Each incomplete route returns **501** until
+you attach its handler.
+
+## Try a permission check
+
+Install the [development tools](development.md). From the repository root,
+make a small controller. The membership test and the login callback need
+hooks. Shifter only reads these files.
+
+```sh
+out=$(mktemp -d)
+mkdir -p "$out/src/config"
+cat > "$out/src/config/routes.rb" <<'RUBY'
+Rails.application.routes.draw do
+  get "notes", to: "notes#show"
+end
+RUBY
+cat > "$out/src/controller.rb" <<'RUBY'
+class NotesController < ApplicationController
+  before_action :require_login
+  def show
+    return render(plain: "blocked", status: :forbidden) unless member?
+    render plain: "read"
+  end
+end
+RUBY
+go run ./cmd/shifter project --partial to-go "$out/src" "$out/app"
+```
+
+Open `$out/app/shifter-project.json`. Under `parts.flows.report.flows`,
+one action has one binding and two hooks. The `predicate` key
+`controller.rb:4:64` points to `member?`. Keys contain the file, line and
+byte column, starting at 1. The end position is exclusive. Check them
+again after each source change.
+
+In the same shell, use test roles to exercise both checks.
+
+```sh
+cat > "$out/app/hooks_test.go" <<'GO'
+package main
+
+import (
+    "net/http"
+    "net/http/httptest"
+    "strconv"
+    "testing"
+
+    "example.invalid/translated/parts/flows"
+)
+
+func TestAccess(t *testing.T) {
+    key := flows.Binding{"GET", "/notes", "notes#show"}
+    for role, want := range map[string]int{
+        "missing": 501, "anonymous": 401, "visitor": 403, "member": 200,
+    } {
+        hooks := flows.Hooks{
+            Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+                if role == "anonymous" {
+                    return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }
+                }
+                return next()
+            },
+            Steps: map[string]flows.Hook{
+                "controller.rb:4:64": func(*http.Request, flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: strconv.FormatBool(role == "member")}
+                },
+            },
+        }
+        if role == "missing" {
+            hooks.Steps = nil
+        }
+        w := httptest.NewRecorder()
+        flows.Bind(key, hooks).ServeHTTP(w, httptest.NewRequest("GET", "/notes", nil))
+        if w.Code != want {
+            t.Fatalf("%s got %d, want %d", role, w.Code, want)
+        }
+    }
+}
+GO
+(cd "$out/app" && go test -v -run '^TestAccess$' .)
+```
+
+Expect `TestAccess` to pass. A missing hook blocks the whole action with
+501. The wrapper rejects an anonymous caller with 401. A visitor gets 403
+and a member gets 200. These test roles are local values. In your own
+handler, check the authenticated identity and permissions on the server.
+
+## Read the plan and supply hooks
+
+Each entry describes one action. Several routes can share it. `bindings`
+lists each original method, path pattern and target. Use the exact triple
+in code. Do not take keys or redirect origins from a request. In
+`handlers.go`, assign the result of `flows.Bind` to the corresponding
+[handler map entry](projects.md#connect-the-remaining-handlers). The router
+must select the path. The bound function checks the method, allowing HEAD
+for GET.
+
+`Around` is required even when the controller shows no callbacks. Review
+inherited behavior, authorization, middleware, exceptions and transactions.
+Return an early handler to stop or call `next()` to evaluate the action
+once. Wrap the returned handler as needed. A fresh `State` map is shared
+by hooks on one request.
+
+Supply every other hook by key in `Steps`, including branches the current
+request may never take. Return `Outcome{Stop: handler}` for a terminal
+response or set only `Choice` as shown below.
+
+| Hook | What to supply |
+| --- | --- |
+| `predicate` | Evaluate the original condition and return `"true"` or `"false"`. Shifter applies `unless` itself. |
+| `run` | Perform the statement and return `"continue"`. |
+| `finish` | Use `Stop` for the final operation and its response, including implicit rendering. |
+| `format` | Negotiate the request format and return one listed name, such as `"json"`. |
+| `head_format` | Supply `"html"`, `"json"` or `"text"` for this reply. |
+| `origin` | Supply the trusted origin for a fixed redirect. |
+
+The report marks `params`, [filter helpers](parameters.md) and possible
+reads inside hooks. These are pointers for review. A method name alone
+cannot tell you which records to load. Keep reads, writes, error handling
+and parameter checks in their original order.
+
+## Check the limits
+
+Shifter looks for one direct, public action without arguments. It handles
+simple `if`, `unless`, early returns and a final `respond_to` with named
+formats. Only terminal fixed responses can run automatically. Before
+binding, check the [response report](responses.md) for `review_declarations`
+and look for overrides, dynamic definitions and custom rendering.
+Ambiguous matches, loops, rescue blocks, a reply followed by more work
+and actions with no reusable branch or reply can appear in `issues`.
+
+Missing hooks cause 501 before any hook runs. An invalid result can also
+produce 501 after earlier steps. Shifter does not roll back those effects.
+Use isolated fixtures to compare allowed and denied requests, errors,
+stored rows, event order, status, headers and body before serving traffic.

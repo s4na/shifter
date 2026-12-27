@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 func TestControllersOnlyPassesSourcesAsData(t *testing.T) {
@@ -15,9 +17,13 @@ func TestControllersOnlyPassesSourcesAsData(t *testing.T) {
 	t.Setenv("RUBYOPT", "-r"+filepath.Join(dir, "controller.rb"))
 	t.Setenv("RUBYLIB", dir)
 	t.Setenv("BUNDLE_GEMFILE", filepath.Join(dir, "Gemfile"))
-	files, err := Controllers[map[string]string](dir, "controller sources", `
+	sources, err := Controllers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := ruby.Parse[map[string]string]("controller sources", `
 abort unless Dir.pwd == "/" && ENV.values_at("RUBYOPT", "RUBYLIB", "BUNDLE_GEMFILE").all?(&:nil?)
-puts STDIN.read`)
+puts STDIN.read`, sources)
 	if err != nil || len(files) != 1 || files["controller.rb"] != source {
 		t.Fatal(err, files)
 	}

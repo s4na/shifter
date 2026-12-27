@@ -1,0 +1,157 @@
+# Compile statements in source order. Only a terminal reply can replace a
+# manual operation. A nonterminal render in Rails does not exit the method.
+class ActionSteps
+  include Syntax
+
+  def initialize(file, replies, helpers)
+    @file, @replies, @helpers = file, replies, helpers
+    @hooks, @useful = [], false
+  end
+
+  def plan(method)
+    source = hook("around", method)
+    steps = sequence(method.body, true, 0)
+    raise Unsupported, "no reusable branch or terminal response" unless @useful
+    { source:, hooks: @hooks, steps:, bindings: [] }
+  end
+
+  private
+
+  def at(node)
+    "#{@file}:#{node.location.start_line}:#{node.location.start_column + 1}"
+  end
+
+  def hook(kind, node, suffix = nil, inputs = [])
+    key = [at(node), suffix].compact.join(":")
+    ending = "#{@file}:#{node.location.end_line}:#{node.location.end_column + 1}"
+    @hooks << { key:, end: ending, kind:, inputs: }
+    key
+  end
+
+  def sequence(body, terminal, depth)
+    raise Unsupported, "too many nested branches" if depth > 24
+    items = statements(body)
+    items.each_with_index.map do |node, i|
+      last = i == items.length - 1
+      raise Unsupported, "statements after return" if !last && node.is_a?(Prism::ReturnNode)
+      step(node, terminal && last, depth)
+    end
+  end
+
+  def step(node, terminal, depth)
+    case node
+    when Prism::ReturnNode
+      expr = node.arguments && single(node.arguments.arguments)
+      return reply(expr) if fixed?(expr)
+      return manual("finish", node, expr)
+    when Prism::IfNode, Prism::UnlessNode
+      return branch(node, terminal, depth)
+    when Prism::CallNode
+      return reply(node) if terminal && fixed?(node)
+      return formats(node, depth) if terminal && local_call?(node) && node.name == :respond_to && node.block
+    end
+    manual(terminal ? "finish" : "run", node, node)
+  end
+
+  def fixed?(node)
+    node.is_a?(Prism::CallNode) && @replies.key?(at(node)) &&
+      %i[head render redirect_to].include?(node.name)
+  end
+
+  def reply(node)
+    @useful = true
+    r = @replies.fetch(at(node))
+    option = case r.fetch("kind")
+    when "head" then "head_format" unless [204, 205, 304].include?(r.fetch("status"))
+    when "redirect" then "origin"
+    end
+    { op: "reply", reply: at(node), key: option && hook(option, node) }
+  end
+
+  def branch(node, terminal, depth)
+    @useful = true
+    key = hook("predicate", node.predicate, nil, inspect_expression(node.predicate))
+    yes = side(node, node.statements, terminal, depth, "then")
+    # Prism renamed the alternative accessor after Ruby 3.3.
+    alt = if node.respond_to?(:subsequent)
+      node.subsequent
+    elsif node.respond_to?(:else_clause)
+      node.else_clause
+    else
+      node.consequent
+    end
+    no = if alt.is_a?(Prism::IfNode)
+      raise Unsupported, "too many nested branches" if depth >= 24
+      [branch(alt, terminal, depth + 1)]
+    else
+      side(node, alt&.statements, terminal, depth, "else")
+    end
+    { op: node.is_a?(Prism::UnlessNode) ? "unless" : "if", key:, then: yes, else: no }
+  end
+
+  def side(node, body, terminal, depth, suffix)
+    steps = sequence(body, terminal, depth + 1)
+    return steps if steps.any? || !terminal
+    [{ op: "finish", key: hook("finish", node, suffix) }]
+  end
+
+  def formats(node, depth)
+    b = node.block
+    unless !node.arguments && b.is_a?(Prism::BlockNode) && b.parameters.is_a?(Prism::BlockParametersNode)
+      raise Unsupported, "expected a simple respond_to block"
+    end
+    param = single(b.parameters.parameters&.compact_child_nodes.to_a)
+    raise Unsupported, "expected a format parameter" unless param.is_a?(Prism::RequiredParameterNode)
+    key = hook("format", node)
+    choices = {}
+    statements(b.body).each do |call|
+      unless call.is_a?(Prism::CallNode) && call.receiver.is_a?(Prism::LocalVariableReadNode) &&
+          call.receiver.name == param.name && !call.arguments && call.call_operator_loc&.slice == "." &&
+          (!call.block || (call.block.is_a?(Prism::BlockNode) && !call.block.parameters)) &&
+          !%i[any all].include?(call.name) && !choices.key?(call.name)
+        raise Unsupported, "unsupported format selection"
+      end
+      choices[call.name] = side(call, call.block&.body, true, depth, "implicit")
+    end
+    raise Unsupported, "empty respond_to block" if choices.empty?
+    @useful = true if choices.size > 1
+    { op: "format", key:, formats: choices }
+  end
+
+  def manual(kind, node, expr)
+    inputs = expr ? inspect_expression(expr, kind == "finish") : []
+    { op: kind, key: hook(kind, node, nil, inputs) }
+  end
+
+  def inspect_expression(expr, terminal = false)
+    inputs = []
+    walk(expr) do |node|
+      next unless node.is_a?(Prism::CallNode)
+      if local_call?(node) &&
+          %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name) &&
+          !(terminal && node == expr)
+        raise Unsupported, "nonterminal or nested response"
+      end
+      if local_call?(node) && !node.arguments && (filter = @helpers[node.name.to_s])
+        inputs << { source: at(node), kind: "filter", filter: }
+      elsif local_call?(node) && node.name == :params
+        inputs << { source: at(node), kind: "params" }
+      elsif node.receiver && %i[where find find_by find_by! includes first take last order pluck].include?(node.name)
+        inputs << { source: at(node), kind: "possible_read" }
+      end
+    end
+    inputs
+  end
+
+  def walk(node, &block)
+    case node
+    when Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
+        Prism::RescueNode, Prism::RescueModifierNode, Prism::EnsureNode, Prism::BreakNode, Prism::NextNode, Prism::ReturnNode,
+        Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::WhileNode, Prism::UntilNode,
+        Prism::ForNode, Prism::YieldNode, Prism::RedoNode, Prism::RetryNode
+      raise Unsupported, "control flow inside a manual operation"
+    end
+    yield node
+    node.compact_child_nodes.each { |child| walk(child, &block) }
+  end
+end

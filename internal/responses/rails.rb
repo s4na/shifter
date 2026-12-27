@@ -27,13 +27,13 @@ class RailsReplies
 
   private
 
-  def scan(node, responder = nil)
+  def scan(node, responder: nil, format: nil)
     case node
     when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::LambdaNode
       return
     when Prism::CallNode
       if local_call?(node) && %i[head render redirect_to redirect_back redirect_back_or_to].include?(node.name)
-        record(node)
+        record(node, format)
         return
       end
       # A block can change self. Only follow the respond_to DSL and its
@@ -44,14 +44,14 @@ class RailsReplies
           params = node.block.parameters
           return unless params.is_a?(Prism::BlockParametersNode)
           arg = params.parameters&.requireds&.first
-          scan(node.block.body, arg.name) if arg.is_a?(Prism::RequiredParameterNode)
+          scan(node.block.body, responder: arg.name, format:) if arg.is_a?(Prism::RequiredParameterNode)
         elsif responder && node.receiver.is_a?(Prism::LocalVariableReadNode) && node.receiver.name == responder
-          scan(node.block.body)
+          scan(node.block.body, format: node.name)
         end
         return
       end
     end
-    node.compact_child_nodes.each { |child| scan(child, responder) }
+    node.compact_child_nodes.each { |child| scan(child, responder:, format:) }
   end
 
   def issue(node, reason, file = @file)
@@ -59,7 +59,19 @@ class RailsReplies
                  controller: @controller, reason: }
   end
 
-  def record(node)
+  # respond_to can set the media type before render or redirect_to.
+  # Keep a fixed reply only where its handler would send the same type.
+  def compatible?(reply, format)
+    return true unless format
+    case reply[:kind]
+    when "head" then [204, 205, 304].include?(reply[:status]) || %i[html json text].include?(format)
+    when "plain" then format == :text
+    when "json" then format == :json
+    when "redirect" then format == :html
+    end
+  end
+
+  def record(node, format)
     args = arguments(node)
     reply = case node.name
     when :head then { kind: "head", status: status(single(args)) }
@@ -67,6 +79,7 @@ class RailsReplies
     when :redirect_to then redirect_reply(args)
     else raise Unsupported, "dynamic redirect"
     end
+    raise Unsupported, "review media type selected by respond_to" unless compatible?(reply, format)
     line, column = node.location.start_line, node.location.start_column + 1
     reply[:review_declarations] = true if @review
     @responses << reply.merge(file: @file, line:, column:, controller: @controller, action: @action,

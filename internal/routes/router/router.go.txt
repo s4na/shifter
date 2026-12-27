@@ -76,7 +76,13 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 		if suffix == "" {
 			suffix = "[^/.]+"
 		} else {
+			{{- if .Alternatives}}
+			names := strings.Split(suffix, "|")
+			for i := range names { names[i] = regexp.QuoteMeta(names[i]) }
+			suffix = strings.Join(names, "|")
+			{{- else}}
 			suffix = regexp.QuoteMeta(suffix)
+			{{- end}}
 		}
 		pattern += `(?:\.(` + suffix + `))?`
 		{{- else}}

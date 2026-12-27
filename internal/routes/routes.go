@@ -28,15 +28,16 @@ const (
 // Route identifies a dispatch target, not a translation of its implementation.
 // Path uses :name for one segment, *name for a trailing catch-all.
 type Route struct {
-	Method    string             `json:"method"`
-	Path      string             `json:"path"`
-	Target    string             `json:"target"`
-	Action    string             `json:"action,omitempty"`
-	File      string             `json:"file"`
-	Line      int                `json:"line"`
-	Defaults  map[string]Default `json:"defaults,omitempty"`
-	PathStyle string             `json:"path_style,omitempty"`
-	Extension string             `json:"extension,omitempty"`
+	Method     string             `json:"method"`
+	Path       string             `json:"path"`
+	Target     string             `json:"target"`
+	Action     string             `json:"action,omitempty"`
+	File       string             `json:"file"`
+	Line       int                `json:"line"`
+	Defaults   map[string]Default `json:"defaults,omitempty"`
+	PathStyle  string             `json:"path_style,omitempty"`
+	Extension  string             `json:"extension,omitempty"`
+	Extensions []string           `json:"extensions,omitempty"`
 }
 
 type Issue struct {
@@ -82,6 +83,18 @@ func (r Route) Portable() bool {
 	}
 	if r.Extension != "" && (r.PathStyle != RailsFormat || !extensionName.MatchString(r.Extension)) {
 		return false
+	}
+	if r.Extensions != nil {
+		if r.PathStyle != RailsFormat || r.Extension != "" || len(r.Extensions) < 2 || len(r.Extensions) > 16 {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, name := range r.Extensions {
+			if seen[name] || len(name) > 64 || !extensionName.MatchString(name) {
+				return false
+			}
+			seen[name] = true
+		}
 	}
 	switch r.PathStyle {
 	case "", RailsFormat, RailsNoFormat, GoSegment:

@@ -25,6 +25,15 @@ type Flow struct {
 	Source   string    `json:"source"`
 	Hooks    []Hook    `json:"hooks"`
 	Steps    []Step    `json:"steps"`
+	Rescues  []Rescue  `json:"rescues,omitempty"`
+}
+
+// Rescue records the declared names for review. No class is loaded or resolved.
+type Rescue struct {
+	Source   string   `json:"source"`
+	Classes  []string `json:"classes"`
+	Variable string   `json:"variable,omitempty"`
+	Steps    []Step   `json:"steps"`
 }
 
 // View is a candidate for JSON requests only. The caller owns negotiation.
@@ -76,11 +85,14 @@ var filterSites string
 //go:embed paths.rb
 var pathSites string
 
+//go:embed rescue.rb
+var rescueClauses string
+
 func Inspect(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report) (Report, error) {
 	return InspectWithViews(files, pending, replies, filters, nil)
 }
 
 func InspectWithViews(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report, names []string) (Report, error) {
-	program := railsparse.WithControllers(filterSites, pathSites, viewSites, steps, controllers)
+	program := railsparse.WithControllers(filterSites, pathSites, viewSites, rescueClauses, steps, controllers)
 	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters, names})
 }

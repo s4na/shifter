@@ -82,6 +82,13 @@ stops request handling. Keep credentials out of the source and logs.
 
 ## Limits
 
+The generated server reads at most 8 MiB of request data at a time.
+Repeated reads of a single `io.LimitReader` share one byte allowance.
+The JSON decoder buffers the bounded input at the first `Decode` and
+returns one value per call. If a body exceeds `http.MaxBytesReader`'s
+limit, decoding fails even when the first value fits. A streaming Go
+decoder can return that value before reporting the error.
+
 The compiler handles a subset of Go statements, structs, slices, maps,
 closures, multiple returns, deferred calls, JSON tags and package calls.
 For supported `for` loops, closures capture a fresh variable on each

@@ -1,4 +1,4 @@
-package routes
+package router
 
 import (
 	"reflect"
@@ -24,7 +24,7 @@ end`)
 	if err != nil || len(r.Routes) != 8 || len(r.Issues) != 0 || !reflect.DeepEqual(r.NamedPaths, want) {
 		t.Fatal(err, r)
 	}
-	ordinary, err := Inspect("to-go", root)
+	ordinary, err := Inspect("to-go", root, "")
 	if err != nil || !reflect.DeepEqual(ordinary, r.Report) {
 		t.Fatal(err, ordinary)
 	}

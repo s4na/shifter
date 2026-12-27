@@ -1,10 +1,12 @@
-package routes
+package discovery
 
 import (
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/s4na/shifter/internal/routes"
 )
 
 func railsFixture(t *testing.T, source string) string {
@@ -39,18 +41,18 @@ end`))
 		t.Fatal(err, report.Issues)
 	}
 	const file = "config/routes.rb"
-	want := []Route{
-		{"GET", "/", "depot#landing", "", file, 2, nil, railsNoFormat, ""},
-		{"GET", "/desk/crates/ready", "courier/crates#ready", "", file, 5, nil, railsFormat, ""},
-		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", "", file, 6, nil, railsFormat, ""},
-		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", "", file, 8, nil, railsFormat, ""},
-		{"GET", "/desk/crates/:code", "courier/crates#show", "", file, 4, nil, railsFormat, ""},
-		{"PATCH", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat, ""},
-		{"PUT", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat, ""},
-		{"POST", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat, ""},
-		{"GET", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat, ""},
-		{"GET", "/open", "shipping#open", "", file, 13, nil, railsFormat, ""},
-		{"DELETE", "/trail/*rest", "shipping#erase", "", file, 14, nil, railsFormat, ""},
+	want := []routes.Route{
+		{Method: "GET", Path: "/", Target: "depot#landing", File: file, Line: 2, PathStyle: routes.RailsNoFormat},
+		{Method: "GET", Path: "/desk/crates/ready", Target: "courier/crates#ready", File: file, Line: 5, PathStyle: routes.RailsFormat},
+		{Method: "POST", Path: "/desk/crates/:code/reuse", Target: "courier/crates#reuse", File: file, Line: 6, PathStyle: routes.RailsFormat},
+		{Method: "GET", Path: "/desk/crates/:crate_code/label", Target: "courier/bags/tags#show", File: file, Line: 8, PathStyle: routes.RailsFormat},
+		{Method: "GET", Path: "/desk/crates/:code", Target: "courier/crates#show", File: file, Line: 4, PathStyle: routes.RailsFormat},
+		{Method: "PATCH", Path: "/desk/crates/:code", Target: "courier/crates#update", File: file, Line: 4, PathStyle: routes.RailsFormat},
+		{Method: "PUT", Path: "/desk/crates/:code", Target: "courier/crates#update", File: file, Line: 4, PathStyle: routes.RailsFormat},
+		{Method: "POST", Path: "/calendar/:day", Target: "shipping#show", File: file, Line: 12, PathStyle: routes.RailsFormat},
+		{Method: "GET", Path: "/calendar/:day", Target: "shipping#show", File: file, Line: 12, PathStyle: routes.RailsFormat},
+		{Method: "GET", Path: "/open", Target: "shipping#open", File: file, Line: 13, PathStyle: routes.RailsFormat},
+		{Method: "DELETE", Path: "/trail/*rest", Target: "shipping#erase", File: file, Line: 14, PathStyle: routes.RailsFormat},
 	}
 	if !reflect.DeepEqual(report.Routes, want) {
 		t.Fatalf("got %+v, want %+v", report.Routes, want)
@@ -77,7 +79,7 @@ end`)
 	if len(report.Routes) != 1 || report.Routes[0].Target != "boxes#index" {
 		t.Fatal(report.Routes)
 	}
-	if report.Routes[0].Defaults["format"] != (Default{Value: "json", Symbol: true}) {
+	if report.Routes[0].Defaults["format"] != (routes.Default{Value: "json", Symbol: true}) {
 		t.Fatal(report.Routes)
 	}
 	if len(report.Issues) != 7 {
@@ -133,7 +135,7 @@ func TestRejectAmbiguousFormat(t *testing.T) {
   get "custom/:id", to: "files#show", format: :json
   get "plain/:format", to: "files#show", format: false
 end`))
-	if err != nil || len(report.Issues) != 2 || len(report.Routes) != 1 || report.Routes[0].Path != "/plain/:format" || report.Routes[0].PathStyle != railsNoFormat {
+	if err != nil || len(report.Issues) != 2 || len(report.Routes) != 1 || report.Routes[0].Path != "/plain/:format" || report.Routes[0].PathStyle != routes.RailsNoFormat {
 		t.Fatal(err, report)
 	}
 }

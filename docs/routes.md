@@ -159,10 +159,10 @@ response may use a different `Content-Type` if Rails selects it from an
 extension or the `Accept` header. Reports without `path_style` preserve the
 old behavior. Regenerate from the original source to use the new rules.
 
-Run the [request tests](../internal/routes/formats_test.go) with synthetic data.
+Run the [request tests](../internal/routes/router/formats_test.go) with synthetic data.
 
 ```sh
-go test -count=1 -run '^TestPathStyles$' ./internal/routes
+go test -count=1 -run '^TestPathStyles$' ./internal/routes/router
 ```
 
 ## Connect Go handlers

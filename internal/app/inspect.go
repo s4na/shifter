@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/app/goinput"
 	"github.com/s4na/shifter/internal/app/railsinput"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/router"
 )
 
 // Plan retains even the known routes whose handlers could not be converted.
@@ -37,7 +38,7 @@ func Inspect(direction, root string) (Plan, error) {
 	if result, ok, err := generated(dir, direction); ok || err != nil {
 		return result, err
 	}
-	r, err := routes.InspectRegistry(direction, root)
+	r, err := router.InspectRegistry(direction, root)
 	if err != nil {
 		return Plan{}, err
 	}

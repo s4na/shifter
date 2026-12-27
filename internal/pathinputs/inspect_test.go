@@ -9,8 +9,8 @@ import (
 	"github.com/s4na/shifter/internal/flows"
 	"github.com/s4na/shifter/internal/pathinputs"
 	"github.com/s4na/shifter/internal/responses"
-	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 const base = `package web
@@ -53,7 +53,7 @@ func inspect(t *testing.T, src, body string) pathinputs.Report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := routes.Go(root)
+	r, err := discovery.Go(root)
 	if err != nil {
 		t.Fatal(err)
 	}

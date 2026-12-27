@@ -10,12 +10,12 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/queries"
-	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 func goEndpoints(t *testing.T, root string) endpoint.Report {
 	t.Helper()
-	rs, err := routes.Go(root)
+	rs, err := discovery.Go(root)
 	if err != nil || len(rs.Issues) != 0 {
 		t.Fatalf("routes: %+v, %v", rs.Issues, err)
 	}

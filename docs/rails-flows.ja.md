@@ -110,11 +110,94 @@ GO
 | `finish` | 暗黙の描画も含め、最後の処理と応答を `Stop` で渡します。 |
 | `format` | リクエストに応じて形式を選び、`"json"` など一覧にある名前を返します。 |
 | `head_format` | この応答の形式を `"html"`、`"json"`、`"text"` から選びます。 |
-| `origin` | 固定の遷移先に対する信頼できるオリジンを渡します。 |
+| `origin` | 遷移先の信頼できるオリジンを渡します。 |
+| `segment` | 認可済みのパスの値を半角英数字、アンダースコア、ハイフンだけで渡します。 |
 
 フック内の `params`、[入力フィルター](parameters.ja.md)の呼び出し、データを読む可能性がある箇所もレポートに載ります。
 メソッド名だけでは取得すべきレコードは分かりません。
 元のコードを確かめて、読み書きやエラー処理、入力チェックの順番を保ってください。
+
+## 名前付きルートにリダイレクトする
+
+`project --partial to-go` ではルート名と応答候補を照合します。
+次の例はリポジトリのルートで単独で実行できます。テスト用の値を使い、レコードの取得や認可を省略しています。
+
+```sh
+out=$(mktemp -d)
+mkdir -p "$out/src/config"
+cat > "$out/src/config/routes.rb" <<'RUBY'
+Rails.application.routes.draw do
+  get "/go", to: "notes#go"
+  get "/cards/:id", to: "cards#show", as: :card
+end
+RUBY
+cat > "$out/src/controller.rb" <<'RUBY'
+class NotesController < ApplicationController
+  def go
+    redirect_to card_path(@card), status: :see_other
+  end
+end
+RUBY
+go run ./cmd/shifter project --partial to-go "$out/src" "$out/app"
+cat > "$out/app/redirect_test.go" <<'GO'
+package main
+
+import (
+    "net/http"
+    "net/http/httptest"
+    "testing"
+
+    "example.invalid/translated/parts/flows"
+)
+
+func TestMove(t *testing.T) {
+    key := flows.Binding{"GET", "/go", "notes#go"}
+    for value, status := range map[string]int{"item-7": 303, "a/b": 501} {
+        h := flows.Bind(key, flows.Hooks{
+            Around: func(_ *http.Request, s flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+                s["card"] = value
+                return next()
+            },
+            Steps: map[string]flows.Hook{
+                "controller.rb:3:27": func(_ *http.Request, s flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: s["card"].(string)}
+                },
+                "controller.rb:3:5": func(*http.Request, flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: "https://example.org"}
+                },
+            },
+        })
+        w := httptest.NewRecorder()
+        h.ServeHTTP(w, httptest.NewRequest("GET", "/go", nil))
+        expected := ""
+        if status == 303 {
+            expected = "https://example.org/cards/item-7"
+        }
+        if w.Code != status || w.Header().Get("Location") != expected {
+            t.Fatal(w.Code, w.Header())
+        }
+    }
+}
+GO
+(cd "$out/app" && go test -v -run '^TestMove$' .)
+```
+
+`TestMove` が成功します。最初の値では **303** と
+`Location: https://example.org/cards/item-7` が返ります。
+スラッシュを含む値では **501** となり、Location ヘッダーは付きません。
+
+[応答レポート](responses.ja.md#rails-の応答を-go-で使う)の `helper`、元の引数、経路、`review_declarations` を確認します。
+標準の `_path`、`_url` ヘルパーで、パスが固定か、1 区間だけを引数で決める場合に対応します。
+引数にはローカル変数、インスタンス変数、引数のない単純な呼び出しを使えます。
+`segment` フックで認可済みの `to_param` の値を渡し、`origin` に HTTP(S) のオリジンを設定します。
+実行順は `segment`、`origin` です。`route_redirect` を直接呼ぶ場合は、`responses.Options` に `Segment` と `Origin` の両方を指定します。
+
+サイトのルートで、標準の URL 生成を使う場合が対象です。`self` を付けたヘルパーも使えます。
+`default_url_options` が `host`、`port`、`protocol` だけを指定するハッシュを返す場合、その選択を `origin` に実装します。
+相対パスと絶対 URL のどちらでもオリジンを確認してください。解析したファイル以外での設定変更やメソッドの上書きも調べます。
+ルートの既定値や形式制約、クエリ、フラグメント、フラッシュメッセージ、ワイルドカード、複数の引数は対象外です。
+`:host` や `:anchor` のように URL の設定項目と同じ名前のパス変数も遷移先には使えません。
+取り出せなかった経路や動的な宣言も調べてからハンドラーを接続してください。
 
 ## 移せる範囲を確認する
 

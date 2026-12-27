@@ -26,7 +26,7 @@ type Hooks struct {
 }
 
 type step struct {
-	Op, Key, Reply string
+	Op, Key, Reply, Segment string
 	Then, Else []step
 	Formats map[string][]step
 }
@@ -87,32 +87,46 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 	}
 }
 
+func choose(r *http.Request, state State, fn Hook) (string, http.HandlerFunc) {
+	if fn == nil { return "", unavailable }
+	out := fn(r,state)
+	if out.Choice == "" && out.Stop != nil { return "", out.Stop }
+	if out.Stop != nil || out.Choice == "" { return "", unavailable }
+	return out.Choice, nil
+}
+
+func replyFor(s step, choice, segment string) http.HandlerFunc {
+	// send reply
+}
+
 // A nil result continues after an untaken or nonterminal branch.
 func walk(r *http.Request, state State, hooks map[string]Hook, steps []step) http.HandlerFunc {
 	for _, s := range steps {
-		var out Outcome
+		var choice, segment string
+		var stop http.HandlerFunc
+		if s.Segment != "" {
+			segment, stop = choose(r,state,hooks[s.Segment])
+			if stop != nil { return stop }
+		}
 		if s.Key != "" {
-			fn := hooks[s.Key]
-			if fn == nil { return unavailable }
-			out = fn(r,state)
-			if out.Stop != nil && out.Choice == "" { return out.Stop }
-			if out.Stop != nil || out.Choice == "" { return unavailable }
+			choice, stop = choose(r,state,hooks[s.Key])
+			if stop != nil { return stop }
 		}
 		switch s.Op {
 		case "run":
-			if out.Choice != "continue" { return unavailable }
+			if choice != "continue" { return unavailable }
 		case "if", "unless":
-			if out.Choice != "true" && out.Choice != "false" { return unavailable }
+			if choice != "true" && choice != "false" { return unavailable }
 			branch := s.Else
-			if (out.Choice == "true") != (s.Op == "unless") { branch = s.Then }
+			if (choice == "true") != (s.Op == "unless") { branch = s.Then }
 			if result := walk(r,state,hooks,branch); result != nil { return result }
 		case "format":
-			branch, ok := s.Formats[out.Choice]
+			branch, ok := s.Formats[choice]
 			if !ok { return unavailable }
 			if result := walk(r,state,hooks,branch); result != nil { return result }
 			return unavailable
 		case "reply":
-			// send reply
+			return replyFor(s, choice, segment)
 		default:
 			// finish requires Stop. Unknown steps are never successful.
 			return unavailable

@@ -118,12 +118,102 @@ response or set only `Choice` as shown below.
 | `finish` | Use `Stop` for the final operation and its response, including implicit rendering. |
 | `format` | Negotiate the request format and return one listed name, such as `"json"`. |
 | `head_format` | Supply `"html"`, `"json"` or `"text"` for this reply. |
-| `origin` | Supply the trusted origin for a fixed redirect. |
+| `origin` | Supply the trusted origin for a redirect. |
+| `segment` | Supply one authorized route value using ASCII letters, digits, underscores or hyphens. |
 
 The report marks `params`, [filter helpers](parameters.md) and possible
 reads inside hooks. These are pointers for review. A method name alone
 cannot tell you which records to load. Keep reads, writes, error handling
 and parameter checks in their original order.
+
+## Redirect to a named route
+
+Only `project --partial to-go` combines route names with response
+candidates. Run this separate example from the repository root. It uses
+a local test value in place of loading and authorizing a record.
+
+```sh
+out=$(mktemp -d)
+mkdir -p "$out/src/config"
+cat > "$out/src/config/routes.rb" <<'RUBY'
+Rails.application.routes.draw do
+  get "/go", to: "notes#go"
+  get "/cards/:id", to: "cards#show", as: :card
+end
+RUBY
+cat > "$out/src/controller.rb" <<'RUBY'
+class NotesController < ApplicationController
+  def go
+    redirect_to card_path(@card), status: :see_other
+  end
+end
+RUBY
+go run ./cmd/shifter project --partial to-go "$out/src" "$out/app"
+cat > "$out/app/redirect_test.go" <<'GO'
+package main
+
+import (
+    "net/http"
+    "net/http/httptest"
+    "testing"
+
+    "example.invalid/translated/parts/flows"
+)
+
+func TestMove(t *testing.T) {
+    key := flows.Binding{"GET", "/go", "notes#go"}
+    for value, status := range map[string]int{"item-7": 303, "a/b": 501} {
+        h := flows.Bind(key, flows.Hooks{
+            Around: func(_ *http.Request, s flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+                s["card"] = value
+                return next()
+            },
+            Steps: map[string]flows.Hook{
+                "controller.rb:3:27": func(_ *http.Request, s flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: s["card"].(string)}
+                },
+                "controller.rb:3:5": func(*http.Request, flows.State) flows.Outcome {
+                    return flows.Outcome{Choice: "https://example.org"}
+                },
+            },
+        })
+        w := httptest.NewRecorder()
+        h.ServeHTTP(w, httptest.NewRequest("GET", "/go", nil))
+        expected := ""
+        if status == 303 {
+            expected = "https://example.org/cards/item-7"
+        }
+        if w.Code != status || w.Header().Get("Location") != expected {
+            t.Fatal(w.Code, w.Header())
+        }
+    }
+}
+GO
+(cd "$out/app" && go test -v -run '^TestMove$' .)
+```
+
+`TestMove` passes. The first value produces **303** with
+`Location: https://example.org/cards/item-7`. A slash in the second
+value gives **501** without a Location header.
+
+Check the `helper`, original argument, route, and `review_declarations`
+in the [response report](responses.md#reuse-a-rails-reply-in-go). A
+standard `_path` or `_url` helper can use a fixed path or one whole
+parameter. A parameter must come from a local variable, instance variable
+or simple call without arguments. Supply the authorized `to_param` value
+in the `segment` hook and configure the HTTP(S) origin in `origin`.
+The segment runs first. If you call a `route_redirect` directly, pass
+both `Segment` and `Origin` in `responses.Options`.
+
+Use standard URL generation at the site root. Helpers with `self` are
+accepted. If `default_url_options` only supplies a hash with `host`, `port`
+or `protocol`, implement those choices in `origin`. Verify the origin for
+both relative and absolute helpers. Check for overrides and changes
+outside the inspected files. Route defaults, format constraints, query
+strings, fragments, flash options, wildcards and multiple parameters are
+out of scope. Segments named after URL options, such as `:host` or
+`:anchor`, cannot supply a redirect value.
+Review any omitted or dynamic route declarations before binding.
 
 ## Check the limits
 

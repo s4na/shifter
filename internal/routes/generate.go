@@ -31,22 +31,35 @@ type routerFeatures struct {
 }
 
 func Inspect(direction, root string) (Report, error) {
+	registry, err := InspectRegistry(direction, root)
+	return registry.Report, err
+}
+
+// Registry keeps outbound Rails helpers out of the inbound router manifest.
+// Only partial application plans need them, never router round trips.
+type Registry struct {
+	Report
+	NamedPaths map[string]string `json:"named_paths,omitempty"`
+}
+
+func InspectRegistry(direction, root string) (Registry, error) {
 	if direction != "to-go" && direction != "to-rails" {
-		return Report{}, fmt.Errorf("to-go または to-rails を指定してください")
+		return Registry{}, fmt.Errorf("to-go または to-rails を指定してください")
 	}
-	source, generated, err := generatedRoutes(direction, root)
+	prev, generated, err := generatedRoutes(direction, root)
 	if generated || err != nil {
-		return source, err
+		return Registry{Report: prev}, err
 	}
+	var source Registry
 	if direction == "to-go" {
-		source, err = Rails(root)
+		source, err = railsRegistry(root)
 	} else {
-		source, err = Go(root)
+		source.Report, err = Go(root)
 	}
 	if err != nil {
-		return Report{}, err
+		return Registry{}, err
 	}
-	out := Report{Routes: []Route{}, Issues: append([]Issue{}, source.Issues...)}
+	out := Registry{Report: Report{Routes: []Route{}, Issues: append([]Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths}
 	for _, r := range source.Routes {
 		if !portable(r) {
 			out.Issues = append(out.Issues, Issue{File: r.File, Line: r.Line, Reason: "unsupported method or path for target router"})

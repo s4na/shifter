@@ -3,12 +3,13 @@
 class RailsReplies
   include Syntax
 
-  def read(files)
+  def read(files, named_paths)
+    @paths = named_paths || {}
     @responses, @issues = [], []
     index = ControllerIndex.new(files)
     index.each_controller do |controller, file, node|
       @file, @controller = file, controller
-      _, methods, visible, @review = index.lookup(controller)
+      _, methods, visible, @review, @defined = index.lookup(controller)
       start = @responses.length
       methods.each do |key, action|
         next unless visible[key] && !action.parameters && action.body
@@ -67,7 +68,7 @@ class RailsReplies
     when "head" then [204, 205, 304].include?(reply[:status]) || %i[html json text].include?(format)
     when "plain" then format == :text
     when "json" then format == :json
-    when "redirect" then format == :html
+    when "redirect", "route_redirect" then format == :html
     end
   end
 
@@ -103,13 +104,49 @@ class RailsReplies
   end
 
   def redirect_reply(args)
-    unless (1..2).cover?(args.size) && args.first.is_a?(Prism::StringNode)
-      raise Unsupported, "expected a fixed redirect path"
-    end
+    raise Unsupported, "expected a redirect path" unless (1..2).cover?(args.size)
     opts = args.size == 2 ? pairs(args.last, options: true) : {}
     code = opts.key?("status") ? status(opts.delete("status")) : 302
     raise Unsupported, "unsupported redirect options" unless opts.empty?
-    { kind: "redirect", status: code, value: utf8(args.first) }
+    target = args.first
+    return { kind: "redirect", status: code, value: utf8(target) } if target.is_a?(Prism::StringNode)
+    route_helper(target).merge(status: code)
+  end
+
+  # Use paths derived from declarations only. A dynamic argument needs
+  # an explicit hook for its authorized, already converted to_param value.
+  def route_helper(target)
+    args = arguments(target)
+    helper = target.name.to_s
+    match = helper.match(/\A([a-z]\w*)_(path|url)\z/)
+    path = match && @paths[match[1]]
+    if !local_call?(target) || !path || @defined.key?(helper) || !standard_path?
+      raise Unsupported, "expected a known named route without overrides"
+    end
+    if !path.include?(":")
+      raise Unsupported, "unexpected route helper arguments" unless args.empty?
+      return { kind: "redirect", helper:, value: path }
+    end
+    arg = single(args)
+    unless arg.is_a?(Prism::InstanceVariableReadNode) || arg.is_a?(Prism::LocalVariableReadNode) ||
+        (local_call?(arg) && !arg.arguments && !arg.block)
+      raise Unsupported, "expected a single route value"
+    end
+    { kind: "route_redirect", helper:, value: path }
+  end
+
+  # The caller supplies the origin. A custom path, query or mount point
+  # cannot be reproduced by that hook, so reject unknown URL defaults.
+  def standard_path?
+    return false if %w[url_for url_options default_url_options=].any? { |key| @defined.key?(key) }
+    @defined.fetch("default_url_options", []).all? do |method|
+      next false unless method.is_a?(Prism::DefNode) && !method.parameters
+      expr = single(statements(method.body))
+      if expr.is_a?(Prism::CallNode) && !expr.arguments && !expr.block && %i[compact compact_blank].include?(expr.name)
+        expr = expr.receiver
+      end
+      (pairs(expr, options: true).keys - %w[host port protocol]).empty?
+    end
   end
 
   def utf8(node)
@@ -119,4 +156,4 @@ class RailsReplies
   end
 end
 
-puts JSON.generate(RailsReplies.new.read(JSON.parse(STDIN.read)))
+puts JSON.generate(RailsReplies.new.read(*JSON.parse(STDIN.read)))

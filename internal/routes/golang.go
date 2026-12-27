@@ -202,14 +202,14 @@ func (g *goScan) receiver(x ast.Expr) string {
 	switch e := ast.Unparen(x).(type) {
 	case *ast.Ident:
 		obj := g.info.Uses[e]
+		if g.mutable[obj] {
+			return ""
+		}
 		if name, ok := g.receivers[obj]; ok {
 			return name
 		}
 		if pkg, ok := obj.(*types.PkgName); ok {
 			return pkg.Imported().Path()
-		}
-		if g.mutable[obj] {
-			return ""
 		}
 		if obj != nil {
 			return fmt.Sprintf("%d", obj.Pos())
@@ -254,7 +254,44 @@ func (g *goScan) literal(x ast.Expr, env goStrings) (string, bool) {
 	return "", false
 }
 
+// Retain candidates after a guard for explicit partial generation only.
+// One issue at the first exit covers all later registrations in this function.
+// Returns inside handler literals belong to a separate control flow.
+func (g *goScan) checkExits(fn *ast.FuncDecl) {
+	var exit ast.Node
+	warned := false
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if warned {
+			return false
+		}
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			if exit == nil {
+				exit = n
+			}
+		case *ast.BranchStmt:
+			if exit == nil && n.Tok == token.GOTO {
+				exit = n
+			}
+		case *ast.CallExpr:
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "panic" && exit == nil {
+				exit = n
+			}
+			if exit != nil && n.Pos() > exit.End() && (registration(n) || g.helpers[g.called(n)] != nil) {
+				g.issue(exit, "early exit can skip subsequent registrations in this function")
+				warned = true
+			}
+		}
+		return true
+	})
+}
+
 func (g *goScan) walk(fn *ast.FuncDecl, env goStrings) {
+	if _, seen := g.active[fn]; !seen {
+		g.checkExits(fn)
+	}
 	if g.active[fn] {
 		g.issue(fn, "recursive registration call")
 		return

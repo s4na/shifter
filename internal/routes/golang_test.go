@@ -160,3 +160,38 @@ func extra(mux *ordered) { mux.Handle("GET /notes/featured", featured) }
 		t.Fatalf("%v %+v", err, r)
 	}
 }
+
+func TestGoGuardBeforeRegistration(t *testing.T) {
+	for _, guard := range []string{"if disabled { return }", "switch mode { case 2: return }", "if invalid { panic(err) }"} {
+		dir := t.TempDir()
+		goSource(t, dir, "site.go", `package site
+func Setup(m *Mux) {
+	m.HandleFunc("GET /open", func() { return })
+	`+guard+`
+	add(m)
+	m.HandleFunc("GET /later", page)
+}
+func add(m *Mux) { m.HandleFunc("GET /preview", page) }
+`)
+		r, err := Go(dir)
+		if err != nil || len(r.Routes) != 3 || len(r.Issues) != 1 || r.Issues[0].Line != 4 {
+			t.Fatalf("%s: %v %+v", guard, err, r)
+		}
+	}
+}
+
+func TestGoMutableHelperReceiver(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "site.go", `package site
+func Setup(a,b *Mux) { add(a,b) }
+func add(m,other *Mux) {
+	m.HandleFunc("GET /north", page)
+	m = other
+	m.HandleFunc("GET /south", page)
+}
+`)
+	r, err := Go(dir)
+	if err != nil || len(r.Routes) != 2 || len(r.Issues) == 0 {
+		t.Fatalf("%v %+v", err, r)
+	}
+}

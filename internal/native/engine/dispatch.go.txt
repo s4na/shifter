@@ -28,6 +28,14 @@ type definition struct {
 	public bool
 	body   method
 }
+
+// Unsupported translations must escape Ruby rescue handlers.
+func supported(ok bool) {
+	if !ok {
+		panic("unsupported operation")
+	}
+}
+
 type failure string
 type rescueHandler struct {
 	owner   string
@@ -38,25 +46,26 @@ type rescueHandler struct {
 // Each request has its own controller, transaction, class variables and
 // lazily initialized constants. Only the connection pool crosses requests.
 type vm struct {
-	db         *sql.DB
-	ctx        context.Context
-	tx         *sql.Tx
-	dialect    string
-	models     map[string]*modelSpec
-	parents    map[string]string
-	methods    map[key]definition
-	constants  map[string]func(*frame) any
-	values     map[string]any
-	loading    map[string]bool
-	attributes map[key]any
-	callbacks  map[string][]callback
-	handlers   map[string][]rescueHandler
-	req        *http.Request
-	paths      []string
-	headers    http.Header
-	status     int
-	body       string
-	depth      int
+	db                 *sql.DB
+	ctx                context.Context
+	tx                 *sql.Tx
+	dialect            string
+	models             map[string]*modelSpec
+	parents            map[string]string
+	methods            map[key]definition
+	constants          map[string]func(*frame) any
+	values             map[string]any
+	loading            map[string]bool
+	attributes         map[key]any
+	callbacks          map[string][]callback
+	handlers           map[string][]rescueHandler
+	req                *http.Request
+	paths              []string
+	controller, action string
+	headers            http.Header
+	status             int
+	body               string
+	depth              int
 }
 
 func runtimeFor(db *sql.DB, dialect string, r *http.Request) *vm {
@@ -119,7 +128,8 @@ func (c *frame) constant(name string) any {
 			}
 			v.loading[full] = true
 			defer delete(v.loading, full)
-			val := init(&frame{v, klass(owner), owner})
+			declaredBy := full[:strings.LastIndex(full, "::")]
+			val := init(&frame{v, klass(declaredBy), declaredBy})
 			v.values[full] = val
 			return val
 		}
@@ -230,7 +240,7 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 	defer func() { v.depth-- }()
 	if f, def := c.lookup(recv, name); f != nil {
 		if !implicit && !def.public && recv != c.self {
-			raise("NoMethodError")
+			supported(false)
 		}
 		return def.body(f, args)
 	}
@@ -279,6 +289,8 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		if x, ok := c.record(recv, name, args, b); ok {
 			return x
 		}
+	case parameters:
+		return recv.(parameters).read(name, args, b)
 	case requestView, responseView, bodyView:
 		return v.web(recv, name, args)
 	}
@@ -288,6 +300,6 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 	if x, ok := c.primitive(recv, name, args, b); ok {
 		return x
 	}
-	raise("NoMethodError")
+	supported(false)
 	return nil
 }

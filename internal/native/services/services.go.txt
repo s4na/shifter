@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ type httpReply struct {
 func endpointURI(raw string) *url.URL {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		raise("ArgumentError")
+		supported(false)
 	}
 	return u
 }
@@ -37,7 +38,7 @@ func checkAddress(address string) {
 			return
 		}
 	}
-	raise("NetworkDisabled")
+	supported(false)
 }
 func seconds(val any) time.Duration {
 	if val == nil {
@@ -45,19 +46,33 @@ func seconds(val any) time.Duration {
 	}
 	n, ok := val.(int64)
 	if !ok || n < 1 || n > 60 {
-		raise("ArgumentError")
+		supported(false)
 	}
 	return time.Duration(n) * time.Second
 }
+func options(x any, allowed ...sym) *dict {
+	opts, ok := x.(*dict)
+	supported(ok)
+	for _, k := range opts.Keys {
+		key, ok := k.(sym)
+		supported(ok && slices.Contains(allowed, key))
+	}
+	return opts
+}
+
 func (c *frame) service(recv any, name string, args []any, b block) (any, bool) {
 	switch x := recv.(type) {
 	case klass:
 		switch x {
 		case "ENV":
 			if name == "fetch" || name == "[]" {
+				supported(len(args) == 1 || len(args) == 2 && name == "fetch" && b == nil)
 				value, found := os.LookupEnv(args[0].(string))
 				if found {
 					return value, true
+				}
+				if name == "fetch" && b != nil {
+					return b(args[0]), true
 				}
 				if name == "fetch" && len(args) == 1 {
 					raise("KeyError")
@@ -71,14 +86,17 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 			}
 		case "Redis":
 			if name == "new" {
-				return newCache(args[0].(*dict)), true
+				supported(len(args) == 1 && b == nil)
+				return newCache(options(args[0], "url", "timeout")), true
 			}
 		case "Net::HTTP":
 			if name == "start" && b != nil {
+				supported(len(args) == 2 || len(args) == 3)
 				address := net.JoinHostPort(args[0].(string), str(args[1]))
 				checkAddress(address)
 				timeout := 5 * time.Second
-				if opts, ok := arg(args, 2).(*dict); ok {
+				if len(args) == 3 {
+					opts := options(args[2], "open_timeout", "read_timeout", "write_timeout")
 					timeout = 0
 					for _, key := range []sym{"open_timeout", "read_timeout", "write_timeout"} {
 						timeout += seconds(opts.Data[key])
@@ -99,12 +117,13 @@ func (c *frame) service(recv any, name string, args []any, b block) (any, bool) 
 			}
 			port, err := strconv.ParseInt(x.Port(), 10, 32)
 			if err != nil {
-				raise("ArgumentError")
+				supported(false)
 			}
 			return port, true
 		}
 	case httpSession:
 		if name == "post" {
+			supported((len(args) == 2 || len(args) == 3) && b == nil)
 			return x.post(c.v.ctx, args), true
 		}
 	case httpReply:
@@ -134,13 +153,14 @@ const responseLimit = 8 << 20
 func (s httpSession) post(ctx context.Context, args []any) httpReply {
 	path := args[0].(string)
 	if !strings.HasPrefix(path, "/") {
-		raise("ArgumentError")
+		supported(false)
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://"+s.authority+path, bytes.NewBufferString(args[1].(string)))
 	if err != nil || req.URL.Host != s.authority || req.URL.User != nil {
-		raise("ArgumentError")
+		supported(false)
 	}
-	if headers, ok := arg(args, 2).(*dict); ok {
+	if len(args) == 3 {
+		headers := args[2].(*dict)
 		for _, k := range headers.Keys {
 			req.Header.Set(str(k), str(headers.Data[k]))
 		}

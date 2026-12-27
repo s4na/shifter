@@ -3,9 +3,10 @@ package main
 type list []any
 
 type dict struct {
-	Keys   []any
-	Data   map[any]any
-	frozen bool
+	Keys        []any
+	Data        map[any]any
+	frozen      bool
+	indifferent bool
 }
 
 func array(items ...any) *list {
@@ -25,7 +26,14 @@ func hash(pairs ...any) *dict {
 }
 
 // Replacing a key retains its original position. Strings and symbols differ.
+func (d *dict) key(k any) any {
+	if value, ok := k.(sym); ok && d.indifferent {
+		return string(value)
+	}
+	return k
+}
 func (d *dict) Put(k, v any) {
+	k = d.key(k)
 	if d.frozen {
 		raise("FrozenError")
 	}
@@ -69,7 +77,7 @@ func valueDig(value any, args []any) any {
 	for _, k := range args {
 		switch v := value.(type) {
 		case *dict:
-			value = v.Data[k]
+			value = v.Data[v.key(k)]
 		case *list:
 			value, _ = listValue(v, k)
 		case nil:
@@ -82,7 +90,7 @@ func valueDig(value any, args []any) any {
 }
 
 func dictCall(d *dict, name string, args []any, b block) (any, bool) {
-	key := arg(args, 0)
+	key := d.key(arg(args, 0))
 	switch name {
 	case "freeze":
 		d.frozen = true
@@ -109,7 +117,9 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 		return len(d.Keys) == 0, true
 	case "slice":
 		out := hash()
+		out.indifferent = d.indifferent
 		for _, k := range args {
+			k = d.key(k)
 			if v, found := d.Data[k]; found {
 				out.Put(k, v)
 			}
@@ -117,6 +127,7 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 		return out, true
 	case "merge":
 		out := hash()
+		out.indifferent = d.indifferent
 		for _, src := range append([]any{d}, args...) {
 			other, ok := src.(*dict)
 			if !ok {
@@ -154,6 +165,9 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 	case "empty?":
 		return len(*values) == 0, true
 	case "include?", "any?":
+		if name == "any?" && len(args) != 0 || name == "include?" && len(args) != 1 {
+			return nil, false
+		}
 		for _, x := range *values {
 			if name == "include?" && valueEqual(x, key, 0) {
 				return true, true

@@ -80,6 +80,7 @@ func CompileServer(files map[string]string, cfg startup.Config, roots ...model.K
 		callback := w.function(decl.Recv, decl.Type, decl.Body)
 		w.line(ruby("register", quote(key.Owner), quote(key.Name), callback))
 	}
+	w.CheckWriterPromotion()
 	code := p.Descriptors() + "@globals = {}\n" + w.globals.String() + w.body.String()
 	code = strings.ReplaceAll(strings.TrimSuffix(code, "\n"), "\n", "\n    ")
 	return "class ShiftedProgram\n  def initialize_types\n    " + code + "\n  end\nend\n" + w.TemplateRuntime(), nil

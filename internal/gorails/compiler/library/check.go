@@ -10,7 +10,7 @@ import (
 )
 
 func New(p *model.Program, cfg startup.Config) *Policy {
-	return &Policy{p, cfg, map[ast.Node]bool{}}
+	return &Policy{Program: p, Config: cfg, allowed: map[ast.Node]bool{}}
 }
 
 // Only the exact statements approved by startup.Prepare may configure the

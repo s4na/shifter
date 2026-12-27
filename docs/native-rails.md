@@ -92,6 +92,9 @@ Other initialization effects are unsupported.
   its text. Treat it as private. Text fields have no HTML or shell escaping.
 - A wrapper can embed `http.ResponseWriter` directly. The generated code
   delegates writes through the wrapper and stops rendering on a write error.
+  For `io.WriteString`, Shifter checks the receiver and signature, including
+  local type aliases. It rejects other embedded fields in reachable structs
+  when it cannot rule out a promoted string writer.
   It derives `RemoteAddr` from Rack's peer address and optional peer port.
   A missing port can change the outcome of `net.SplitHostPort`.
 - Use `slog.Info` or `slog.Error` with literal keys and scalar values.

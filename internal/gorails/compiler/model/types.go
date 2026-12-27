@@ -265,3 +265,15 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 func (p *Program) CopyByValue(typ string) bool {
 	return p.Named[typ] != nil || strings.HasPrefix(typ, "@struct")
 }
+
+// EachStruct visits only types reached by the emitter, including anonymous values.
+func (p *Program) EachStruct(visit func(*ast.StructType)) {
+	for name := range p.types {
+		if st, ok := p.Named[name].(*ast.StructType); ok {
+			visit(st)
+		}
+	}
+	for st := range p.anonymous {
+		visit(st)
+	}
+}

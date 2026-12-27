@@ -26,6 +26,7 @@ type Program struct {
 	Functions     map[Key]*ast.FuncDecl
 	Values        map[string]*ast.ValueSpec
 	Named         map[string]ast.Expr
+	Aliases       map[string]bool
 	Roots         []Key
 	imports       map[*ast.Ident]string
 	locals        map[*ast.Object]string
@@ -40,7 +41,7 @@ func (p *Program) Reject(n ast.Node, reason string) {
 
 func Parse(files map[string]string) *Program {
 	p := &Program{
-		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{},
+		Files: token.NewFileSet(), Functions: map[Key]*ast.FuncDecl{}, Values: map[string]*ast.ValueSpec{}, Named: map[string]ast.Expr{}, Aliases: map[string]bool{},
 		imports: map[*ast.Ident]string{}, locals: map[*ast.Object]string{}, types: schema.Table{}, anonymous: map[*ast.StructType]string{},
 	}
 	var pkg string
@@ -68,6 +69,7 @@ func Parse(files map[string]string) *Program {
 							p.Reject(spec, "duplicate type")
 						}
 						p.Named[spec.Name.Name] = spec.Type
+						p.Aliases[spec.Name.Name] = spec.Assign.IsValid()
 					case *ast.ValueSpec:
 						for _, id := range spec.Names {
 							if id.Name == "_" {

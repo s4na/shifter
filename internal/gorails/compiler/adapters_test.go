@@ -44,3 +44,17 @@ func read(w http.ResponseWriter,r *http.Request){`
 		t.Fatal("accepted a look-alike library")
 	}
 }
+
+func TestDoNotSkipPromotedStringWrites(t *testing.T) {
+	const source = `package main
+import ("net/http";"io")
+type Label struct{ dst http.ResponseWriter }
+func (x Label) WriteString(s string)(int,error){return x.dst.Write([]byte("label "+s))}
+type Envelope struct{ http.ResponseWriter; Label }
+func main(){http.HandleFunc("GET /read", func(w http.ResponseWriter, r *http.Request){
+ io.WriteString(Envelope{w,Label{w}},"go")
+})}`
+	if _, err := Compile(map[string]string{"entry.go": source}); err == nil || !strings.Contains(err.Error(), "embedded string writer") {
+		t.Fatalf("unsafe promotion: %v", err)
+	}
+}

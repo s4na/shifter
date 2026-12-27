@@ -18,8 +18,15 @@ type Paper struct{ http.ResponseWriter }
 func (p *Paper) WriteString(text string) (int,error){return p.Write([]byte("ptr"+text))}
 type Fold struct{ http.ResponseWriter }
 func (f Fold) WriteString(text string){ f.Write([]byte("wrong")) }
+type Word = string
+type More = Word
+type Code = int
+type Status = error
+type Other string
+type Card struct{ http.ResponseWriter }
+func (t Card) WriteString(text Other) (int,error){return t.Write([]byte("wrong"))}
 type Tag struct{ http.ResponseWriter }
-func (t Tag) WriteString(text string) (int,error){return t.Write([]byte("tag"+text))}
+func (t Tag) WriteString(text More) (Code,Status){return t.Write([]byte("tag"+text))}
 type Stamp struct{ http.ResponseWriter; Count int }
 func (s Stamp) Header() http.Header {
  s.Count = 100
@@ -50,6 +57,7 @@ func draw(w http.ResponseWriter) int {
  io.WriteString(Fold{w}, "-c")
  io.WriteString(Tag{w}, "-d")
  io.WriteString(&Tag{w}, "-e")
+ io.WriteString(Card{w},"-z")
  return s.Count
 }
 func mount() { http.HandleFunc("GET /stamp", func(w http.ResponseWriter, r *http.Request){ draw(w) }) }`})
@@ -65,7 +73,7 @@ raise [response, count].inspect unless response.status == 401 && count == 6
 expected = {"X-Stamp" => ["round"], "Content-Type" => ["text/plain; charset=utf-8"],
             "X-Content-Type-Options" => ["nosniff"]}
 raise response.sent.inspect unless response.sent == expected
-raise response.body.string.inspect unless response.body.string == "empty\nab 3\nn=4雪7\n@end-aptr-b-ctag-dtag-e".b
+raise response.body.string.inspect unless response.body.string == "empty\nab 3\nn=4雪7\n@end-aptr-b-ctag-dtag-e-z".b
 
 blocked = ShiftedProgram::Response.new(204, ShiftedProgram::Headers.new, StringIO.new("".b), nil)
 stamp = app.new_reference("Stamp", app.literal("Stamp", [["ResponseWriter", blocked]]))

@@ -11,8 +11,9 @@ import (
 
 type Policy struct {
 	*model.Program
-	Config  startup.Config
-	allowed map[ast.Node]bool
+	Config      startup.Config
+	allowed     map[ast.Node]bool
+	stringWrite *ast.CallExpr
 }
 
 // Keep direct calls and values in sync with the generated program. In
@@ -49,6 +50,9 @@ func (p *Policy) CheckPackageValue(pkg string, n *ast.SelectorExpr) {
 }
 
 func (p *Policy) CheckPackageCall(pkg, name string, c *ast.CallExpr) {
+	if pkg == "io" && name == "WriteString" {
+		p.stringWrite = c
+	}
 	if p.allowed[c] || slices.Contains(packageFunctions[pkg], name) {
 		return
 	}

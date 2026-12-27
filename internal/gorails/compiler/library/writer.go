@@ -19,10 +19,45 @@ func (p *Policy) matches(fields *ast.FieldList, expected ...string) bool {
 		return false
 	}
 	for i, field := range fields.List {
-		id, ok := ast.Unparen(field.Type).(*ast.Ident)
+		typ := field.Type
+		seen := map[string]bool{}
+		for {
+			id, ok := ast.Unparen(typ).(*ast.Ident)
+			if !ok || !p.Aliases[id.Name] {
+				break
+			}
+			if seen[id.Name] {
+				p.Reject(field, "cyclic type alias")
+			}
+			seen[id.Name] = true
+			typ = p.Named[id.Name]
+		}
+		if _, unknown := ast.Unparen(typ).(*ast.SelectorExpr); unknown {
+			p.Reject(field, "unknown string writer signature")
+		}
+		id, ok := ast.Unparen(typ).(*ast.Ident)
 		if !ok || id.Name != expected[i] || p.Named[id.Name] != nil {
 			return false
 		}
 	}
 	return true
+}
+
+// Embedded concrete writers can promote methods through several paths.
+// Until the receiver is unambiguous, do not fall back to a raw byte write.
+func (p *Policy) CheckWriterPromotion() {
+	if p.stringWrite == nil {
+		return
+	}
+	p.EachStruct(func(st *ast.StructType) {
+		for _, field := range st.Fields.List {
+			if len(field.Names) != 0 {
+				continue
+			}
+			sel, ok := ast.Unparen(field.Type).(*ast.SelectorExpr)
+			if !ok || p.Package(sel.X, true) != "http" || sel.Sel.Name != "ResponseWriter" {
+				p.Reject(p.stringWrite, "unsupported embedded string writer")
+			}
+		}
+	})
 }

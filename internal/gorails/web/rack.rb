@@ -51,8 +51,11 @@ class ShiftedProgram
         raise Unsupported
       end
     end
-    instance = zero(owner)
     fields = @types.fetch(owner)
+    # A single SHIFTER_DATABASE cannot distinguish multiple database fields.
+    raise Unsupported if fields.count { |_, type,| type == "*sql.DB" } > 1
+
+    instance = zero(owner)
     fields.each do |field, type, _, _|
       case type
       when "*sql.DB", "*redis.Client", "*http.Client"

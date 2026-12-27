@@ -13,11 +13,12 @@ import (
 func checkWeb(t *testing.T, test string) {
 	t.Helper()
 	web := Files()
+	lib := stdlib.Files()
 	cmd := exec.CommandContext(t.Context(), "ruby", "-")
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = bytes.NewReader(bytes.Join([][]byte{
 		values.Files()["values.rb"], program.Files()["dispatch.rb"],
-		stdlib.Files()["adapters.rb"],
+		lib["adapters.rb"], lib["database.rb"],
 		web["lib/rack.rb"], web["lib/http.rb"], []byte(test),
 	}, []byte("\n")))
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -58,5 +59,29 @@ end
 res = response.call
 raise unless app.call(res, "Write", nil) == [0, nil] && res.status == 200
 raise unless app.call(res, "Write", "x".b) == [1, nil] && res.body.string == "x"
+`)
+}
+
+func TestFactoryDatabaseCount(t *testing.T) {
+	checkWeb(t, `
+class ShiftedProgram
+  FACTORY = ["Store", "routes"]
+  FIELDS = [["primary", "*sql.DB", nil, false]]
+
+  def initialize_types
+    @types["Store"] = FIELDS
+    register("Store", "routes", ->(store) {
+      raise unless get(store, "primary").is_a?(Database)
+      Mux.new
+    })
+  end
+end
+raise unless ShiftedProgram.new.build_mux.is_a?(ShiftedProgram::Mux)
+ShiftedProgram::FIELDS << ["archive", "*sql.DB", nil, false]
+begin
+  ShiftedProgram.new.build_mux
+  raise "two database fields share one database setting"
+rescue ShiftedProgram::Unsupported
+end
 `)
 }

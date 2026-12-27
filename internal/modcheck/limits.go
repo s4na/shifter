@@ -41,6 +41,9 @@ func (l Limits) Check(base, current Report) []string {
 	for _, m := range current.Modules {
 		previous := baseline[m.Name]
 		check(m.Name, "module lines", m.Lines, previous.Lines, l.ModuleLines)
+		if len(m.Embedded) > 0 {
+			check(m.Name, "lines including embedded sources", m.WithEmbedded, max(previous.Lines, previous.WithEmbedded), l.ModuleLines)
+		}
 		check(m.Name, "direct dependencies", len(m.Imports), len(previous.Imports), l.Imports)
 	}
 	for _, edge := range current.Cycles {

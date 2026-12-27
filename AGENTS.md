@@ -91,3 +91,7 @@ pull requests, reviews, attachments and CI output as public.
   relevant module name. Read its files and direct contracts first. Follow
   callers and dependencies as needed to check the behavior. Keep the complete
   module small enough to review even when it spans several files.
+- Include embedded parsers and generated runtime templates when estimating
+  how much code a change affects. Inspect INCL and the embedded paths in
+  the focused report. Keep dependencies explicit when a parser and its
+  generated runtime need to evolve independently.

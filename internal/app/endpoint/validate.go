@@ -21,6 +21,9 @@ func (e Spec) Validate() error {
 			return fmt.Errorf("expected missing parent response")
 		}
 	}
+	if e.Kind != GoCalculation && e.Calculation != nil {
+		return fmt.Errorf("unexpected calculation")
+	}
 	if e.Kind != GoJSONObject && e.JSONObject != nil {
 		return fmt.Errorf("unexpected Go JSON object")
 	}
@@ -43,12 +46,8 @@ func (e Spec) Validate() error {
 		return validateHealth(e)
 	case "write":
 		return validateWrite(e)
-	case GoJSONObject:
-		if !e.JSONObject.Valid() || e.Status == 204 || e.Status == 205 || e.Status == 304 ||
-			e.ContentType == "" || e.Body != nil || e.SQL != "" || len(e.Fields)+len(e.Args) != 0 ||
-			e.Missing != nil || e.MissingStatus != 0 || e.Failure != nil || e.FailureStatus != 0 {
-			return fmt.Errorf("invalid Go JSON object")
-		}
+	case GoCalculation, GoJSONObject:
+		return e.validateJSONObject()
 	case "json", "empty":
 	case "text":
 		if _, ok := e.Body.(string); !ok {
@@ -94,6 +93,25 @@ func (e Spec) Validate() error {
 		}
 	default:
 		return fmt.Errorf("unsupported response kind")
+	}
+	return nil
+}
+
+func (e Spec) validateJSONObject() error {
+	if e.Kind == GoCalculation {
+		if e.Route.Method != "GET" || len(e.PathChecks) != 1 {
+			return fmt.Errorf("expected one checked integer on a GET route")
+		}
+		if _, err := e.Calculation.Expressions(false); err != nil {
+			return err
+		}
+	} else if !e.JSONObject.Valid() {
+		return fmt.Errorf("invalid Go JSON object")
+	}
+	if e.Status == 204 || e.Status == 205 || e.Status == 304 ||
+		e.ContentType == "" || e.Body != nil || e.SQL != "" || len(e.Fields)+len(e.Args) != 0 ||
+		e.Missing != nil || e.MissingStatus != 0 || e.Failure != nil || e.FailureStatus != 0 {
+		return fmt.Errorf("invalid Go JSON object")
 	}
 	return nil
 }

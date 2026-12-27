@@ -287,7 +287,12 @@ func TestRouterInitializer(t *testing.T) {
 		routes, issues int
 	}{
 		{"var mux = setup()", 1, 0},
+		{"var mux = func() *Mux { return setup() }()", 1, 0},
+		{"var mux = (func() *Mux { if enabled {return setup()};return nil })()", 0, 2},
+		{"var mux = func() *Mux { return func() *Mux { return setup() }() }()", 1, 0},
+		{`var mux = func(path string) *Mux { m:=new(Mux);m.HandleFunc(path,page);return m }("GET /preview"); var f=setup`, 1, 1},
 		{"var mux = identity(setup())", 1, 0},
+		{"var size = unsafe.Sizeof(setup())", 0, 1},
 		{"var muxes = []*Mux{setup()}", 1, 0},
 		{"var maybe = enabled && setup() != nil", 0, 1},
 		{"var mux = (setup() != nil) || enabled", 1, 0},

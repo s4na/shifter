@@ -9,7 +9,8 @@ Rack entry point and runtime adapters. The result runs without Go.
 
 Use [the dry run](native.md#find-blockers-before-writing-files) with
 `native --audit to-rails` and the package directory to inspect startup
-and registration problems without creating a Rails project.
+and registration problems, including the referenced handler declarations,
+without creating a Rails project.
 
 ## Try three routes
 
@@ -137,6 +138,26 @@ stops request handling. Keep credentials out of the source and logs.
   Redis GET and SET, and net/http. Check SQL dialects, key constraints,
   deadlines, external call order and retries separately. The compiler
   does not migrate the database, configuration or startup side effects.
+
+## Arrays, integers and redirects
+
+- For fixed arrays, use decimal literal lengths and literal keys. A value
+  can have up to 4,096 slots after expanding nested arrays and struct fields,
+  with a depth limit of 32. A pointer or slice takes one slot. Assignments
+  copy the array, retaining references inside it. Slicing, array conversions,
+  array keys in maps and taking `len` or `range` on array pointers are unsupported.
+- `strconv.ParseInt` accepts base 0 (including Go prefixes and separators)
+  or 2–36, and widths 1–64 or 0 for 64 bits. Overflow returns the nearest
+  limit and an error. Check the error against nil or call `Error()`.
+  Unicode versions can affect its text. Inspecting `NumError` fields and
+  matching error categories are unsupported. `strconv.FormatInt` accepts
+  bases 2–36.
+- `http.Redirect` supports 301, 302, 303, 307 and 308 with relative paths,
+  absolute paths or lowercase HTTP(S) schemes and simple ASCII hosts.
+  The generated server sets the Location header without following it.
+  Unsupported values, including network-path references, credentials,
+  IPv6 hosts, spaces, control characters, backslashes or malformed percent
+  escapes, can fail at runtime with HTTP 500.
 
 ## Limits
 

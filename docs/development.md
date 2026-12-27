@@ -106,6 +106,9 @@ Other cases hide a failed action in the audit and empty the schema file.
 Two more remove checks for missing keywords and unsupported case patterns.
 The HTML checks allow a POST, drop available views from the audit and
 disable escaping, one change per run.
+The Go audit checks detect leaked compiler state, missing method references
+and failures classified as unchecked. Other cases drop array copies,
+disable HTML escaping in redirects and return zero on integer overflow.
 
 Expect `killed` for each case. This means the expected assertion failed.
 `survived` means the test still passed. An `invalid_` result means the

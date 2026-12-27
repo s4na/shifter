@@ -44,8 +44,11 @@ expects literal method and path registrations on one ServeMux, with no
 conditional registration, ambiguous patterns or startup mutations. A
 zero-argument factory can return the mux directly. A wrapper can return
 a handler closure. A simple main can register handlers and pass its mux
-to ListenAndServe. Unsupported declarations and unverified handoffs fail
-with status 1. Use a new output directory outside the source.
+to ListenAndServe. A separate main must finish with a direct call to
+ListenAndServe, optionally inside log.Fatal. Server aliases, context
+callbacks and multiple database fields on the receiver are unsupported.
+Unverified handoffs and unsupported declarations fail with status 1.
+Use a new output directory outside the source.
 
 Check `config/routes.rb`, `lib/actions.rb` and `routes.json`. At runtime
 the generated program checks the order and names of all registrations

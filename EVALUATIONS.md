@@ -10,7 +10,7 @@
 
 ## 両方向の生成物を同じ入力で比べた結果
 
-[Shifter](https://github.com/s4na/shifter/tree/3f6e5b10a9222e0b9c0d868d0918ef358a36e137) で、[同じデモの Go 版と Rails 版](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo) をそれぞれ [Rails](docs/native-rails.ja.md) と [Go](docs/native.ja.md) に変換しました。両方とも全 11 経路を生成し、処理の手書きは不要でした。[Equivalence](https://github.com/s4na/equivalence/tree/3f5d590e7eb471e0b8e43aaf2a16dc0a602d98f3) で再生成したところ、生成した Rails の 20 ファイルと Go の 19 ファイルがそれぞれ一致しました。
+[Shifter](https://github.com/s4na/shifter/tree/1ce5dc7be5921d2224cb54c18946ef9fb1933734) で、[同じデモの Go 版と Rails 版](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo) をそれぞれ [Rails](docs/native-rails.ja.md) と [Go](docs/native.ja.md) に変換しました。両方とも全 11 経路を生成し、処理の手書きは不要でした。[Equivalence](https://github.com/s4na/equivalence/tree/702e222f09adda68cf6964b35a3b8a83905c258b) で再生成したところ、生成した Rails と Go の各 20 ファイルがそれぞれ一致しました。
 
 生成した両サーバーに同じ順で 69 件のリクエストを送りました。ステータス、JSON 本文、キャッシュの状態を示すヘッダーは 69 件、各リクエスト直後の SQLite の保存値も 69 件すべて一致しました。比較用の記録でステータスと保存値を各 1 件変更し、別の 1 件で本文を取り除くと、HTTP 2 件、SQLite 1 件の差を検出しました。
 

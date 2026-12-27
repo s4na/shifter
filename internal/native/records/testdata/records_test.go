@@ -28,6 +28,7 @@ type vm struct {
 	tx      *sql.Tx
 	dialect string
 	models  map[string]*modelSpec
+	readers map[string]func(*object) any
 }
 
 func arg(args []any, i int) any {
@@ -40,6 +41,12 @@ func raise(name string) { panic(name) }
 func (v *vm) matches(err any, names []string) bool {
 	name, ok := err.(string)
 	return ok && slices.Contains(names, name)
+}
+func (c *frame) send(x any, name string, args []any, b block) any {
+	if override := c.v.readers[name]; override != nil {
+		return override(x.(*object))
+	}
+	return c.call(x, name, args...)
 }
 func (c *frame) call(x any, name string, args ...any) any {
 	value, ok := c.record(x, name, args, nil)
@@ -380,4 +387,32 @@ func TestUpdateNeedsOneMatchingPrimaryKey(t *testing.T) {
 		expect(t, dbError, func() { c.call(row, "update!", hash("note", "changed")) })
 		equal(t, c.call(c.call(klass(table), "order", "slot"), "pluck", "note"), array("first", "second"))
 	}
+}
+
+func TestRecordProjectionsUseReaders(t *testing.T) {
+	c := fixture(t)
+	room := klass("Room")
+	q := c.call(room, "where", hash("number", int64(4)))
+	x := c.call(q, "first").(*object)
+	x.attrs.Put("@cache", "internal")
+	reads := 0
+	c.v.readers = map[string]func(*object) any{
+		"label":  func(row *object) any { reads++; return "public" },
+		"lights": func(row *object) any { t.Fatal("dispatched an association"); return nil },
+		"clear":  func(row *object) any { t.Fatal("dispatched a non-column method"); return nil },
+	}
+	equal(t, c.call(x, "[]", "label"), "arch")
+	equal(t, jsonText(c.call(x, "slice", sym("lit"), sym("label"))), `{"lit":true,"label":"public"}`)
+	opts := hash(sym("only"), array(sym("lit"), sym("label"), sym("label"), "@cache", "clear", "lights"))
+	for _, collection := range []any{q, array(x)} {
+		equal(t, jsonText(c.call(collection, "as_json", opts)), `[{"lit":true,"label":"public"}]`)
+	}
+	equal(t, jsonText(c.projectRecord(x, x.attrs.Keys, true)), `{"number":4,"label":"public","lit":true}`)
+	equal(t, reads, 4)
+	for _, key := range []string{"clear", "lights", "@cache"} {
+		expect(t, dbError, func() { c.call(x, "slice", key) })
+	}
+	c.v.readers["label"] = func(*object) any { raise("RuntimeError"); return nil }
+	expect(t, "RuntimeError", func() { c.call(x, "slice", "label") })
+	expect(t, "RuntimeError", func() { c.call(q, "as_json", opts) })
 }

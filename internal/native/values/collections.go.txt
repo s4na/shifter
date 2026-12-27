@@ -229,36 +229,6 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 			total = n.(int64)
 		}
 		return total, true
-	case "as_json":
-		return listJSON(values, args)
 	}
 	return nil, false
-}
-
-// Limit record attributes before encoding. Do not expose the rest of a row.
-func listJSON(values *list, args []any) (any, bool) {
-	options, ok := arg(args, 0).(*dict)
-	if !ok || len(options.Keys) != 1 {
-		return nil, false
-	}
-	only, ok := options.Data[sym("only")].(*list)
-	if !ok {
-		return nil, false
-	}
-	out := array()
-	for _, x := range *values {
-		row, ok := x.(*object)
-		if !ok {
-			raise("TypeError")
-		}
-		item := hash()
-		for _, field := range *only {
-			key := str(field)
-			if val, found := row.attrs.Data[key]; found {
-				item.Put(key, val)
-			}
-		}
-		*out = append(*out, item)
-	}
-	return out, true
 }

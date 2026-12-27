@@ -85,3 +85,24 @@ end`, r)
 		t.Fatal(steps)
 	}
 }
+
+func TestDirectResponseChangesInvalidateFixedReplies(t *testing.T) {
+	r := routes.Route{Method: "GET", Path: "/notes", Target: "notes#index"}
+	report := analyze(t, `class NotesController < ActionController::API
+  def index
+    self.content_type = "application/json"
+    lookup
+    render plain: "found"
+  rescue Missing
+    render plain: "missing", status: 404
+  end
+end`, r)
+	if len(report.Flows) != 1 || len(report.Flows[0].Rescues) != 1 {
+		t.Fatal(report)
+	}
+	f := report.Flows[0]
+	if len(f.Steps) != 3 || f.Steps[2].Op != "finish" ||
+		len(f.Rescues[0].Steps) != 1 || f.Rescues[0].Steps[0].Op != "finish" {
+		t.Fatal(f)
+	}
+}

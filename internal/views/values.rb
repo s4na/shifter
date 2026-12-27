@@ -21,9 +21,10 @@ module Values
     when Prism::AndNode
       { op: "and", path: lookup(node.left), item: value(node.right) }
     when Prism::IfNode
-      require_shape(!node.if_keyword_loc && node.subsequent.is_a?(Prism::ElseNode))
+      alternative = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
+      require_shape(!node.if_keyword_loc && alternative.is_a?(Prism::ElseNode))
       { op: "choice", path: lookup(node.predicate),
-        item: value(single(node.statements)), fallback: value(single(node.subsequent.statements)) }
+        item: value(single(node.statements)), fallback: value(single(alternative.statements)) }
     when Prism::CallNode
       return helper(node) if node.arguments
       if node.call_operator_loc&.slice == "&."

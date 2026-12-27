@@ -3,7 +3,6 @@
 package model
 
 import (
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -13,14 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 )
 
 type Key struct{ Owner, Name string }
-type Issue struct{ Reason string }
-
-func (e Issue) Error() string { return e.Reason }
-
 type Program struct {
 	Files         *token.FileSet
 	Functions     map[Key]*ast.FuncDecl
@@ -36,18 +32,7 @@ type Program struct {
 }
 
 func (p *Program) Reject(n ast.Node, reason string) {
-	panic(Issue{fmt.Sprintf("unsupported Go at line %d: %s", p.Files.PositionFor(n.Pos(), false).Line, reason)})
-}
-
-// Catch converts known translation failures, leaving other panics visible.
-func Catch(err *error) {
-	if r := recover(); r != nil {
-		issue, ok := r.(Issue)
-		if !ok {
-			panic(r)
-		}
-		*err = issue
-	}
+	panic(diagnostic.Issue{At: n.Pos(), Line: p.Files.PositionFor(n.Pos(), false).Line, Reason: reason})
 }
 
 func Parse(files map[string]string, roots ...Key) *Program {
@@ -59,18 +44,18 @@ func Parse(files map[string]string, roots ...Key) *Program {
 		}
 		file, err := parser.ParseFile(pos, "", files[name], 0)
 		if err != nil {
-			panic(Issue{"invalid Go source"})
+			panic(diagnostic.Issue{Reason: "invalid Go source"})
 		}
 		parsed = append(parsed, file)
 	}
 	p := index(pos, parsed, false)
 	if len(p.Roots) == 0 {
-		panic(Issue{"no handler registrations"})
+		panic(diagnostic.Issue{Reason: "no handler registrations"})
 	}
 	if len(roots) > 0 {
 		for _, key := range roots {
 			if p.Functions[key] == nil {
-				panic(Issue{"unknown handler factory"})
+				panic(diagnostic.Issue{Reason: "unknown handler factory"})
 			}
 		}
 		p.Roots = roots
@@ -103,7 +88,7 @@ func index(pos *token.FileSet, files []*ast.File, inspect bool) *Program {
 	main := false
 	for _, file := range files {
 		if file == nil || file.Scope == nil {
-			panic(Issue{"expected resolved Go declarations"})
+			panic(diagnostic.Issue{Reason: "expected resolved Go declarations"})
 		}
 		if pkg != "" && pkg != file.Name.Name {
 			p.Reject(file, "multiple packages")
@@ -199,7 +184,7 @@ func registers(d *ast.FuncDecl) bool {
 func text(s string) string {
 	v, err := strconv.Unquote(s)
 	if err != nil {
-		panic(Issue{"invalid Go string"})
+		panic(diagnostic.Issue{Reason: "invalid Go string"})
 	}
 	return v
 }

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/library"
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
@@ -54,7 +55,7 @@ func Compile(files map[string]string, roots ...model.Key) (string, error) {
 }
 
 func CompileServer(files map[string]string, cfg startup.Config, roots ...model.Key) (result string, err error) {
-	defer model.Catch(&err)
+	defer diagnostic.Catch(&err)
 	p := model.Parse(files, roots...)
 	w := newWriter(p, cfg)
 	for _, key := range p.Reachable() {
@@ -84,9 +85,9 @@ func (w *writer) register(key model.Key, decl *ast.FuncDecl) {
 // or following callees. Pass resolved files and their original declarations.
 // For a capture-free literal, supply only its original Type and Body.
 func Checker(pos *token.FileSet, files []*ast.File, cfg startup.Config) (check func(*ast.FuncDecl) error, err error) {
-	defer model.Catch(&err)
+	defer diagnostic.Catch(&err)
 	if pos == nil || len(files) == 0 {
-		return nil, model.Issue{Reason: "missing Go package"}
+		return nil, diagnostic.Issue{Reason: "missing Go package"}
 	}
 	p := model.Inspect(pos, files)
 	keys := map[*ast.FuncDecl]model.Key{}
@@ -102,14 +103,14 @@ func Checker(pos *token.FileSet, files []*ast.File, cfg startup.Config) (check f
 		}
 	}
 	return func(fn *ast.FuncDecl) (err error) {
-		defer model.Catch(&err)
+		defer diagnostic.Catch(&err)
 		if fn == nil || fn.Body == nil {
-			return model.Issue{Reason: "missing function body"}
+			return diagnostic.Issue{Reason: "missing function body"}
 		}
 		key, ok := keys[fn]
 		if !ok {
 			if fn.Name != nil || fn.Recv != nil || literals[fn.Type] != fn.Body {
-				return model.Issue{Reason: "unknown declaration"}
+				return diagnostic.Issue{Reason: "unknown declaration"}
 			}
 			fn = &ast.FuncDecl{Name: ast.NewIdent("_"), Type: fn.Type, Body: fn.Body}
 		}

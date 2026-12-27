@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s4na/shifter/internal/gorails/compiler/diagnostic"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 	"github.com/s4na/shifter/internal/gorails/compiler/signature"
 )
@@ -89,7 +90,7 @@ func (p *Program) Descriptors() string { return p.types.Descriptors() }
 func (p *Program) Underlying(name string) string {
 	typ, err := p.types.Underlying(name)
 	if err != nil {
-		panic(Issue{err.Error()})
+		panic(diagnostic.Issue{Reason: err.Error()})
 	}
 	return typ
 }
@@ -134,7 +135,7 @@ func (p *Program) Bind(id *ast.Ident, typ string) {
 func (p *Program) Field(typ, key string) string {
 	field, err := p.types.Field(typ, key)
 	if err != nil {
-		panic(Issue{err.Error()})
+		panic(diagnostic.Issue{Reason: err.Error()})
 	}
 	return field
 }

@@ -89,6 +89,14 @@ def complete_inventory?(checks)
     ./internal/native/inspection/TestUnresolvedModuleCannotMakeAController
     ./internal/native/TestAttributesRequirePlainClasses
     ./internal/native/TestPrivateAttributeReceiver
+    ./internal/native/TestRejectIndexAssignment
+    ./internal/native/browser/TestLookupRejectsAmbiguousPartial
+    ./internal/native/templates/TestRejectNonliteralPartial
+    ./internal/native/inspection/TestIndexAssignmentDependencies
+    ./internal/native/inspection/TestGeneratedHTTPStillSkipsClasses
+    ./internal/native/inspection/TestPartialFrameworkScope
+    ./internal/native/inspection/TestScopeRequiresPositiveEvidence
+    ./cmd/shifter/TestRejectSkippedClasses
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   distinct = checks.uniq { |check| [check.file, check.before, check.after] }
@@ -324,6 +332,54 @@ def mutation_checks
       before: "if mode == otherReceiver && !def.public {", after: "if mode == otherReceiver && !def.public && recv != c.self {",
       package: "./internal/native", test: "TestPrivateAttributeReceiver",
       assertion: /arguments_test\.go:\d+: unexpected response: 200 "\[5,\[5,9\]\]"$/
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/emitter/expressions.rb",
+      before: "args.one? && !node.block", after: "!args.empty? && !node.block",
+      package: "./internal/native", test: "TestRejectIndexAssignment",
+      assertion: /index_assignment_test\.go:\d+: accepted unsupported index assignment for "items\[0, 1\] &&= 3"$/
+    ),
+    Mutation.new(
+      file: "internal/native/browser/lookup.go",
+      before: "len(paths) != 1 ||", after: "len(paths) == 0 ||",
+      package: "./internal/native/browser", test: "TestLookupRejectsAmbiguousPartial",
+      assertion: /lookup_test\.go:\d+: accepted competing partial _label\.ja\.html\.erb$/
+    ),
+    Mutation.new(
+      file: "internal/native/templates/compile.go",
+      before: "strings.Contains(text, \"<%\")", after: "false",
+      package: "./internal/native/templates", test: "TestRejectNonliteralPartial",
+      assertion: /compile_test\.go:\d+: accepted nonliteral partial "<%= @name %>"$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/impact.rb",
+      before: "calls[\"[]\"] = calls[\"[]=\"] = true", after: "calls[\"[]\"] = true",
+      package: "./internal/native/inspection", test: "TestIndexAssignmentDependencies",
+      assertion: /framework_test\.go:\d+: missed indexed helper: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: "skipped = valid.filter_map", after: "skipped = valid.drop(1).filter_map",
+      package: "./internal/native/inspection", test: "TestGeneratedHTTPStillSkipsClasses",
+      assertion: /framework_test\.go:\d+: missed skipped classes: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/reader.rb",
+      before: "complete: @issues.empty? && @unchecked.empty?", after: "complete: true",
+      package: "./internal/native/inspection", test: "TestPartialFrameworkScope",
+      assertion: /framework_test\.go:\d+: incorrect partial inventory: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/report.go",
+      before: "r.Framework.Complete && r.Framework.Skipped != nil", after: "r.Framework.Complete",
+      package: "./internal/native/inspection", test: "TestScopeRequiresPositiveEvidence",
+      assertion: /framework_test\.go:\d+: accepted incomplete scope: /
+    ),
+    Mutation.new(
+      file: "cmd/shifter/audit.go",
+      before: "if rejectSkipped && !report.NoSkippedClasses() {", after: "if false {",
+      package: "./cmd/shifter", test: "TestRejectSkippedClasses",
+      assertion: /audit_test\.go:\d+: accepted skipped class$/
     )
   ]
 end

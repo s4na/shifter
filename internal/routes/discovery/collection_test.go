@@ -112,3 +112,38 @@ end`))
 		})
 	}
 }
+
+func TestCollectionRedirectRejectsOverlappingMemberPaths(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("Rails.application.routes.draw do\n")
+	group := func(scope, member string) {
+		if scope != "" {
+			source.WriteString(scope + " do\n")
+		}
+		source.WriteString(`resources :tickets, constraints: {id: KEY, format: /text|xml/} do
+  ` + member + `
+  collection do
+    get "window", to: redirect("/places")
+  end
+end
+`)
+		if scope != "" {
+			source.WriteString("end\n")
+		}
+	}
+	for _, action := range []string{"index", "create", "new", "show", "update", "destroy"} {
+		group("", "get :"+action+", on: :member")
+		group("", "get \""+action+"\", on: :member")
+	}
+	for _, path := range []string{"", "/"} {
+		group("scope path_names: {print: \""+path+"\"}", "get :print, on: :member")
+	}
+	for _, scope := range []string{"shallow", "scope shallow: true", "scope shallow_path: \"public\""} {
+		group(scope, "resources :tickets, only: :show")
+	}
+	source.WriteString("get 'independent', to: 'notes#start'\nend")
+	report, err := Rails(railsFixture(t, source.String()))
+	if err != nil || len(report.Routes) != 1 || report.Routes[0].Path != "/independent" || len(report.Issues) != 17 {
+		t.Fatal(err, len(report.Routes), len(report.Issues))
+	}
+}

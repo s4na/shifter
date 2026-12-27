@@ -250,6 +250,11 @@ the optional format. The format list must contain 2 to 16 distinct words,
 each with up to 64 ASCII letters, digits or underscores. It reads these
 words without evaluating the constant or the source regexp. A competing
 route, a dynamic sibling or another constraint can prevent extraction.
+Only an outer `scope` with a fixed path or format settings is supported.
+Shifter skips shallow nesting, custom path names and member actions that
+could match the same path, including `get :show, on: :member`.
+If an escaped path or destination contains invalid UTF-8, Shifter reports
+the declaration and continues with the next route.
 
 ```sh
 go test -count=1 ./internal/app -run '^TestCollectionRedirectRoundTrip$'

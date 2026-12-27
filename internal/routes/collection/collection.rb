@@ -5,10 +5,19 @@
 class CollectionRedirect
   attr_reader :resource, :path, :extensions, :segment, :line, :destination, :omitted
 
-  ACTIONS = %w[index show create new update edit destroy].freeze
+  CANONICAL = %w[index show create new update destroy].freeze
+  ACTIONS = (CANONICAL + ["edit"]).freeze
   SEGMENT = /\A[A-Za-z0-9_-]+\z/
   CONSTANT = /\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/
   FORMATS = %r{\A/([a-zA-Z0-9_]{1,64}(?:\|[a-zA-Z0-9_]{1,64}){1,15})/\z}
+
+  # A custom member name or shallow nesting can let a sibling occupy
+  # the same path. Only ordinary fixed prefixes and format rules compose.
+  def self.simple_scope?(name, args, options)
+    return false unless name == :scope && args.empty? && (options.keys - %i[path constraints defaults]).empty?
+    return false unless %i[constraints defaults].all? { |k| (options.fetch(k, {}).keys - [:format]).empty? }
+    !options.key?(:path) || (options[:path].is_a?(String) && SEGMENT.match?(options[:path]))
+  end
 
   def read(call)
     return unless call.name == :resources && (children = body(call))
@@ -92,7 +101,9 @@ class CollectionRedirect
     name, opts = arguments(call)
     return false unless literal_segment?(name) && opts
     if call.name == :get
-      return !call.block && opts.keys == ["on"] && opts["on"].slice == ":member"
+      # Canonical actions can map directly to /:id without a suffix.
+      return !call.block && opts.keys == ["on"] && opts["on"].slice == ":member" &&
+        !CANONICAL.include?(name.unescaped)
     end
     return false unless %i[resources resource].include?(call.name)
     return false unless (opts.keys - %w[only except param controller constraints defaults]).empty?

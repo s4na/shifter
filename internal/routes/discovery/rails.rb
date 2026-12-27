@@ -169,7 +169,7 @@ class RouteReader
     [args, options]
   end
 
-  def visit(statements)
+  def visit(statements, collections: true)
     statements&.body&.each do |call|
       # Multiple resource names in nested blocks can expand exponentially.
       @declarations += 1
@@ -179,13 +179,13 @@ class RouteReader
         issue(line, "conditional or dynamic route declaration")
         next
       end
-      expand(call, line)
+      expand(call, line, collections:)
     rescue RouteSyntaxError => error
       issue(line, error.message)
     end
   end
 
-  def expand(call, line)
+  def expand(call, line, collections:)
     name = call.name
     return if %i[direct resolve].include?(name)
     unless ENDPOINTS.include?(name) || SCOPES.include?(name) || RESOURCES.include?(name)
@@ -195,13 +195,14 @@ class RouteReader
         (!call.block && SCOPES.include?(name))
       raise RouteSyntaxError, "unsupported route block"
     end
-    if (candidate = CollectionRedirect.new.read(call))
+    if collections && (candidate = CollectionRedirect.new.read(call))
       return collection_redirect(candidate, line)
     end
     args, options = arguments(call)
     first = @set.routes.size
     if call.block
-      @mapper.public_send(name, *args, **options) { visit(call.block.body) }
+      allow = collections && CollectionRedirect.simple_scope?(name, args, options)
+      @mapper.public_send(name, *args, **options) { visit(call.block.body, collections: allow) }
     else
       @mapper.public_send(name, *args, **options)
     end

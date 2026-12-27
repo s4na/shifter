@@ -105,7 +105,32 @@ func (g *goScan) scan(files []*ast.File) {
 	g.helpers = map[types.Object]*ast.FuncDecl{}
 	callers := map[types.Object][]*ast.FuncDecl{}
 	var funcs, queue []*ast.FuncDecl
+	var references []*ast.Ident
+	var initializers []*ast.CallExpr
+	literalCalls := map[*ast.CallExpr]bool{}
 	direct := map[ast.Expr]bool{}
+	// Go orders package variable initializers by dependency. A call in the
+	// body of a stored closure is not itself a package initializer.
+	for _, init := range g.info.InitOrder {
+		g.initializerCalls(init.Rhs, func(call *ast.CallExpr) {
+			if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+				// Use the ordinary block walker inside an immediately invoked
+				// literal, including its conditional and nested registrations.
+				ast.Inspect(lit.Body, func(node ast.Node) bool {
+					if c, ok := node.(*ast.CallExpr); ok {
+						literalCalls[c] = true
+						if id := calleeID(c); id != nil {
+							direct[id] = true
+						}
+					}
+					return true
+				})
+			} else if id := calleeID(call); id != nil {
+				direct[id] = true
+			}
+			initializers = append(initializers, call)
+		})
+	}
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			fn, _ := decl.(*ast.FuncDecl)
@@ -114,6 +139,10 @@ func (g *goScan) scan(files []*ast.File) {
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch v := n.(type) {
+				case *ast.Ident:
+					if _, ok := g.info.Uses[v].(*types.Func); ok && !direct[v] {
+						references = append(references, v)
+					}
 				case *ast.SelectorExpr:
 					if (v.Sel.Name == "HandleFunc" || v.Sel.Name == "Handle") && !direct[v] {
 						g.issue(v, "indirect registration method")
@@ -134,12 +163,16 @@ func (g *goScan) scan(files []*ast.File) {
 				case *ast.CallExpr:
 					if registration(v) {
 						direct[ast.Unparen(v.Fun)] = true
+						if literalCalls[v] {
+							return true
+						}
 						if fn == nil {
 							g.issue(v, "registration outside a function")
 						} else {
 							queue = append(queue, fn)
 						}
 					} else if obj := g.called(v); obj != nil && fn != nil {
+						direct[calleeID(v)] = true
 						callers[obj] = append(callers[obj], fn)
 					}
 				}
@@ -160,10 +193,36 @@ func (g *goScan) scan(files []*ast.File) {
 			queue = append(queue, callers[obj]...)
 		}
 	}
+	// A function used as a value may run only under a condition that is
+	// invisible at its declaration. Keep explicit calls, but never promote
+	// an indirectly referenced helper to an unconditional entry point.
+	indirect := map[*ast.FuncDecl]bool{}
+	for _, id := range references {
+		if fn := g.helpers[g.info.Uses[id].(*types.Func).Origin()]; fn != nil {
+			g.issue(id, "indirect reference to registration helper")
+			indirect[fn] = true
+		}
+	}
+	// Initializer calls always run, even when another caller only runs
+	// conditionally. Bind each call's own arguments and receiver.
+	initialized := map[*ast.FuncDecl]bool{}
+	for _, call := range initializers {
+		if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+			g.invokeLiteral(lit, call, nil)
+		} else if fn := g.helpers[g.called(call)]; fn != nil {
+			initialized[fn] = true
+			g.invoke(fn, call, nil)
+		}
+	}
+	for call := range literalCalls {
+		if fn := g.helpers[g.called(call)]; fn != nil {
+			initialized[fn] = true
+		}
+	}
 	var roots int
 	for _, fn := range funcs {
 		obj := g.info.Defs[fn.Name]
-		if g.helpers[obj] != nil && len(callers[obj]) == 0 {
+		if g.helpers[obj] != nil && !initialized[fn] && len(callers[obj]) == 0 && !indirect[fn] {
 			roots++
 			if roots == 2 {
 				g.issue(fn, "independent registration functions; order between them is unknown")
@@ -173,11 +232,45 @@ func (g *goScan) scan(files []*ast.File) {
 	}
 	for _, fn := range funcs {
 		if g.helpers[g.info.Defs[fn.Name]] != nil {
-			if _, seen := g.active[fn]; !seen {
+			if _, seen := g.active[fn]; !seen && !indirect[fn] {
 				g.issue(fn, "unresolved registration call chain")
 			}
 		}
 	}
+}
+
+// Visit nested calls in evaluation order. A stored function body and the
+// right operand of a short-circuit expression need not execute at startup.
+// References left unmarked are diagnosed by the indirect-reference pass.
+func (g *goScan) initializerCalls(expr ast.Expr, visit func(*ast.CallExpr)) {
+	var stack []ast.Node
+	ast.Inspect(expr, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			// An argument of unsafe.Sizeof, Alignof or Offsetof is not evaluated.
+			if id := calleeID(v); id != nil && (id.Name == "Sizeof" || id.Name == "Alignof" || id.Name == "Offsetof") {
+				if _, local := g.called(v).(*types.Func); !local {
+					return false
+				}
+			}
+		case *ast.BinaryExpr:
+			if v.Op == token.LAND || v.Op == token.LOR {
+				g.initializerCalls(v.X, visit)
+				return false
+			}
+		case nil:
+			last := len(stack) - 1
+			if c, ok := stack[last].(*ast.CallExpr); ok {
+				visit(c)
+			}
+			stack = stack[:last]
+			return false
+		}
+		stack = append(stack, n)
+		return true
+	})
 }
 
 func registration(c *ast.CallExpr) bool {
@@ -185,14 +278,29 @@ func registration(c *ast.CallExpr) bool {
 	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
 }
 
-func (g *goScan) called(c *ast.CallExpr) types.Object {
-	switch f := ast.Unparen(c.Fun).(type) {
+func calleeID(c *ast.CallExpr) *ast.Ident {
+	callee := ast.Unparen(c.Fun)
+	switch generic := callee.(type) {
+	case *ast.IndexExpr:
+		callee = ast.Unparen(generic.X)
+	case *ast.IndexListExpr:
+		callee = ast.Unparen(generic.X)
+	}
+	switch f := callee.(type) {
 	case *ast.Ident:
-		return g.info.Uses[f]
+		return f
 	case *ast.SelectorExpr:
-		return g.info.Uses[f.Sel]
+		return f.Sel
 	}
 	return nil
+}
+
+func (g *goScan) called(c *ast.CallExpr) types.Object {
+	obj := g.info.Uses[calleeID(c)]
+	if f, ok := obj.(*types.Func); ok {
+		return f.Origin()
+	}
+	return obj
 }
 
 // With external types unresolved, even a selector through a different
@@ -271,13 +379,26 @@ func (g *goScan) literal(x ast.Expr, env goStrings) (string, bool) {
 	return "", false
 }
 
+// A package can initialize unrelated values with function literals. Only
+// analyze control flow and consume the expansion budget for route setup.
+func (g *goScan) canRegister(lit *ast.FuncLit) bool {
+	found := false
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && (registration(c) || g.helpers[g.called(c)] != nil) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // Retain candidates after a guard for explicit partial generation only.
 // One issue at the first exit covers all later registrations in this function.
 // Returns inside handler literals belong to a separate control flow.
-func (g *goScan) checkExits(fn *ast.FuncDecl) {
+func (g *goScan) checkExits(body *ast.BlockStmt) {
 	var exit ast.Node
 	warned := false
-	ast.Inspect(fn.Body, func(node ast.Node) bool {
+	ast.Inspect(body, func(node ast.Node) bool {
 		if warned {
 			return false
 		}
@@ -296,7 +417,8 @@ func (g *goScan) checkExits(fn *ast.FuncDecl) {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "panic" && exit == nil {
 				exit = n
 			}
-			if exit != nil && n.Pos() > exit.End() && (registration(n) || g.helpers[g.called(n)] != nil) {
+			lit, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
+			if exit != nil && n.Pos() > exit.End() && (registration(n) || g.helpers[g.called(n)] != nil || immediate && g.canRegister(lit)) {
 				g.issue(exit, "early exit can skip subsequent registrations in this function")
 				warned = true
 			}
@@ -307,7 +429,7 @@ func (g *goScan) checkExits(fn *ast.FuncDecl) {
 
 func (g *goScan) walk(fn *ast.FuncDecl, env goStrings) {
 	if _, seen := g.active[fn]; !seen {
-		g.checkExits(fn)
+		g.checkExits(fn.Body)
 	}
 	if g.active[fn] {
 		g.issue(fn, "recursive registration call")
@@ -361,6 +483,13 @@ func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 		}
 		g.localBindings(stmt)
 		if call := directCall(stmt); call != nil {
+			if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+				for _, arg := range call.Args {
+					g.unsupported(arg)
+				}
+				g.invokeLiteral(lit, call, env)
+				continue
+			}
 			if fn := g.helpers[g.called(call)]; registration(call) || fn != nil {
 				for _, x := range call.Args {
 					g.unsupported(x)
@@ -434,6 +563,27 @@ func (g *goScan) invoke(fn *ast.FuncDecl, c *ast.CallExpr, env goStrings) {
 		}
 		g.receivers[recv] = g.receiver(sel.X)
 	}
+	g.walk(fn, g.arguments(sig, c, env))
+}
+
+func (g *goScan) invokeLiteral(lit *ast.FuncLit, c *ast.CallExpr, env goStrings) {
+	if !g.canRegister(lit) {
+		return
+	}
+	sig, ok := g.info.TypeOf(lit).(*types.Signature)
+	if !ok {
+		g.unsupported(lit)
+		return
+	}
+	g.checkExits(lit.Body)
+	args := g.arguments(sig, c, env)
+	for binding, value := range env {
+		args[binding] = value
+	}
+	g.block(lit.Body, args)
+}
+
+func (g *goScan) arguments(sig *types.Signature, c *ast.CallExpr, env goStrings) goStrings {
 	args := goStrings{}
 	for i, x := range c.Args {
 		if i >= sig.Params().Len() {
@@ -445,7 +595,7 @@ func (g *goScan) invoke(fn *ast.FuncDecl, c *ast.CallExpr, env goStrings) {
 			args[arg] = v
 		}
 	}
-	g.walk(fn, args)
+	return args
 }
 
 func (g *goScan) expand(r *ast.RangeStmt, env goStrings) bool {

@@ -234,3 +234,154 @@ func add(m *Mux,path string){m.HandleFunc("GET "+path,page)}`, true},
 		})
 	}
 }
+
+func TestIndirectRegistrationHelpers(t *testing.T) {
+	for _, tc := range []struct{ name, helper, caller string }{
+		{"conditional alias", "func install()", "func setup() { f := install; if enabled { f() } }"},
+		{"package variable", "func install()", "var f = install"},
+		{"argument", "func install()", "func setup() { schedule(install) }"},
+		{"method value", "func (s *Site) install()", "func setup(s *Site) { f := s.install; if enabled { f() } }"},
+		{"method expression", "func (s *Site) install()", "var f = (*Site).install"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			goSource(t, root, "routes.go", `package web
+import "net/http"
+var m = http.NewServeMux()
+type Site struct{}
+func always() { m.HandleFunc("GET /public", page) }
+`+tc.helper+` { m.HandleFunc("GET /preview", page) }
+`)
+			goSource(t, root, "setup.go", "package web\n"+tc.caller)
+			report, err := Go(root)
+			if err != nil || len(report.Routes) != 1 || report.Routes[0].Path != "/public" ||
+				len(report.Issues) != 1 || report.Issues[0].File != "setup.go" || report.Issues[0].Line != 2 {
+				t.Fatalf("%v %+v", err, report)
+			}
+		})
+	}
+}
+
+func TestDirectAndIndirectCallsToSameHelper(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "setup.go", `package web
+import "net/http"
+var m = http.NewServeMux()
+func install(pattern string) { m.HandleFunc(pattern, page) }
+func setup() {
+	(install)("GET /open")
+	add := install
+	if enabled { add("GET /preview") }
+}
+`)
+	report, err := Go(root)
+	if err != nil || len(report.Routes) != 1 || report.Routes[0].Path != "/open" ||
+		len(report.Issues) != 1 || report.Issues[0].Line != 7 {
+		t.Fatalf("%v %+v", err, report)
+	}
+}
+
+func TestRouterInitializer(t *testing.T) {
+	for _, tt := range []struct {
+		decl           string
+		routes, issues int
+	}{
+		{"var mux = setup()", 1, 0},
+		{"var mux = func() *Mux { return setup() }()", 1, 0},
+		{"var mux = (func() *Mux { if enabled {return setup()};return nil })()", 0, 2},
+		{"var mux = func() *Mux { return func() *Mux { return setup() }() }()", 1, 0},
+		{`var mux = func(path string) *Mux { m:=new(Mux);m.HandleFunc(path,page);return m }("GET /preview"); var f=setup`, 1, 1},
+		{"var mux = identity(setup())", 1, 0},
+		{"var size = unsafe.Sizeof(setup())", 0, 1},
+		{"var muxes = []*Mux{setup()}", 1, 0},
+		{"var maybe = enabled && setup() != nil", 0, 1},
+		{"var mux = (setup() != nil) || enabled", 1, 0},
+		{"var mux = (setup)(); var alias = setup", 1, 1},
+		{"var deferred = func() { if enabled { setup() } }", 0, 1},
+		{"var deferred = func() { var inner = setup(); _ = inner }", 0, 1},
+		{"var mux = setup(); var callback = again; func again() { setup() }", 1, 1},
+	} {
+		root := t.TempDir()
+		goSource(t, root, "routes.go", `package web
+type Mux struct{}
+func setup() *Mux {
+ m:=new(Mux)
+ m.HandleFunc("GET /public", page)
+ return m
+}
+`+tt.decl)
+		report, err := Go(root)
+		if err != nil || len(report.Routes) != tt.routes || len(report.Issues) != tt.issues {
+			t.Fatalf("%s: %v %+v", tt.decl, err, report)
+		}
+	}
+}
+
+func TestPackageInitializerArguments(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "routes.go", `package web
+type Mux struct{}
+var first,second = setup("/one"),setup("/two")
+func setup(path string) *Mux {
+ m:=new(Mux)
+ m.HandleFunc("GET "+path,page)
+ return m
+}
+`)
+	report, err := Go(root)
+	if err != nil || len(report.Routes) != 2 || report.Routes[0].Path != "/one" || report.Routes[1].Path != "/two" || len(report.Issues) == 0 {
+		t.Fatal(err, report)
+	}
+}
+
+func TestDirectGenericRegistrationCalls(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "registrations.go", `package site
+type Mux struct{}
+var m Mux
+func install[T any](path string){m.HandleFunc("GET "+path, page)}
+func register[A, B any](path string){m.HandleFunc("GET "+path, page)}
+func setup() { install[int]("/one"); (register[string, int])("/two") }
+`)
+	r, err := Go(dir)
+	if err != nil || len(r.Routes) != 2 || len(r.Issues) != 0 || r.Routes[0].Path != "/one" || r.Routes[1].Path != "/two" {
+		t.Fatal(err, r)
+	}
+}
+
+func TestInitializerExitRequiresRegistration(t *testing.T) {
+	for _, tt := range []struct {
+		body string
+		warn bool
+	}{
+		{"return func() int { return 2 }()", false},
+		{"return func() int { install(); return 2 }()", true},
+	} {
+		root := t.TempDir()
+		goSource(t, root, "entry.go", `package site
+type Mux struct{}
+var m Mux
+var flag bool
+func install(){ m.HandleFunc("GET /open", page) }
+var value = func() int { if flag { return 1 }; `+tt.body+` }()`)
+		r, err := Go(root)
+		if err != nil || len(r.Routes) != 1 || (len(r.Issues) > 0) != tt.warn {
+			t.Fatal(err, r)
+		}
+	}
+}
+
+func TestExitBeforeUnrelatedLiteral(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "site.go", `package web
+type Mux struct{}
+func Setup(m *Mux, disabled bool) {
+ m.HandleFunc("GET /public",page)
+ if disabled {return}
+ func(){println("done")}()
+}`)
+	r, err := Go(root)
+	if err != nil || len(r.Routes) != 1 || len(r.Issues) != 0 {
+		t.Fatal(err, r)
+	}
+}

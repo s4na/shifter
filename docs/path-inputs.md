@@ -65,10 +65,10 @@ for `inputs` and `issues`. Each input matches one route `binding`. The
 Never take a binding or key from the request.
 
 - When `ready` is true, `ShiftedPaths.hook(binding, key)` can fill that
-  one assignment hook. It returns the names needed for a string or nil
-  comparison. An unknown binding or key, an incomplete assignment or a
-  missing required block gives no hook. A missing capture during the
-  comparison leaves the request at 501.
+  one assignment hook. It returns the named values for a comparison
+  or an `input` step. An unknown binding or key, extra work in the hook
+  or a missing required block gives no hook. A missing capture leaves
+  the request at 501.
 - For other expressions, port the entire surrounding hook. Prepare
   `read = ShiftedPaths.reader(binding, key)` and check that it exists
   before binding. Call `read.call(env, state)` where the Go expression
@@ -81,6 +81,22 @@ Never take a binding or key from the request.
   [build the argument list](sql-links.md#build-sql-arguments-from-the-path).
   Verify the operation and bind order.
   Input readers never execute SQL.
+
+## Keep the input before a call
+
+When a new local is a direct argument of the very next assignment,
+Shifter can separate the path read from a call followed by a nil check.
+Look for consecutive `input` and `nil` hooks. Bind both under their own
+keys, even if the second assignment starts an `if`. When regenerating
+an older project, check the new spans before reusing a hook that used to
+cover both operations.
+
+A missing hook blocks the flow before it starts. At the `input` step,
+the generated hook stops with 501 if the original code discarded a
+conversion error and the current conversion fails. This keeps zero or a
+clamped value out of a following query. To reproduce a different policy,
+use the reader directly in your own hook and review the error handling.
+A separate Go check on the parse error still takes its original branch.
 
 ## Match the original input
 

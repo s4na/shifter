@@ -109,8 +109,9 @@ when a Go project has branch plans and a separate SQL package.
   function, including a context argument. Inspect `scope` and `from`
   together. A path is a source reference, never a runtime value.
   A computed or untracked value can appear as `?`.
-- `reads` lists the helpers counted by `converted`. A route may have
-  several. `issues` flags cases such as deeper calls or missing statements.
+- `reads` lists scalar reads. `records` lists reads into a struct when
+  available. `converted` counts both. A route may have several.
+  `issues` flags cases such as deeper calls or missing statements.
   Check the original source for other behavior, including aliasing,
   deferred work, authorization, updates and transactions.
 
@@ -122,7 +123,7 @@ Named route tables are excluded.
 
 ## Connect a reviewed read
 
-A helper requires a direct assignment of a value and an error, with a
+A scalar read requires a direct assignment of a value and an error, with a
 nil test on the error. The method must take the request context, pass
 each scalar input once to `QueryRowContext`, scan one value and return
 it with the error. Inputs and results must be `int64` or UTF-8 strings.
@@ -184,6 +185,40 @@ Other destinations keep their position only.
 
 In the HTTP handler, follow `target` and its later `uses` to the relevant
 hooks. A `column` links a field reference to a unique Scan position.
-This is a source map. Port the actual row conversion, custom receivers,
-error checks and response code yourself. Verify aliases, method calls,
-NULL handling and driver conversions before using a value.
+Verify aliases, method calls, NULL handling and driver conversions
+before using a value. Only the entries in `records` have a record hook.
+
+## Read a record with a custom column
+
+Try the [sample Go packages](../internal/sqllinks/records_test.go) with
+the [Ruby hooks](../internal/sqllinks/record_runtime_test.go) on temporary SQLite.
+
+```sh
+go test -count=1 -run '^TestRecordRequiresAReviewedReceiverAndAllScanners$' ./internal/sqllinks
+```
+
+Expect a passing test. The example supplies an area after checking access,
+reads an ID from the path and converts the second column with a custom
+scanner. A missing scanner leaves the flow at 501 before any hook runs.
+
+1. Find the entry in `parts.sql_links.report.records`. Check `binding`,
+   `hook`, the query and its caller. Review the access checks, database
+   wrapper and failure branch as for a scalar read.
+2. Call `ShiftedReads.record(binding, key, scanners: scanners)` with a
+   block that calls `lookup` once. Use the hook key from the report.
+   Inspect `columns` in Scan order. The hook handles UTF-8 strings and
+   signed 64-bit integers directly. The input must already have the
+   required type. A Go `int` assumes a 64-bit platform.
+3. Supply a hash keyed by the one-based positions marked `custom`.
+   These wrap one field address, such as `unit{&item.Level}`. For each
+   position, give `:zero` a function that returns a fresh initial value
+   and `:scan` a function taking the raw column, including NULL as `nil`.
+   Return `[value, nil]` on success or `[value, error]` with a
+   `StandardError` on failure. Omit `scanners:` if there are no custom
+   columns. Keep the hook unbound until all conversions are ready.
+4. In later hooks, use `state.fetch(key).fetch("item").fetch("Label")`
+   for the example's label. Replace the result and field names with yours.
+   Only scanned fields are present. A failed scan preserves assignments
+   through the failing column and leaves later fields at their initial
+   values. The error goes to the original branch. Verify exact driver
+   conversions and error behavior before connecting the route.

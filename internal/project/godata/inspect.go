@@ -12,9 +12,10 @@ import (
 	"github.com/s4na/shifter/internal/sqllinks"
 )
 
-func Inspect(root, sqlRoot string, pkg *gohandler.Package, plans []flows.Flow, existing map[string]plan.Inspection) (map[string]plan.Inspection, error) {
+// Inspect refines the flows with isolated input steps before matching SQL hooks.
+func Inspect(root, sqlRoot string, pkg *gohandler.Package, report *flows.Report, existing map[string]plan.Inspection) (map[string]plan.Inspection, error) {
 	parts := map[string]plan.Inspection{}
-	inputs := pathinputs.Inspect(pkg, plans)
+	inputs := pathinputs.Extract(pkg, report.Flows)
 	if len(inputs.Inputs) > 0 || len(inputs.Issues) > 0 {
 		parts["path_inputs"] = plan.Inspection{
 			Report: inputs,
@@ -26,13 +27,13 @@ func Inspect(root, sqlRoot string, pkg *gohandler.Package, plans []flows.Flow, e
 		}
 	}
 	if sqlRoot != "" {
-		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, plans, existing)
+		links, err := sqllinks.Inspect(root, sqlRoot, pkg.GoPackage, report.Flows, existing, inputs.Inputs...)
 		if err != nil {
 			return nil, err
 		}
 		parts["sql_links"] = plan.Inspection{
 			Report: links,
-			Count:  len(links.Reads),
+			Count:  len(links.Reads) + len(links.Records),
 			Issues: len(links.Issues),
 			Generate: func(bool) (map[string][]byte, error) {
 				return sqllinks.Generate(links)

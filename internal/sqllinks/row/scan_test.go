@@ -110,3 +110,35 @@ func page(){
 		}
 	}
 }
+
+func TestRecordDestinationsCheckAddressesAndColumnTypes(t *testing.T) {
+	const custom = "decode{&item.Optional}"
+	for _, input := range []string{direct, strings.Replace(direct, custom, "decode{To:&item.Optional}", 1)} {
+		layout := inspect(t, input)
+		if layout == nil || len(layout.Destinations) != 3 {
+			t.Fatal(layout)
+		}
+		for i, d := range []row.Destination{
+			{Position: 1, Field: "ID", Kind: "int64"},
+			{Position: 2, Field: "Label", Kind: "string"},
+			{Position: 3, Field: "Optional", Kind: "custom"},
+		} {
+			if layout.Destinations[i] != d {
+				t.Fatal(layout.Destinations)
+			}
+		}
+	}
+	for _, replacement := range []string{
+		"&item.ID",
+		"&item.Optional",
+		"decode{&other.Optional}",
+		"decode{&item.Optional,run()}",
+		"decode{other()}",
+		"decode{&item.Label}",
+		"convert(&item.Optional)",
+	} {
+		if layout := inspect(t, strings.Replace(direct, custom, replacement, 1)); layout == nil || len(layout.Destinations) != 0 {
+			t.Fatal(replacement, layout)
+		}
+	}
+}

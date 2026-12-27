@@ -1,0 +1,65 @@
+  # Require a reviewed database wrapper and one explicit decoder per
+  # custom Scan destination. A missing decoder blocks the whole flow.
+  def self.record(binding, key, scanners: {}, &receiver)
+    plan = PLANS[[binding, key]]
+    return unless plan && plan["type"] == "record" && receiver && scanners.is_a?(Hash)
+
+    custom = plan.fetch("columns").select { |c| c["kind"] == "custom" }
+    return unless scanners.size == custom.size
+    checked = {}
+    custom.each do |column|
+      position = column.fetch("position")
+      adapter = scanners.fetch(position, nil)
+      return unless adapter.is_a?(Hash) && [:zero, :scan].all? { |key| adapter.fetch(key, nil).respond_to?(:call) }
+      checked[position] = adapter.dup.freeze
+    end
+    checked.freeze
+    handler(plan, receiver) { Record.new(plan, checked) }
+  end
+
+  class Record < Read
+    def initialize(plan, scanners)
+      super(plan)
+      @scanners = scanners
+      @columns = plan.fetch("columns")
+      @fields = @columns.to_h do |column|
+        initial = case column.fetch("kind")
+        when "string" then ""
+        when "int64" then 0
+        when "custom" then @scanners.fetch(column.fetch("position")).fetch(:zero).call
+        end
+        [column.fetch("field"), initial]
+      end
+    end
+
+    private
+
+    def decode(row)
+      unless row.is_a?(Array) && row.length == @columns.length
+        return pair(nil, TypeError.new("wrong number of columns"))
+      end
+      @columns.zip(row).each do |column, raw|
+        kind, name = column.values_at("kind", "field")
+        if kind == "custom"
+          result = @scanners.fetch(column.fetch("position")).fetch(:scan).call(raw)
+          unless result.is_a?(Array) && result.size == 2 && (result.last.nil? || result.last.is_a?(StandardError))
+            raise ArgumentError, "expected a value and an error or nil"
+          end
+          @fields[name], error = result
+          return pair(nil, error) if error
+        elsif valid?(kind, raw)
+          @fields[name] = raw
+        else
+          return pair(nil, TypeError.new("invalid column type"))
+        end
+      end
+      pair(nil, nil)
+    end
+
+    # A failed scan retains previous assignments and the other fields'
+    # initial values. The caller still owns the error branch.
+    def pair(_value, error)
+      {@plan.fetch("result") => @fields, @plan.fetch("error") => error}
+    end
+  end
+  private_constant :Record

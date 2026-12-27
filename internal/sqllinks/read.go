@@ -7,11 +7,12 @@ import (
 
 	"github.com/s4na/shifter/internal/source"
 	"github.com/s4na/shifter/internal/sqllinks/catalog"
+	"github.com/s4na/shifter/internal/sqllinks/row"
 )
 
-// A read can fill exactly one value/error hook. Any additional statement,
-// unread parameter, computed argument or transformation remains manual.
-func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog.Operation) (Read, bool) {
+// A read can fill exactly one value/error hook. A record may also
+// consume a previously checked path expression at the database call.
+func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog.Operation, record *row.Result) (Read, bool) {
 	db := s.db
 	if p.helper != nil || p.hook.Kind != "nil" || op.Mode != "one" || len(db.ops[fn]) != 1 || fn.Recv == nil || fn.Type.TypeParams != nil || c.Ellipsis.IsValid() {
 		return Read{}, false
@@ -29,7 +30,11 @@ func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog
 		return Read{}, false
 	}
 	typ, ok := db.scalar(fn, op)
-	if !ok {
+	var columns []row.Destination
+	if record != nil && len(record.Destinations) > 0 {
+		columns = record.Destinations
+		typ = "record"
+	} else if !ok {
 		return Read{}, false
 	}
 	custom, ok := db.receiver(fn, op.Call)
@@ -40,7 +45,7 @@ func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog
 		return Read{}, false
 	}
 	for _, arg := range c.Args[1:] {
-		if _, id := reference(arg); id == nil {
+		if _, id := reference(arg); id == nil && (len(columns) == 0 || !s.pathArgument(p, arg)) {
 			return Read{}, false
 		}
 	}
@@ -48,7 +53,17 @@ func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog
 	if !ok {
 		return Read{}, false
 	}
-	return Read{Binding: p.flow.Binding, Hook: p.hook.Key, Query: op.Name, Result: v.Name, Error: e.Name, Type: typ, Types: args, CustomReceiver: custom}, true
+	return Read{Columns: columns, Binding: p.flow.Binding, Hook: p.hook.Key, Query: op.Name, Result: v.Name, Error: e.Name, Type: typ, Types: args, CustomReceiver: custom}, true
+}
+
+func (s *scanner) pathArgument(p callPath, x ast.Expr) bool {
+	x = ast.Unparen(x)
+	for _, entry := range s.paths {
+		if entry.Binding == p.flow.Binding && entry.Hook == p.hook.Key && entry.Key == position(s.GoPackage, x.Pos()) && entry.End == position(s.GoPackage, x.End()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *scanner) context(x ast.Expr) bool {

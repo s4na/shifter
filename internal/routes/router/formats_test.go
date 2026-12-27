@@ -46,6 +46,15 @@ func show(http.ResponseWriter, *http.Request) {}
 	}
 	goFromRails := convert("to-go", rails)
 	backRails := convert("to-rails", goFromRails)
+	rootTail := saveRouter(t, map[string][]byte{"server.go": []byte(`package main
+import "net/http"
+func main() {
+	http.HandleFunc("GET /fixed", fixed)
+	http.HandleFunc("GET /{id...}", other)
+}
+`)})
+	tailRails := convert("to-rails", rootTail)
+	tailGo := convert("to-go", tailRails)
 	railsFromGo := convert("to-rails", gopkg)
 	backGo := convert("to-go", railsFromGo)
 
@@ -167,4 +176,8 @@ func TestPaths(t *testing.T){
 	want = "200|a.b.c|\n200|id.json|\n"
 	railsDispatch(railsFromGo, paths, want)
 	goDispatch(backGo, paths, want)
+	paths = []string{"/", "/fixed", "/other", "/tree/a.b"}
+	want = "200||\n200||\n200|other|\n200|tree/a.b|\n"
+	railsDispatch(tailRails, paths, want)
+	goDispatch(tailGo, paths, want)
 }

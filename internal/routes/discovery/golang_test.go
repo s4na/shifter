@@ -385,3 +385,32 @@ func Setup(m *Mux, disabled bool) {
 		t.Fatal(err, r)
 	}
 }
+
+func TestGoFatalSetupChecks(t *testing.T) {
+	for _, tc := range []struct {
+		before, check string
+		accepted      bool
+	}{
+		{"", "if issue != nil { panic(issue) }", true},
+		{"", "if issue != nil { return }", false},
+		{"", "if issue != nil { panic(other) }", false},
+		{"panic := func(error) {}", "if issue != nil { panic(issue) }", false},
+		{"defer absorb()", "if issue != nil { panic(issue) }", false},
+		{"go start()", "if issue != nil { panic(issue) }", false},
+		{`http.HandleFunc("GET /first", first)`, "if issue != nil { panic(issue) }", false},
+	} {
+		dir := t.TempDir()
+		goSource(t, dir, "service.go", `package main
+import "net/http"
+func main() {
+	var issue, other error
+	`+tc.before+"\n"+tc.check+`
+	http.HandleFunc("GET /{bucket...}", serve)
+}`)
+		report, err := Go(dir)
+		if err != nil || (len(report.Issues) == 0) != tc.accepted ||
+			len(report.Routes) == 0 || !report.Routes[len(report.Routes)-1].EmptyTail {
+			t.Errorf("%+v: %+v, %v", tc, report, err)
+		}
+	}
+}

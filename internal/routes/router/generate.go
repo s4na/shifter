@@ -31,7 +31,7 @@ var railsRouterSource string
 var railsRouter = template.Must(template.New("routes").Parse(railsRouterSource))
 
 type routerFeatures struct {
-	Styles, Actions, Prefixes, Extensions, Alternatives, Digits bool
+	Styles, Actions, Prefixes, Extensions, Alternatives, Digits, EmptyTail bool
 }
 
 // Source selects a Rails environment for original sources only.
@@ -179,6 +179,10 @@ func emitGoRoutes(entries []routes.Route) ([]byte, error) {
 			}
 			fmt.Fprintf(&out, "mux.extension = %q\n", value)
 		}
+		if r.EmptyTail {
+			options.EmptyTail = true
+			out.WriteString("mux.emptyTail = true\n")
+		}
 		if len(r.Digits) > 0 {
 			options.Digits = true
 			fmt.Fprintf(&out, "mux.digits = %#v\n", r.Digits)
@@ -223,11 +227,18 @@ func railsSource(entries []routes.Route) ([]byte, error) {
 		if r.Action != "" {
 			extra = ", " + rubyString(r.Action)
 		}
+		path := r.Path
+		if r.EmptyTail {
+			path = "/(" + path[1:] + ")"
+		}
 		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d%s)",
-			verb, rubyString(r.Path), via, rubyString(r.Method),
+			verb, rubyString(path), via, rubyString(r.Method),
 			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line, extra)
 		if r.PathStyle != routes.RailsFormat {
 			out.WriteString(", format: false")
+		}
+		if r.EmptyTail {
+			fmt.Fprintf(&out, ", defaults: { %s: \"\" }", r.Path[2:])
 		}
 		if len(r.Defaults) > 0 {
 			var pairs []string

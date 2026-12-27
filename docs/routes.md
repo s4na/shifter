@@ -340,6 +340,20 @@ review. The [application converter](applications.md) checks each handler
 separately. It can translate a direct handler while leaving one that uses
 unknown middleware unimplemented. Review all issues before using partial output.
 
+## Go startup and root paths
+
+A top-level `if err != nil { panic(err) }` in `main` can abort startup before
+registration. For a single entry point with no preceding registrations,
+deferred calls or goroutines, the reader lists the routes reached on
+successful startup. It does not translate the initialization or error path.
+Early returns, shadowed functions and guards after registration still need
+review.
+
+For a package-level `http.Handle` or `http.HandleFunc` pattern like
+`GET /{piece...}`, the Rails route accepts `/` and supplies an empty string
+for the capture. The report marks this with `empty_tail: true`. This rule
+does not apply to custom routers or a wildcard below a fixed path.
+
 ## Supported routes
 
 - For Rails, Shifter parses `config/routes.rb` with Prism and expands literal
@@ -347,7 +361,7 @@ unknown middleware unimplemented. Review all issues before using partial output.
   include standard `resources`, `resource`, `namespace`, `scope`, `member` and
   `collection`. Custom inflections, API-only settings, named URL helpers, mount
   points and general regular expression constraints are outside this support.
-  The reader recognizes the whole-segment form above and the limited
+  The reader recognizes numeric parameters, the whole-segment form above and the limited
   [collection format list](#redirect-a-collection-without-reading-a-member-id).
 - For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
   current build settings. It follows direct registration calls, constant string
@@ -356,7 +370,7 @@ unknown middleware unimplemented. Review all issues before using partial output.
   calls are not followed.
 - Fixed segments can contain ASCII letters, digits, periods, hyphens,
   underscores and tildes. Variables occupy a whole segment except for the
-  prefixes supported by `--table`. Trailing slashes, empty wildcard matches,
+  prefixes supported by Rails declarations and `--table`. Trailing slashes, other empty wildcard matches,
   encoding, 405 responses and path normalization may differ.
 - Some declarations may be missing from the report entirely. Check actual
   startup registrations, conflicts with existing routes, access controls and

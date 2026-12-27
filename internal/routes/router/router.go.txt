@@ -39,6 +39,9 @@ type router struct {
 	{{- if .Digits}}
 	digits []string
 	{{- end}}
+	{{- if .EmptyTail}}
+	emptyTail bool
+	{{- end}}
 }
 
 func (mux *router) Handle(pattern string, handler http.Handler) {
@@ -54,6 +57,11 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 			e.names = append(e.names, strings.TrimSuffix(name, "..."))
 			if strings.HasSuffix(name, "...") {
 				parts[i] = "(.+)"
+				{{- if .EmptyTail}}
+				if mux.emptyTail {
+					parts[i] = "(.*)"
+				}
+				{{- end}}
 				{{- if .Styles}}
 				if mux.style == "rails" {
 					parts[i] = "(.+?)"
@@ -107,6 +115,9 @@ func (mux *router) Handle(pattern string, handler http.Handler) {
 	mux.entries = append(mux.entries, e)
 	{{- if .Digits}}
 	mux.digits = nil
+	{{- end}}
+	{{- if .EmptyTail}}
+	mux.emptyTail = false
 	{{- end}}
 }
 

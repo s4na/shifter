@@ -38,6 +38,7 @@ type Route struct {
 	PathStyle  string             `json:"path_style,omitempty"`
 	Extension  string             `json:"extension,omitempty"`
 	Extensions []string           `json:"extensions,omitempty"`
+	EmptyTail  bool               `json:"empty_tail,omitempty"`
 	Digits     []string           `json:"digits,omitempty"`
 }
 
@@ -101,6 +102,10 @@ func (r Route) Portable() bool {
 	switch r.PathStyle {
 	case "", RailsFormat, RailsNoFormat, GoSegment:
 	default:
+		return false
+	}
+	if r.EmptyTail && (r.PathStyle != GoSegment || !strings.HasPrefix(r.Path, "/*") ||
+		len(r.Defaults) != 0 || r.Path == "/*controller" || r.Path == "/*action") {
 		return false
 	}
 	if !r.validDigits() {

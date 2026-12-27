@@ -1,4 +1,4 @@
-package views_test
+package jbuilder_test
 
 import "testing"
 

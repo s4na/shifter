@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/s4na/shifter/internal/modcheck"
 )
 
 func TestCheckWorkingFilesAgainstGit(t *testing.T) {
@@ -26,7 +28,13 @@ func TestCheckWorkingFilesAgainstGit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("main.go", "package main\n")
+	write("main.go", "package main\n//go:embed internal\nvar files string\n")
+	if err := os.MkdirAll("internal/child/assets", 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("internal/child/go.mod", "module example.invalid/child\n")
+	write("internal/child/data.go", "package data\n//go:embed assets\nvar text string\n")
+	write("internal/child/assets/body.rb.txt", "one\ntwo\n")
 	write("delete me.go", "package main\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"commit", "-qm", "base"}} {
 		if _, err := git(args...); err != nil {
@@ -35,6 +43,35 @@ func TestCheckWorkingFilesAgainstGit(t *testing.T) {
 	}
 	if err := os.Remove("delete me.go"); err != nil {
 		t.Fatal(err)
+	}
+	// Removing an inner module affects only the working tree. Its files
+	// now also belong to the outer embed pattern.
+	if err := os.Remove("internal/child/go.mod"); err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []struct {
+		read func() (map[string][]byte, error)
+		want int
+	}{
+		{func() (map[string][]byte, error) { return baseFiles("HEAD") }, 4},
+		{workingFiles, 8},
+	} {
+		files, err := revision.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := modcheck.Inspect(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := report.Focus(".")
+		if err != nil || root.WithEmbedded != revision.want {
+			t.Fatal(root, err)
+		}
+		child, err := report.Focus("internal/child")
+		if _, counted := report.Files["internal/child/go.mod"]; err != nil || child.WithEmbedded != 5 || counted {
+			t.Fatal(child, report.Files, err)
+		}
 	}
 	var log bytes.Buffer
 	if ok, err := run(&log, "HEAD", false); !ok || err != nil {

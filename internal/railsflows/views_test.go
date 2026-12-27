@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/params"
+	"github.com/s4na/shifter/internal/railsflows/program"
 	"github.com/s4na/shifter/internal/railsresponses"
 	"github.com/s4na/shifter/internal/routes"
 )
@@ -47,12 +48,12 @@ end`
 	if err != nil || len(report.Flows) != 5 || len(report.Issues) != 13 {
 		t.Fatal(report, err)
 	}
-	want := map[string]View{
-		"/show":    {show, 200, true},
-		"/copy":    {"panels/copy.json.jbuilder", 200, true},
-		"/edit":    {show, 202, false},
-		"/list":    {"panels/list.json.jbuilder", 200, true},
-		"/earlier": {show, 200, false},
+	want := map[string]program.View{
+		"/show":    {Name: show, Status: 200, Implicit: true},
+		"/copy":    {Name: "panels/copy.json.jbuilder", Status: 200, Implicit: true},
+		"/edit":    {Name: show, Status: 202},
+		"/list":    {Name: "panels/list.json.jbuilder", Status: 200, Implicit: true},
+		"/earlier": {Name: show, Status: 200},
 	}
 	for _, f := range report.Flows {
 		path := f.Bindings[0][1]
@@ -72,7 +73,7 @@ end`
 	if len(want) > 0 {
 		t.Fatal(want)
 	}
-	files, err := Generate(report)
+	files, err := report.Generate()
 	if err != nil || files["views.go"] == nil {
 		t.Fatal(err)
 	}

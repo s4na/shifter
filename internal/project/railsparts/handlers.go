@@ -54,14 +54,15 @@ func Handlers(root string, application app.Plan, views []string) (map[string]pla
 		return nil, err
 	}
 	parts["flows"] = plan.New(report, len(report.Flows), len(report.Issues), "", func(bool) (map[string][]byte, error) {
-		return railsflows.Generate(report)
+		return report.Generate()
 	})
 	return parts, nil
 }
 
 func incomplete(plan app.Plan) []routes.Route {
-	complete := map[railsflows.Binding]bool{}
-	key := func(r routes.Route) railsflows.Binding { return railsflows.Binding{r.Method, r.Path, r.Target} }
+	type binding [3]string
+	complete := map[binding]bool{}
+	key := func(r routes.Route) binding { return binding{r.Method, r.Path, r.Target} }
 	for _, e := range plan.Endpoints {
 		complete[key(e.Route)] = true
 	}

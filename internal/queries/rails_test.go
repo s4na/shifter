@@ -1,0 +1,117 @@
+package queries
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func modelFile(t *testing.T, dir, name, code string) {
+	t.Helper()
+	path := filepath.Join(dir, "app/models", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(code), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRailsScopeExpressions(t *testing.T) {
+	t.Setenv("RUBYOPT", "-rmissing_setup")
+	root := t.TempDir()
+	modelFile(t, root, "batch.rb", `class SupplyBatch < ApplicationRecord
+  raise "do not load this model"
+  scope :choose, ->(zone, minimum) {
+    where("weight >= ?", minimum).where.not(zone: zone, packed_at: nil)
+      .where(open: true).order(:bin, weight: :desc)
+  }
+  scope :quoted, -> { where(label: "owner's", cost: 42).order("lower(label)") }
+  scope :inside, ->(area) { where(area:).where.not(backup: area) }
+end`)
+	report, err := Rails(root)
+	if err != nil || len(report.Issues) > 0 {
+		t.Fatal(err, report.Issues)
+	}
+	const file = "app/models/batch.rb"
+	want := []Query{
+		{Name: "supply_batch_choose", File: file, Line: 3, Args: []string{"minimum", "zone"},
+			SQL: "SELECT * FROM [supply_batches] WHERE [weight] >= ? AND NOT ([zone] = ? AND [packed_at] IS NULL) AND [open] = 1 ORDER BY [bin] ASC, [weight] DESC"},
+		{Name: "supply_batch_quoted", File: file, Line: 7, Args: []string{},
+			SQL: "SELECT * FROM [supply_batches] WHERE [label] = 'owner''s' AND [cost] = 42 ORDER BY LOWER([label]) ASC"},
+		{Name: "supply_batch_inside", File: file, Line: 8, Args: []string{"area", "area"},
+			SQL: "SELECT * FROM [supply_batches] WHERE [area] = ? AND NOT ([backup] = ?)"},
+	}
+	if !reflect.DeepEqual(report.Queries, want) {
+		t.Fatalf("got %+v, want %+v", report.Queries, want)
+	}
+}
+
+func TestRailsRejectsAmbiguousScopes(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "parcel.rb", `class Parcel < ActiveRecord::Base
+  belongs_to :office
+  enum :stage, [:trial, :live]
+  scope :assigned, ->(office) { where(office:) }
+  scope :queued, -> { where(stage: "trial") }
+  scope :with_extra, -> { joins(:office).where(open: true) }
+  scope :partial, ->(x) { where(weight: x) if x }
+  scope :raw, ->(x) { where("id = ? OR 1", x) }
+  scope :bad, -> { order("label; DROP TABLE x") }
+  scope :dynamic, ->(x) { where(label: "#{x}") }
+  scope :deep, -> { where(office: { area: 2 }) }
+  scope :unknown, -> { where(weight: 2) } if enabled?
+  scope :duplicate, -> { order(:office_id) }
+  scope :duplicate, -> { order(:cost) }
+  scope :placeholder, -> { where(label: "?") }
+end
+class Audit < ApplicationRecord
+  scope :high, -> { where(weight: 3) }
+  default_scope { where(visible: true) }
+end
+class Bag < ApplicationRecord
+  self.table_name = "custom"
+  scope :ready, -> { where(open: false) }
+end`)
+	modelFile(t, root, "extra/line.rb", `module Extra
+  included { scope :brief, -> { order(:cost) } }
+end`)
+	report, err := Rails(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Queries) != 0 || len(report.Issues) != 16 {
+		t.Fatalf("got %+v", report)
+	}
+	for _, issue := range report.Issues {
+		if issue.Reason == "" || issue.Line < 1 || issue.File == "" {
+			t.Fatal(issue)
+		}
+	}
+}
+
+func TestRailsInheritedDefaults(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "bag.rb", `class Bag < ApplicationRecord
+  scope :ready, -> { where(open: true) }
+end`)
+	modelFile(t, root, "parent.rb", `class ApplicationRecord < ActiveRecord::Base
+  default_scope { where(available: true) }
+end`)
+	report, err := Rails(root)
+	if err != nil || len(report.Queries) != 0 || len(report.Issues) != 2 {
+		t.Fatal(err, report)
+	}
+}
+
+func TestRailsModelSymlink(t *testing.T) {
+	root := t.TempDir()
+	modelFile(t, root, "plain.rb", "")
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "app/models/external")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rails(root); err == nil {
+		t.Fatal("accepted symlink")
+	}
+}

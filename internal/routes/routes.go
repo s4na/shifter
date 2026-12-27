@@ -32,6 +32,7 @@ type Route struct {
 	Line      int                `json:"line"`
 	Defaults  map[string]Default `json:"defaults,omitempty"`
 	PathStyle string             `json:"path_style,omitempty"`
+	Extension string             `json:"extension,omitempty"`
 }
 
 type Issue struct {
@@ -46,17 +47,21 @@ type Report struct {
 }
 
 var (
-	defaultName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
-	verb        = regexp.MustCompile("^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$")
-	literal     = regexp.MustCompile("^[a-zA-Z0-9_.~-]+$")
-	prefix      = regexp.MustCompile("^[a-zA-Z0-9_~@-]+$")
-	variable    = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
+	extensionName = regexp.MustCompile("^[A-Za-z0-9_]+$")
+	defaultName   = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
+	verb          = regexp.MustCompile("^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$")
+	literal       = regexp.MustCompile("^[a-zA-Z0-9_.~-]+$")
+	prefix        = regexp.MustCompile("^[a-zA-Z0-9_~@-]+$")
+	variable      = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
 )
 
 // Check the common grammar before handing paths to a second router. In
 // particular, a literal in Go must not become a Rails optional segment.
 func portable(r Route) bool {
 	if !verb.MatchString(r.Method) || !strings.HasPrefix(r.Path, "/") || r.Target == "" {
+		return false
+	}
+	if r.Extension != "" && (r.PathStyle != railsFormat || !extensionName.MatchString(r.Extension)) {
 		return false
 	}
 	switch r.PathStyle {

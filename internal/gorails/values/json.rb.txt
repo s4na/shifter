@@ -20,10 +20,16 @@ class ShiftedProgram
     end
 
     def read(stream: false)
-      result = read_node(0)
+      result = read_next
+      raise ArgumentError unless result
       spaces
       raise ArgumentError unless stream || @input.eos?
       result
+    end
+
+    def read_next
+      spaces
+      read_node(0) unless @input.eos?
     end
 
     private
@@ -55,6 +61,9 @@ class ShiftedProgram
               elsif @input.peek(1) == '"'
                 read_string
               elsif (n = @input.scan(/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/))
+                # An unfinished fraction or exponent belongs to this value.
+                raise ArgumentError if @input.check(/\./) && !n.match?(/[.eE]/)
+                raise ArgumentError if @input.check(/[eE]/) && !n.match?(/[eE]/)
                 WireNumber.new(n)
               elsif @input.scan(/true/)
                 true
@@ -203,8 +212,14 @@ class ShiftedProgram
   end
 
   def decode_json(text, ref, stream: false)
-    return ArgumentError.new unless text.is_a?(String) && ref.is_a?(Ref)
-    raw = WireReader.new(text).read(stream: stream)
+    return ArgumentError.new unless text.is_a?(String)
+    decode_json_value(WireReader.new(text).read(stream: stream), ref)
+  rescue ArgumentError, JSON::ParserError
+    ArgumentError.new
+  end
+
+  def decode_json_value(raw, ref)
+    return ArgumentError.new unless ref.is_a?(Ref)
     json_assign(raw, ref, ref.type, 0)
     nil
   rescue ArgumentError, TypeError, JSON::ParserError, RangeError

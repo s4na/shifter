@@ -2,7 +2,8 @@
 
 class ShiftedProgram
   JSONWriter = Struct.new(:stream)
-  JSONReader = Struct.new(:stream)
+  JSONReader = Struct.new(:stream, :reader, :error)
+  IO_EOF = EOFError.new("EOF").freeze
   Context = Struct.new(:deadline, :canceled) do
     def err
       StandardError.new if canceled || (deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline)
@@ -60,6 +61,23 @@ class ShiftedProgram
     @methods.fetch([owner, name]).call(obj, *args)
   end
 
+  # Consume the bounded body once. Syntax and input errors end the stream,
+  # while assignment errors leave the decoder ready for the next value.
+  def decode_next(decoder, target)
+    return decoder.error if decoder.error
+    unless decoder.reader
+      data, decoder.error = read_body(decoder.stream)
+      return decoder.error if decoder.error
+      decoder.reader = WireReader.new(data)
+    end
+    node = decoder.reader.read_next
+    return decoder.error = IO_EOF unless node
+
+    decode_json_value(node, target)
+  rescue ArgumentError, JSON::ParserError
+    decoder.error = ArgumentError.new
+  end
+
   def call(obj, name, *args)
     obj = deref(obj)
     case obj
@@ -73,10 +91,7 @@ class ShiftedProgram
     when JSONWriter
       return write_body(obj.stream, encode_json(args.fetch(0)) + "\n").last if name == "Encode"
     when JSONReader
-      if name == "Decode"
-        data, err = read_body(obj.stream)
-        return err || decode_json(data, args.fetch(0), stream: true)
-      end
+      return decode_next(obj, args.fetch(0)) if name == "Decode"
     when Context
       return nil if name == "Value"
       return obj.err if name == "Err"

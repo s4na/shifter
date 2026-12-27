@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/routes/gopattern"
+	"github.com/s4na/shifter/internal/routes/registration"
 	"github.com/s4na/shifter/internal/source"
 )
 
@@ -28,16 +29,14 @@ const goExpansionLimit = 100_000
 
 type goScan struct {
 	Report
-	pos           *token.FileSet
-	info          types.Info
-	mutable       map[types.Object]bool
-	mutableFields map[string]bool
-	helpers       map[types.Object]*ast.FuncDecl
-	active        map[*ast.FuncDecl]bool
-	steps         int
-	comparisons   int
-	mux           string
-	receivers     map[types.Object]string
+	pos         *token.FileSet
+	info        types.Info
+	plan        *registration.Plan
+	active      map[*ast.FuncDecl]bool
+	steps       int
+	comparisons int
+	mux         string
+	receivers   map[types.Object]string
 }
 
 func (g *goScan) issue(n ast.Node, reason string) {
@@ -55,228 +54,33 @@ func (g *goScan) checkPackage(files []*ast.File) {
 	conf.Check("input", g.pos, files, &g.info)
 }
 
-// Follow only local functions that can reach a registration. Use declaration
-// identity to distinguish same-named methods and shadowed variables. External
-// dependencies deliberately stay unresolved.
 func (g *goScan) scan(files []*ast.File) {
 	g.checkPackage(files)
+	g.plan = registration.Analyze(files, &g.info)
+	for _, d := range g.plan.Diagnostics {
+		g.issue(d.Node, d.Reason)
+	}
 	g.active = map[*ast.FuncDecl]bool{}
 	g.receivers = map[types.Object]string{}
-	g.mutable = map[types.Object]bool{}
-	g.mutableFields = map[string]bool{}
-	g.helpers = map[types.Object]*ast.FuncDecl{}
-	callers := map[types.Object][]*ast.FuncDecl{}
-	var funcs, queue []*ast.FuncDecl
-	var references []*ast.Ident
-	var initializers []*ast.CallExpr
-	literalCalls := map[*ast.CallExpr]bool{}
-	direct := map[ast.Expr]bool{}
-	// Go orders package variable initializers by dependency. A call in the
-	// body of a stored closure is not itself a package initializer.
-	for _, init := range g.info.InitOrder {
-		g.initializerCalls(init.Rhs, func(call *ast.CallExpr) {
-			if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
-				// Use the ordinary block walker inside an immediately invoked
-				// literal, including its conditional and nested registrations.
-				ast.Inspect(lit.Body, func(node ast.Node) bool {
-					if c, ok := node.(*ast.CallExpr); ok {
-						literalCalls[c] = true
-						if id := calleeID(c); id != nil {
-							direct[id] = true
-						}
-					}
-					return true
-				})
-			} else if id := calleeID(call); id != nil {
-				direct[id] = true
-			}
-			initializers = append(initializers, call)
-		})
-	}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			fn, _ := decl.(*ast.FuncDecl)
-			if fn != nil {
-				funcs = append(funcs, fn)
-			}
-			ast.Inspect(decl, func(n ast.Node) bool {
-				switch v := n.(type) {
-				case *ast.Ident:
-					if _, ok := g.info.Uses[v].(*types.Func); ok && !direct[v] {
-						references = append(references, v)
-					}
-				case *ast.SelectorExpr:
-					if (v.Sel.Name == "HandleFunc" || v.Sel.Name == "Handle") && !direct[v] {
-						g.issue(v, "indirect registration method")
-					}
-				case *ast.RangeStmt:
-					if v.Tok == token.ASSIGN {
-						g.markWrite(v.Key)
-						g.markWrite(v.Value)
-					}
-				case *ast.AssignStmt:
-					for _, x := range v.Lhs {
-						g.markWrite(x)
-					}
-				case *ast.UnaryExpr:
-					if v.Op == token.AND {
-						g.markWrite(v.X)
-					}
-				case *ast.CallExpr:
-					if registration(v) {
-						direct[ast.Unparen(v.Fun)] = true
-						if literalCalls[v] {
-							return true
-						}
-						if fn == nil {
-							g.issue(v, "registration outside a function")
-						} else {
-							queue = append(queue, fn)
-						}
-					} else if obj := g.called(v); obj != nil && fn != nil {
-						direct[calleeID(v)] = true
-						callers[obj] = append(callers[obj], fn)
-					}
-				}
-				return true
-			})
-		}
-	}
-	for len(queue) > 0 {
-		fn := queue[0]
-		queue = queue[1:]
-		obj := g.info.Defs[fn.Name]
-		if obj == nil {
-			g.issue(fn, "unresolved registration function")
-			continue
-		}
-		if g.helpers[obj] == nil {
-			g.helpers[obj] = fn
-			queue = append(queue, callers[obj]...)
-		}
-	}
-	// A function used as a value may run only under a condition that is
-	// invisible at its declaration. Keep explicit calls, but never promote
-	// an indirectly referenced helper to an unconditional entry point.
-	indirect := map[*ast.FuncDecl]bool{}
-	for _, id := range references {
-		if fn := g.helpers[g.info.Uses[id].(*types.Func).Origin()]; fn != nil {
-			g.issue(id, "indirect reference to registration helper")
-			indirect[fn] = true
-		}
-	}
-	// Initializer calls always run, even when another caller only runs
-	// conditionally. Bind each call's own arguments and receiver.
-	initialized := map[*ast.FuncDecl]bool{}
-	for _, call := range initializers {
+	// Startup calls retain their individual arguments and receiver, even
+	// if another caller reaches the same helper only conditionally.
+	for _, call := range g.plan.Initializers {
 		if lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
 			g.invokeLiteral(lit, call, nil)
-		} else if fn := g.helpers[g.called(call)]; fn != nil {
-			initialized[fn] = true
+		} else if fn := g.plan.Helper(call); fn != nil {
 			g.invoke(fn, call, nil)
 		}
 	}
-	for call := range literalCalls {
-		if fn := g.helpers[g.called(call)]; fn != nil {
-			initialized[fn] = true
+	for i, fn := range g.plan.Roots {
+		if i == 1 {
+			g.issue(fn, "independent registration functions; order between them is unknown")
 		}
+		g.walk(fn, nil)
 	}
-	var roots int
-	for _, fn := range funcs {
-		obj := g.info.Defs[fn.Name]
-		if g.helpers[obj] != nil && !initialized[fn] && len(callers[obj]) == 0 && !indirect[fn] {
-			roots++
-			if roots == 2 {
-				g.issue(fn, "independent registration functions; order between them is unknown")
-			}
-			g.walk(fn, nil)
+	for _, fn := range g.plan.Candidates {
+		if _, seen := g.active[fn]; !seen {
+			g.issue(fn, "unresolved registration call chain")
 		}
-	}
-	for _, fn := range funcs {
-		if g.helpers[g.info.Defs[fn.Name]] != nil {
-			if _, seen := g.active[fn]; !seen && !indirect[fn] {
-				g.issue(fn, "unresolved registration call chain")
-			}
-		}
-	}
-}
-
-// Visit nested calls in evaluation order. A stored function body and the
-// right operand of a short-circuit expression need not execute at startup.
-// References left unmarked are diagnosed by the indirect-reference pass.
-func (g *goScan) initializerCalls(expr ast.Expr, visit func(*ast.CallExpr)) {
-	var stack []ast.Node
-	ast.Inspect(expr, func(n ast.Node) bool {
-		switch v := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.CallExpr:
-			// An argument of unsafe.Sizeof, Alignof or Offsetof is not evaluated.
-			if id := calleeID(v); id != nil && (id.Name == "Sizeof" || id.Name == "Alignof" || id.Name == "Offsetof") {
-				if _, local := g.called(v).(*types.Func); !local {
-					return false
-				}
-			}
-		case *ast.BinaryExpr:
-			if v.Op == token.LAND || v.Op == token.LOR {
-				g.initializerCalls(v.X, visit)
-				return false
-			}
-		case nil:
-			last := len(stack) - 1
-			if c, ok := stack[last].(*ast.CallExpr); ok {
-				visit(c)
-			}
-			stack = stack[:last]
-			return false
-		}
-		stack = append(stack, n)
-		return true
-	})
-}
-
-func registration(c *ast.CallExpr) bool {
-	s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
-	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
-}
-
-func calleeID(c *ast.CallExpr) *ast.Ident {
-	callee := ast.Unparen(c.Fun)
-	switch generic := callee.(type) {
-	case *ast.IndexExpr:
-		callee = ast.Unparen(generic.X)
-	case *ast.IndexListExpr:
-		callee = ast.Unparen(generic.X)
-	}
-	switch f := callee.(type) {
-	case *ast.Ident:
-		return f
-	case *ast.SelectorExpr:
-		return f.Sel
-	}
-	return nil
-}
-
-func (g *goScan) called(c *ast.CallExpr) types.Object {
-	obj := g.info.Uses[calleeID(c)]
-	if f, ok := obj.(*types.Func); ok {
-		return f.Origin()
-	}
-	return obj
-}
-
-// With external types unresolved, even a selector through a different
-// alias may replace the router. Conservatively invalidate the field name.
-func (g *goScan) markWrite(x ast.Expr) {
-	switch e := ast.Unparen(x).(type) {
-	case *ast.Ident:
-		if obj := g.info.Uses[e]; obj != nil {
-			g.mutable[obj] = true
-		}
-	case *ast.SelectorExpr:
-		g.mutableFields[e.Sel.Name] = true
-	case *ast.StarExpr:
-		g.markWrite(e.X)
 	}
 }
 
@@ -286,7 +90,7 @@ func (g *goScan) receiver(x ast.Expr) string {
 	switch e := ast.Unparen(x).(type) {
 	case *ast.Ident:
 		obj := g.info.Uses[e]
-		if g.mutable[obj] {
+		if g.plan.Writes[obj] {
 			return ""
 		}
 		if name, ok := g.receivers[obj]; ok {
@@ -300,7 +104,7 @@ func (g *goScan) receiver(x ast.Expr) string {
 		}
 		return e.Name
 	case *ast.SelectorExpr:
-		if g.mutableFields[e.Sel.Name] {
+		if g.plan.FieldWrites[e.Sel.Name] {
 			return ""
 		}
 		if prefix := g.receiver(e.X); prefix != "" {
@@ -346,7 +150,7 @@ func (g *goScan) literal(x ast.Expr, env goStrings) (string, bool) {
 func (g *goScan) canRegister(lit *ast.FuncLit) bool {
 	found := false
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok && (registration(c) || g.helpers[g.called(c)] != nil) {
+		if c, ok := n.(*ast.CallExpr); ok && (g.plan.Reaches(c)) {
 			found = true
 		}
 		return !found
@@ -380,7 +184,7 @@ func (g *goScan) checkExits(body *ast.BlockStmt) {
 				exit = n
 			}
 			lit, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
-			if exit != nil && n.Pos() > exit.End() && (registration(n) || g.helpers[g.called(n)] != nil || immediate && g.canRegister(lit)) {
+			if exit != nil && n.Pos() > exit.End() && (g.plan.Reaches(n) || immediate && g.canRegister(lit)) {
 				g.issue(exit, "early exit can skip subsequent registrations in this function")
 				warned = true
 			}
@@ -452,11 +256,11 @@ func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 				g.invokeLiteral(lit, call, env)
 				continue
 			}
-			if fn := g.helpers[g.called(call)]; registration(call) || fn != nil {
+			if fn := g.plan.Helper(call); registration.IsCall(call) || fn != nil {
 				for _, x := range call.Args {
 					g.unsupported(x)
 				}
-				if registration(call) {
+				if registration.IsCall(call) {
 					g.register(call, env)
 				} else {
 					g.invoke(fn, call, env)
@@ -477,7 +281,7 @@ func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 				for i, x := range s.Lhs {
 					if id, ok := x.(*ast.Ident); ok {
 						obj := g.info.Defs[id]
-						if str, ok := g.literal(s.Rhs[i], env); ok && obj != nil && !g.mutable[obj] {
+						if str, ok := g.literal(s.Rhs[i], env); ok && obj != nil && !g.plan.Writes[obj] {
 							env[obj] = str
 						}
 					}
@@ -490,7 +294,7 @@ func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
 
 func (g *goScan) unsupported(node ast.Node) {
 	ast.Inspect(node, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok && (registration(c) || g.helpers[g.called(c)] != nil) {
+		if c, ok := n.(*ast.CallExpr); ok && (g.plan.Reaches(c)) {
 			g.issue(c, "registration in an unsupported control flow or expression")
 		}
 		return true
@@ -553,7 +357,7 @@ func (g *goScan) arguments(sig *types.Signature, c *ast.CallExpr, env goStrings)
 		}
 		arg := sig.Params().At(i)
 		g.receivers[arg] = g.receiver(x)
-		if v, ok := g.literal(x, env); ok && !g.mutable[arg] {
+		if v, ok := g.literal(x, env); ok && !g.plan.Writes[arg] {
 			args[arg] = v
 		}
 	}
@@ -574,7 +378,7 @@ func (g *goScan) expand(r *ast.RangeStmt, env goStrings) bool {
 		return false
 	}
 	id, ok := r.Value.(*ast.Ident)
-	if !ok || g.info.Defs[id] == nil || g.mutable[g.info.Defs[id]] {
+	if !ok || g.info.Defs[id] == nil || g.plan.Writes[g.info.Defs[id]] {
 		return false
 	}
 	// A conditional exit can skip some or all of the registrations.
@@ -639,7 +443,7 @@ func (g *goScan) register(c *ast.CallExpr, env goStrings) {
 	}
 	// In-package routers are assumed to dispatch in registration order.
 	// ServeMux favors more specific paths even when registered later.
-	if g.called(c) == nil {
+	if !g.plan.Resolved(c) {
 		for _, prev := range g.Routes {
 			g.comparisons++
 			if g.comparisons > 2_000_000 {

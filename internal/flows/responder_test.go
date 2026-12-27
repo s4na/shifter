@@ -7,7 +7,7 @@ import (
 	"github.com/s4na/shifter/internal/flows"
 )
 
-const guarded = `package web
+const guarded = `package main
 import "net/http"
 
 type server struct{}
@@ -15,7 +15,7 @@ func (s server) register(m *http.ServeMux) {
  m.HandleFunc("GET /show", guard(s.show))
  m.HandleFunc("POST /show", guard(s.show))
 }
-func guard(next http.HandlerFunc)http.HandlerFunc{return next}
+func guard(next http.HandlerFunc)http.HandlerFunc{return protect(next)}
 func (s server) fail(w http.ResponseWriter, problem error) {
  record(problem)
  http.Error(w,"Try later",503)

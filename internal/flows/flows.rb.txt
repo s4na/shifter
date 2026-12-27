@@ -11,30 +11,37 @@ FLOW_DATA
 SHIFTER_FLOWS
   private_constant :PLANS
 
-  def self.bind(binding, hooks = {})
+  def self.bind(binding, hooks = {}, responders = {})
     unavailable = ->(_env) { [501, {}, []] }
     plan = PLANS[binding]
     return unavailable unless plan
 
     calls = {}
+    shared = {}
     plan.fetch("hooks").each do |hook|
       key = hook.fetch("key")
-      fn = hooks.fetch(key, nil)
-      return unavailable unless fn.respond_to?(:call)
-      calls[key] = fn
+      if hook.key?("responder") && !hooks.key?(key)
+        shared[key] = responders.fetch(hook.fetch("responder"), nil)
+        return unavailable unless shared[key].respond_to?(:call)
+      else
+        calls[key] = hooks.fetch(key, nil)
+        return unavailable unless calls[key].respond_to?(:call)
+      end
     end
     replies = plan.fetch("replies", []).to_h { |key| [key, ShiftedResponses.fetch(key)] }
+    shared.freeze
     calls.freeze
     replies.freeze
 
-    ->(env) { Request.new(env, calls, replies).call(plan) }
+    ->(env) { Request.new(env, calls, replies, shared).call(plan) }
   rescue KeyError
     unavailable
   end
 
   class Request
-    def initialize(env, calls, replies)
+    def initialize(env, calls, replies, shared)
       @env, @calls, @replies = env, calls, replies
+      @shared = shared
       @state = {}
     end
 
@@ -52,20 +59,23 @@ SHIFTER_FLOWS
       [501, {}, []]
     end
 
-    def run(steps)
+    def run(steps, checked = nil)
       steps.each do |step|
         case step.fetch("op")
         when "run"
           invoke(step)
         when "finish"
-          return response(invoke(step))
+          key = step.fetch("key")
+          return response(invoke(step)) unless @shared.key?(key)
+          return [501, {}, []] if nil.equal?(checked)
+          return response(@shared.fetch(key).call(@env, @state, checked))
         when "reply"
           return @replies.fetch(step.fetch("key")).call(@env)
         else
-          decision = test(step)
+          decision, value = test(step)
           return [501, {}, []] unless true.equal?(decision) || false.equal?(decision)
           branch = decision == step.fetch("not", false) ? "else" : "then"
-          result = run(step.fetch(branch, []))
+          result = run(step.fetch(branch, []), value)
           return result if result
         end
       end
@@ -78,17 +88,17 @@ SHIFTER_FLOWS
 
     def test(step)
       op = step.fetch("op")
-      return invoke(step) if op == "predicate"
-      return @env.fetch("REQUEST_METHOD") == step.fetch("value", "") if op == "method"
+      return [invoke(step)] if op == "predicate"
+      return [@env.fetch("REQUEST_METHOD") == step.fetch("value", "")] if op == "method"
 
       values = invoke(step)
       key = step.fetch("result")
       return unless values.is_a?(Hash) && values.key?(key)
       value = values.fetch(key)
       case op
-      when "nil" then nil.equal?(value)
-      when "bool" then value
-      when "text" then value == step.fetch("value", "") if value.is_a?(String)
+      when "nil" then [nil.equal?(value), value]
+      when "bool" then [value]
+      when "text" then [value == step.fetch("value", "")] if value.is_a?(String)
       end
     end
   end

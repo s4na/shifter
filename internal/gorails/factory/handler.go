@@ -80,6 +80,17 @@ func (idx *index) immutableCaptures(fn *ast.FuncDecl, closure *ast.FuncLit) bool
 	}
 	for node := range ast.Preorder(closure.Body) {
 		switch x := node.(type) {
+		case *ast.SelectorExpr:
+			// Both a method call and a saved method value can implicitly
+			// take the captured address. Check the declaring receiver so
+			// methods promoted through an embedded field count too.
+			if method, ok := idx.info.Uses[x.Sel].(*types.Func); ok && captured(x.X) {
+				if recv := method.Signature().Recv(); recv != nil {
+					if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+						return false
+					}
+				}
+			}
 		case *ast.AssignStmt:
 			for _, lhs := range x.Lhs {
 				if captured(lhs) {

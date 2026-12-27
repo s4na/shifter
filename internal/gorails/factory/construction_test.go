@@ -125,3 +125,48 @@ import "net/http"
 		}
 	}
 }
+
+func TestCapturedMethodReceivers(t *testing.T) {
+	const input = `package example
+import "net/http"
+type Tally int
+const start Tally = 0
+func (n *Tally) mark() { (*n)++ }
+func (n Tally) full() bool { return n >= 2 }
+type Tray struct{ Tally }
+func build() http.Handler {
+ m:=http.NewServeMux()
+ m.HandleFunc("POST /stamp", limit(start))
+ return m
+}
+func limit(count Tally) http.HandlerFunc {
+ return func(w http.ResponseWriter, r *http.Request) {
+  // update
+  if count.full() { w.WriteHeader(403); return }
+  w.WriteHeader(204)
+ }
+}`
+	for _, tc := range []struct {
+		name, change      string
+		promoted, allowed bool
+	}{
+		{"implicit address", "count.mark()", false, false},
+		{"method value", "update := count.mark; update()", false, false},
+		{"promoted method", "count.mark()", true, false},
+		{"promoted method value", "update := count.mark; update()", true, false},
+		{"embedded field", "count.Tally.mark()", true, false},
+		{"value receiver", "", false, true},
+		{"promoted value receiver", "", true, true},
+		{"local copy", "count := count; count.mark()", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(input, "// update", tc.change, 1)
+			if tc.promoted {
+				src = strings.NewReplacer("func build()", "func (t Tray) build()", "limit(start)", "limit(t)", "count Tally", "count Tray").Replace(src)
+			}
+			if _, err := inspectSource(t, src); (err == nil) != tc.allowed {
+				t.Fatalf("expected allowed=%v, got %v", tc.allowed, err)
+			}
+		})
+	}
+}

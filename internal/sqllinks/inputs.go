@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/catalog"
 )
 
 func (s *scanner) describe(c *ast.CallExpr, pkg *source.GoPackage, fn *ast.FuncDecl) Call {
@@ -40,7 +41,7 @@ func reference(x ast.Expr) (string, *ast.Ident) {
 	}
 }
 
-func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op operation) []Input {
+func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog.Operation) []Input {
 	params := parameters(s.db.GoPackage, fn.Type)
 	var local map[types.Object]int
 	args := p.top.Args
@@ -53,8 +54,8 @@ func (s *scanner) inputs(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op opera
 			args = args[1:]
 		}
 	}
-	out := make([]Input, len(op.args))
-	for i, arg := range op.args {
+	out := make([]Input, len(op.Args))
+	for i, arg := range op.Args {
 		out[i] = Input{Scope: "database", From: "?"}
 		id, ok := ast.Unparen(arg).(*ast.Ident)
 		if !ok {

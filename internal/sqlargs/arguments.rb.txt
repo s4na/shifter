@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+# Supply a reviewed route, HTTP call site and SQL statement location.
+# No authorization, database connection or operation is installed here.
+require "json"
+require_relative "../path_inputs/paths"
+
+module ShiftedArguments
+  PLANS = JSON.parse(<<'SHIFTER_ARGUMENTS', freeze: true).to_h { |p| [p.values_at("binding", "call", "statement"), p] }.freeze
+ARGUMENT_DATA
+SHIFTER_ARGUMENTS
+  private_constant :PLANS
+
+  def self.prepare(binding, call, statement, &resolve)
+    plan = PLANS[[binding, call, statement]]
+    return unless plan
+
+    slots = plan.fetch("slots")
+    manual = slots.reject { |s| s.key?("path") }.map { |s| s.fetch("position") }
+    # Evaluate inline reads once in Go argument order. Local declarations
+    # must already have run in their original positions in the handler.
+    inline = {}
+    slots.select { |s| s["inline"] }.sort_by { |s| s.fetch("parameter") }.each do |slot|
+      key = slot.fetch("path")
+      inline[key] ||= ShiftedPaths.reader(binding, key, &resolve)
+      return unless inline[key]
+    end
+    lambda do |env, state, supplied = {}|
+      unless supplied.is_a?(Hash) && supplied.size == manual.size && manual.all? { |i| supplied.key?(i) }
+        raise ArgumentError, "supply exactly the unresolved SQL positions"
+      end
+      inline.each_value { |read| read.call(env, state) }
+      slots.map do |slot|
+        next supplied.fetch(slot.fetch("position")) unless slot.key?("path")
+        result = state.fetch(slot.fetch("path"))
+        raise ArgumentError, "review the original parse failure" unless result.fetch("error").nil?
+        value = result.fetch("value")
+        valid = if slot["integer"]
+          value.is_a?(Integer) && value.between?(-(2**63), 2**63 - 1)
+        else
+          value.is_a?(String) && value.valid_encoding? && [Encoding::US_ASCII, Encoding::UTF_8].include?(value.encoding)
+        end
+        raise ArgumentError, "wrong path input type" unless valid
+        value
+      end
+    end
+  end
+end

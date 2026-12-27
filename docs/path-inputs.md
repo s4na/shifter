@@ -77,7 +77,9 @@ Never take a binding or key from the request.
   source. Stop the request before any dependent call.
 - Both forms store a hash at `state[key]`. Check `"error"` as in the
   source. After validation, a later hook can use `state.fetch(key).fetch("value")`
-  as a [SQL argument](sql-links.md). Verify the operation and bind order.
+  as a SQL argument. For a direct call, Shifter can also
+  [build the argument list](sql-links.md#build-sql-arguments-from-the-path).
+  Verify the operation and bind order.
   Input readers never execute SQL.
 
 ## Match the original input

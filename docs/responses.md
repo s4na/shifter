@@ -66,6 +66,9 @@ editing the input.
   for the first such file and line per affected controller, including
   local parents or modules. Review all custom declarations and use
   `--partial` only if the original response methods still apply.
+- A `respond_to` branch may set the media type before rendering. Shifter
+  keeps plain text in `text`, JSON in `json` and redirects in `html`.
+  Check `issues` for other combinations and implement them by hand.
 - `head` needs a constant status. Pass the selected format as
   `HeadFormat` (`html`, `json` or `text`) except for 204, 205 and 304.
   `render plain:` accepts a fixed UTF-8 string. `render json:` accepts

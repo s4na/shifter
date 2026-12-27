@@ -66,6 +66,34 @@ end`, r)
 	}
 }
 
+func TestRespondToLeavesMismatchedMediaTypesForManualHandling(t *testing.T) {
+	r := routes.Route{Method: "GET", Path: "/samples", Target: "samples#index"}
+	report := analyze(t, `class SamplesController < ActionController::Base
+  def index
+    respond_to do |format|
+      format.html { render json: { ok: true } }
+      format.text { redirect_to "/next" }
+      format.json do
+        if ready?
+          render plain: "ok"
+        else
+          render json: { ok: false }
+        end
+      end
+    end
+  end
+end`, r)
+	if len(report.Flows) != 1 || len(report.Issues) != 0 {
+		t.Fatal(report)
+	}
+	choices := report.Flows[0].Steps[0].Formats
+	branch := choices["json"][0]
+	if choices["html"][0].Op != "finish" || choices["text"][0].Op != "finish" ||
+		branch.Then[0].Op != "finish" || branch.Else[0].Op != "reply" {
+		t.Fatal(choices)
+	}
+}
+
 func TestSkipsAmbiguousOrUnsupportedPlans(t *testing.T) {
 	var pending []routes.Route
 	for _, action := range []string{"looped", "rescued", "plain", "post", "hidden", "ambiguous", "ambiguous"} {

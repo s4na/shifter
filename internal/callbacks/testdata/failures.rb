@@ -17,7 +17,10 @@ class SiteController < ActionController::API
     end
   end
 
-  def audit = $events << "audit"
+  def audit
+    $events << "audit"
+    raise MeterFailure if request.get_header("HTTP_X_BADGE") == "late"
+  end
 end
 
 class MetersController < SiteController

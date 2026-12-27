@@ -69,7 +69,7 @@ class Sequence
     receiver = test.receiver
     unless test.name == :has_header? && test.call_operator_loc&.slice == "." &&
         local_call?(receiver) && !receiver.receiver && receiver.name == :request && arguments(receiver).empty? &&
-        key.is_a?(Prism::StringNode) && key.unescaped.match?(/\AHTTP_X(?:_[A-Z0-9]+)+\z/)
+        key.is_a?(Prism::StringNode) && key.unescaped.ascii_only? && key.unescaped.match?(/\AHTTP_X(?:_[A-Z0-9]+)+\z/)
       raise Unsupported, "expected header presence test"
     end
     header = key.unescaped.delete_prefix("HTTP_").tr("_", "-")

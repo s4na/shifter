@@ -20,6 +20,12 @@ func TestInheritedHeaderAndRescue(t *testing.T) {
 	}
 	expected, err := exec.Command("ruby", "-raction_controller", "-rrack/mock", "-rjson", "-r./testdata/failures", "-e", `
        client = Rack::MockRequest.new(MetersController.action(:show))
+       begin
+         $events = []
+         client.get("/", "HTTP_X_BADGE" => "late")
+         abort "expected Rails to refuse a second response"
+       rescue AbstractController::DoubleRenderError
+       end
        puts JSON.generate([nil, "", "valid", "invalid", "delay"].map do |value|
          $events = []
          res = client.get("/", value ? {"HTTP_X_BADGE"=>value} : {})
@@ -41,6 +47,8 @@ func TestUnresolvedExceptionsAndHeaderTests(t *testing.T) {
 		`skip_before_action :access, if: -> { request.has_header?("HTTP_X_A") }, only: :show`,
 		`rescue_from Fault do; side_effect; render json: {error: "problem"}, status: 502; end`,
 		`rescue_from Fault do; render json: {error: exception}, status: 502; end`,
+		`rescue_from Fault do; render json: {error: "\xFF"}, status: 503; end`,
+		`skip_before_action :access, if: -> { request.has_header?("HTTP_X_\xFF") }`,
 		`rescue_from from_config do; render json: {error: "broken"}, status: 503; end`,
 	} {
 		target := fmt.Sprintf("Meter%d", i)

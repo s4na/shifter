@@ -176,7 +176,8 @@ a missing header, an empty value and failures before and during the action.
   before it returns the HTTP handler. Never call it in a goroutine or in
   the returned handler. It stops the chain, including pending after actions.
   A match via `errors.Is` returns the declared response. Unmapped errors
-  return 501 and unrelated panics propagate.
+  return 501 and unrelated panics propagate. Raising after an inner handler
+  returns also gives 501. Earlier side effects may already have occurred.
 
 ## Connect a reviewed route
 

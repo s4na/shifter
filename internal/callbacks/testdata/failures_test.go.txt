@@ -65,7 +65,12 @@ func TestGuardAndException(t *testing.T) {
 			},
 		},
 		After: map[string]func(*http.Request, *response){
-			"audit": func(r *http.Request, s *response) { s.Events = append(s.Events, "audit") },
+			"audit": func(r *http.Request, s *response) {
+				s.Events = append(s.Events, "audit")
+				if r.Header.Get("X-Badge") == "late" {
+					Raise(badgeError)
+				}
+			},
 		},
 	}
 	data, err := os.ReadFile("expected.json")
@@ -80,6 +85,9 @@ func TestGuardAndException(t *testing.T) {
 		if got := check(t, hooks, h); !reflect.DeepEqual(got, expected[i]) {
 			t.Errorf("case %d: got %+v want %+v", i, got, expected[i])
 		}
+	}
+	if got := check(t, hooks, http.Header{"X-Badge": {"late"}}); got.Status != 501 || len(got.Events) != 3 {
+		t.Fatal(got)
 	}
 	if got := check(t, hooks, http.Header{"X-Badge": {"other"}}); got.Status != 501 || len(got.Events) != 2 {
 		t.Fatal(got)

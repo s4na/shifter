@@ -104,7 +104,7 @@ class Chain
       raise Unsupported, "dynamic error response" unless value.is_a?(Prism::StringNode)
       value.unescaped
     end
-    unless data.any? && (data.keys + data.values).all? { |s| s.match?(/\A[a-zA-Z0-9_ .:-]+\z/) }
+    unless data.any? && (data.keys + data.values).all? { |s| s.ascii_only? && s.match?(/\A[a-zA-Z0-9_ .:-]+\z/) }
       raise Unsupported, "unsupported error strings"
     end
     { classes:, status: status.value, body: JSON.generate(data) }

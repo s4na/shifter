@@ -1,5 +1,5 @@
 // Package callbacks resolves named Rails filter registrations for review.
-// Callback bodies and guards always require an explicit implementation.
+// Callback bodies and named guards require an explicit implementation.
 package callbacks
 
 import (

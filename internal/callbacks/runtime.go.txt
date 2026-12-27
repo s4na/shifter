@@ -67,11 +67,18 @@ func Bind[S any](target string, hooks Hooks[S]) Around[S] {
 	h.Conditions = maps.Clone(hooks.Conditions)
 	h.Exceptions = maps.Clone(hooks.Exceptions)
 	return func(r *http.Request, s S, next func() http.HandlerFunc) (response http.HandlerFunc) {
+		returned := false
 		defer func() {
 			if caught := recover(); caught != nil {
 				raised, ok := caught.(raisedError)
 				if !ok {
 					panic(caught)
+				}
+				// A new render after a response can fail with DoubleRenderError.
+				// The original action may have performed side effects already.
+				if returned {
+					response = unavailable
+					return
 				}
 				response = h.handle(c.Rescue, raised.cause)
 			}
@@ -79,7 +86,7 @@ func Bind[S any](target string, hooks Hooks[S]) Around[S] {
 		if next == nil {
 			return unavailable
 		}
-		return h.run(c.Steps, r, s, next).response
+		return h.run(c.Steps, r, s, next, &returned).response
 	}
 }
 
@@ -170,7 +177,7 @@ type result struct {
 	completed bool
 }
 
-func (h Hooks[S]) run(steps []step, r *http.Request, s S, next func() http.HandlerFunc) result {
+func (h Hooks[S]) run(steps []step, r *http.Request, s S, next func() http.HandlerFunc, returned *bool) result {
 	fail := result{unavailable, false}
 	if len(steps) == 0 {
 		action := next()
@@ -180,7 +187,11 @@ func (h Hooks[S]) run(steps []step, r *http.Request, s S, next func() http.Handl
 		return result{action, true}
 	}
 	step := steps[0]
-	rest := func() result { return h.run(steps[1:], r, s, next) }
+	rest := func() result {
+		out := h.run(steps[1:], r, s, next, returned)
+		*returned = true
+		return out
+	}
 	if step.Kind == "after" {
 		out := rest()
 		if !out.completed {

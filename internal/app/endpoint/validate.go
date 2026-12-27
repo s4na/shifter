@@ -18,6 +18,9 @@ func (e Spec) Validate() error {
 	if e.Exec != nil && e.Kind != "exec" {
 		return fmt.Errorf("unexpected Exec mapping")
 	}
+	if err := e.validateChecks(); err != nil {
+		return err
+	}
 	switch e.Kind {
 	case "exec":
 		return validateExec(e)
@@ -45,7 +48,7 @@ func (e Spec) Validate() error {
 				return fmt.Errorf("argument is not a path parameter")
 			}
 			switch arg.Kind {
-			case "string", "rails_integer", "rails_boolean":
+			case "string", "rails_integer", "rails_boolean", GoInt64:
 			default:
 				return fmt.Errorf("unsupported parameter type")
 			}

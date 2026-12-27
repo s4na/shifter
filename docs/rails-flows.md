@@ -212,7 +212,8 @@ or `protocol`, implement those choices in `origin`. Verify the origin for
 both relative and absolute helpers. Check for overrides and changes
 outside the inspected files. Route defaults, format constraints, query
 strings, fragments, flash options, wildcards and multiple parameters are
-out of scope.
+out of scope. Segments named after URL options, such as `:host` or
+`:anchor`, cannot supply a redirect value.
 Review any omitted or dynamic route declarations before binding.
 
 ## Check the limits

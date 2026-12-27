@@ -22,7 +22,7 @@ if root == File.join(__dir__, "rails") || ENV["DEMO_VIEWS"] == root
     ActionView::Template.register_template_handler(:jbuilder, JbuilderHandler)
     ActionController::Base.prepend_view_path(File.join(root, "app/views"))
   end
-  require File.join(root, "controller")
+  require File.join(root, "app/controllers/lamps_controller")
   load File.join(root, "config/routes.rb")
   client = Rack::MockRequest.new(Rails.application.routes)
 else

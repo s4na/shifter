@@ -78,7 +78,7 @@ contain sensitive data.
 For an `ActionController::Base` action, assign the relation to one instance
 variable and call `render formats: [:json], layout: false`. Use a list or a
 single record with a static 404 branch. See the
-[example controller](../demo/view_app/controller.rb).
+[example controller](../demo/view_app/app/controllers/lamps_controller.rb).
 
 Shifter can follow a single unambiguous `.json.jbuilder` view with direct
 attribute reads. It supports `json.extract!`, renamed keys, `json.array!`
@@ -97,6 +97,31 @@ example. Six GETs check status, media type, JSON and database contents in
 Rails, Go and Rails again. The tests check parsed JSON, including a renamed
 field and a missing record. They do not check key order or whitespace.
 Append `--equiv` for the [trace checks](demo.md).
+
+With [Equivalence](https://github.com/s4na/equivalence) on your path, check
+the source of each JSON field and reproduce the generated handlers. The
+example uses the conventional Rails directory layout. Use trusted local
+executables for these checks.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/input"
+cp -R demo/rails/. "$work/input/"
+cp -R demo/view_app/. "$work/input/"
+go build -o "$work/shifter" ./cmd/shifter
+equiv trace-rails --root "$work/input" \
+  --endpoint 'GET /halls/:hall/lamps' --endpoint 'GET /lamps/:id' \
+  --json "$work/paths.json"
+"$work/shifter" app to-go "$work/input" "$work/go"
+equiv inspect-shifter --root "$work/go" --source "$work/input" \
+  --shifter "$work/shifter" --ruby "$(ruby -rrbconfig -e 'print RbConfig.ruby')" \
+  --json "$work/bindings.json"
+```
+
+Expect `traced` for both endpoints and `candidates 2` for the generated
+Go app. Look for `power` coming from `watts` in `paths.json` and
+`reproduced_from_source` set to `true` in `bindings.json`. These are static
+checks. Run the demo above to compare responses and stored rows.
 
 ## Check the standard Rails health action
 
@@ -210,6 +235,35 @@ opens SQLite read-only and binds the captured path values.
 - Middleware, unknown calls, and additional headers are unsupported.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
+
+## Check numeric path values before a Go query
+
+Try this [Go handler](../internal/app/testdata/typed/app.go). It checks
+two numbers and binds them in the opposite order. The test uses a
+temporary SQLite file and sends requests to Rails without a listener.
+
+```sh
+go run ./cmd/shifter app to-rails internal/app/testdata/typed
+go test -count=1 -run '^TestGoPathChecksRunBeforeTheQuery$' ./internal/app
+```
+
+Expect one endpoint, no issues and a passing test. In the report,
+`path_checks` lists the guards in request order. The `args` list follows
+SQL bind order, with `go_int64` for the checked numbers. The sample
+returns 400 for an invalid area and 422 for an invalid ID. The first
+failure stops the request before the query runs.
+
+- Start the handler with one or more declarations like
+  `id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)`.
+  Check each named segment once. Each declaration needs an immediate
+  `if err != nil` with a fixed `http.Error`, `http.NotFound` or error
+  status and a return.
+- Use each number in the single-record or list query that follows.
+  You can also pass the original path string in another SQL position.
+  Other bases, ignored errors, custom checks and intervening operations
+  require manual review. For partial projects, see [path readers](path-inputs.md).
+- Compare the status, media type and body. Rails can add default headers
+  such as `X-Content-Type-Options: nosniff` to JSON responses.
 
 ## Try SQLite writes from Go
 

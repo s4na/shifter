@@ -1,0 +1,38 @@
+# frozen_string_literal: true
+
+require "json"
+
+# Run the original guards before entering the database action. Preserve
+# raw captures for any other SQL arguments that also reference the path.
+module ShiftedQueryPath
+DECIMAL_PARSER
+  def self.bind(action, checks)
+    lambda do |env|
+      path = env.fetch("action_dispatch.request.path_parameters")
+      values = {}
+      failure = nil
+      checks.each do |check|
+        name = check.fetch("name")
+        value, error = decimal(path.fetch(name.to_sym))
+        if error
+          failure = check.fetch("failure")
+          break
+        end
+        values[name] = value
+      end
+      next reject(failure) if failure
+
+      env["shifter.query_path"] = values.freeze
+      action.call(env)
+    end
+  end
+
+  def self.reject(reply)
+    code = reply.fetch("status")
+    return [code, {}, []] unless reply.key?("message")
+
+    headers = {"content-type" => "text/plain; charset=utf-8", "x-content-type-options" => "nosniff"}
+    [code, headers, [reply.fetch("message") + "\n"]]
+  end
+  private_class_method :reject
+end

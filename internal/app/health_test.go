@@ -29,7 +29,7 @@ travel_to(Time.utc(2000, 1, 1)) do
 end
 `
 
-func healthFixture(t *testing.T, files map[string][]byte) string {
+func serverFixture(t *testing.T, files map[string][]byte) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range files {
@@ -87,7 +87,7 @@ func healthResponses(t *testing.T, dir string, input [][3]string, goTarget bool)
 }
 
 func TestRailsHealthRoundTrip(t *testing.T) {
-	root := healthFixture(t, map[string][]byte{
+	root := serverFixture(t, map[string][]byte{
 		"Gemfile.lock": []byte(`GEM
   remote: https://rubygems.org/
   specs:
@@ -121,7 +121,7 @@ Rails.application.initialize!
 		if err != nil {
 			t.Fatal(err)
 		}
-		return healthFixture(t, files)
+		return serverFixture(t, files)
 	}
 	goDir := convert(root, "to-go")
 	restored := convert(goDir, "to-rails")

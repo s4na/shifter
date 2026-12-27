@@ -59,7 +59,7 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 			fmt.Fprintf(&bindings, "  \"endpoint%d\" => Rails::HealthController.action(:show),\n", i)
 			continue
 		}
-		fmt.Fprintf(&bindings, "  \"endpoint%d\" => ShiftedController.action(:endpoint%d),\n", i, i)
+		bindAction(files, &bindings, i, e.PathChecks)
 		fmt.Fprintf(&code, "  def endpoint%d\n", i)
 		switch e.Kind {
 		case "write":
@@ -95,6 +95,9 @@ func Render(endpoints []endpoint.Spec, options endpoint.RenderOptions) (map[stri
 SHIFTED_DATABASE = File.expand_path(ENV.fetch("SHIFTER_DB")).freeze
 raise ArgumentError, "expected an existing SQLite file" unless File.file?(SHIFTED_DATABASE)
 `
+		if files["config/path_checks.rb"] != nil {
+			open += `require_relative "path_checks"` + "\n"
+		}
 		if commands {
 			if input {
 				gemfile += `gem "json", "~> 3.3", ">= 3.3.2"` + "\n"
@@ -132,6 +135,8 @@ func writeRailsRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
 	for _, a := range e.Args {
 		v := "request.path_parameters.fetch(" + rubyQuote(a.Name) + ".to_sym)"
 		switch a.Kind {
+		case endpoint.GoInt64:
+			v = `request.env.fetch("shifter.query_path").fetch(` + rubyQuote(a.Name) + ")"
 		case "rails_integer":
 			v = "integer_value(" + v + ")"
 		case "rails_boolean":

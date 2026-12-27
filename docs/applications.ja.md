@@ -70,7 +70,7 @@ SQL や応答に機密情報が含まれる可能性があるため、生成物�
 `ActionController::Base` のアクションで検索結果を 1 つのインスタンス変数に入れ、
 `render formats: [:json], layout: false` で返します。
 一覧と、見つからない場合に決まった 404 応答を返す単一レコードに対応します。
-[コントローラーの例](../demo/view_app/controller.rb)を参照してください。
+[コントローラーの例](../demo/view_app/app/controllers/lamps_controller.rb)を参照してください。
 
 `.json.jbuilder` が一意に決まり、各項目がモデルの属性を直接読む場合に変換できます。
 `json.extract!`、出力キーの変更、`json.array!` のブロック、1 段の部分テンプレートに対応します。
@@ -87,6 +87,30 @@ ruby demo/full.rb --views
 6 件の GET で元の Rails、生成した Go、復元した Rails のステータス、メディア型、JSON、DB の内容を確認します。
 キーの変更とレコードがない場合も含みます。JSON は読み取った値を比較し、キーの順序や空白は比較しません。
 [記録の比較](demo.ja.md)には `--equiv` を追加します。
+
+[Equivalence](https://github.com/s4na/equivalence) の `equiv` を使うと、
+どの列から JSON を作るかと、元の入力から Go のハンドラーを再生成できるかも確認できます。
+下の例は通常の Rails のディレクトリ構成を使います。自分で用意した信頼できる実行ファイルを使ってください。
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/input"
+cp -R demo/rails/. "$work/input/"
+cp -R demo/view_app/. "$work/input/"
+go build -o "$work/shifter" ./cmd/shifter
+equiv trace-rails --root "$work/input" \
+  --endpoint 'GET /halls/:hall/lamps' --endpoint 'GET /lamps/:id' \
+  --json "$work/paths.json"
+"$work/shifter" app to-go "$work/input" "$work/go"
+equiv inspect-shifter --root "$work/go" --source "$work/input" \
+  --shifter "$work/shifter" --ruby "$(ruby -rrbconfig -e 'print RbConfig.ruby')" \
+  --json "$work/bindings.json"
+```
+
+一覧と詳細の 2 件で `traced`、生成した Go で `candidates 2` と表示されます。
+`paths.json` で `power` が `watts` に由来すること、
+`bindings.json` で `reproduced_from_source` が `true` であることを確認します。
+どちらも静的な確認です。応答や DB の内容を比べるには上のデモを実行してください。
 
 ## Rails 標準のヘルスチェックを確認する
 
@@ -168,6 +192,31 @@ Go サーバーを停止してから起動してください。先ほどと同�
   204 と 304 では Rack が `Content-Type` を許さないため、指定があれば要確認とします。
 - `Scan` の順番と JSON タグを照合し、文字列、64 ビット整数、真偽値、浮動小数点数とそのポインターを扱います。対象列は SQLite で対応する型の値を格納していると仮定します。型変換の境界値、独自のシリアライズや JSON のキー順、他の DB ドライバーの挙動までは再現しません。
 - ミドルウェア、不明な関数呼び出し、追加のヘッダーは対象外です。部分変換も `app --partial to-rails` で明示します。ルーターを外から包む処理や別パッケージの初期化は検査できません。
+
+## Go で検索前にパスの数値を確認する
+
+[Go のハンドラー](../internal/app/testdata/typed/app.go)で、パスの数値を 2 つ確認し、逆順で検索に使う例です。
+テストは一時的な SQLite ファイルを使い、ポートを開かずに Rails にリクエストを送ります。
+
+```sh
+go run ./cmd/shifter app to-rails internal/app/testdata/typed
+go test -count=1 -run '^TestGoPathChecksRunBeforeTheQuery$' ./internal/app
+```
+
+処理が 1 件、要確認が 0 件で、テストが通ります。レポートの `path_checks` は入力を確認する順、
+`args` は SQL に値を渡す順です。整数に変換した値は `go_int64` と表示されます。
+この例ではエリアが不正なら 400、ID が不正なら 422 を返します。最初のエラーで処理を止め、検索は実行しません。
+
+- ハンドラーの先頭で `id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)` のように宣言します。
+  複数のパス要素を扱う場合も、名前ごとに 1 回ずつ確認します。
+  各宣言の直後に `if err != nil` が必要です。分岐内では固定の `http.Error`、`http.NotFound`
+  またはエラーステータスのいずれかを返し、`return` で終了します。
+- 変換した数値はすべて、後に続く 1 件検索または一覧取得で使います。
+  同じパスの元の文字列を別の SQL 引数に使うこともできます。
+  10 進数以外の変換、エラーの無視、独自の判定、途中に別の処理がある場合は手で確認します。
+  部分変換では[パスの読み取り関数](path-inputs.ja.md)も使えます。
+- ステータス、メディア型、本文を比べてください。Rails は JSON の応答に
+  `X-Content-Type-Options: nosniff` など既定のヘッダーを追加することがあります。
 
 ## Go の SQLite 書き込みを移す
 

@@ -162,9 +162,17 @@ h,err:=build(db)`
 
 func writeRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
 	var args, scan, vars, fields []string
+	checked := map[string]string{}
+	for i, check := range e.PathChecks {
+		name := fmt.Sprintf("path%d", i)
+		checked[check.Name] = name
+		fmt.Fprintf(b, "%s,pathErr:=strconv.ParseInt(r.PathValue(%q),10,64)\nif pathErr!=nil{%s;return}\n", name, check.Name, goFailure(check.Failure))
+	}
 	for _, a := range e.Args {
 		v := fmt.Sprintf("r.PathValue(%q)", a.Name)
 		switch a.Kind {
+		case endpoint.GoInt64:
+			v = checked[a.Name]
 		case "rails_integer":
 			v = "integerValue(" + v + ")"
 		case "rails_boolean":

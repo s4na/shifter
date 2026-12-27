@@ -41,6 +41,21 @@ end`)
 	}
 }
 
+func TestURLGenerationOptionsCannotStandForPathSegments(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  get "/one/:anchor", to: "cards#show", as: :one
+  get "/two/:host", to: "cards#show", as: :two
+  get "/three/:path_params", to: "cards#show", as: :three
+  get "/four/:_recall", to: "cards#show", as: :four
+  get "/anchor/:id", to: "cards#show", as: :regular
+end`)
+	r, err := InspectRegistry("to-go", root)
+	if err != nil || len(r.Routes) != 5 || len(r.Issues) != 0 ||
+		!reflect.DeepEqual(r.NamedPaths, map[string]string{"regular": "/anchor/:id"}) {
+		t.Fatal(err, r)
+	}
+}
+
 func TestConditionalDirectHelperDoesNotBecomeAStaticURL(t *testing.T) {
 	root := railsFixture(t, `Rails.application.routes.draw do
   get "/one", to: "notes#index", as: :one

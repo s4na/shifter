@@ -20,13 +20,16 @@ import (
 type reader struct {
 	*binding.Package
 	queries []queries.Query
+	parsed  map[types.Object]string
+	errors  map[types.Object]bool
 }
 
 // Analyze checks every statement, including the failure paths.
 func Analyze(pkg *binding.Package, h binding.Handler, selects []queries.Query) *endpoint.Spec {
-	u := reader{pkg, selects}
+	u := reader{Package: pkg, queries: selects}
 	ep := &endpoint.Spec{Route: h.Route, Status: 200}
-	if !u.readReply(ep, h.Body.List, h.Writer, h.Request) {
+	body := u.checks(ep, h)
+	if !u.readReply(ep, body, h.Writer, h.Request) || len(ep.PathChecks) > 0 && ep.Validate() != nil {
 		return nil
 	}
 	return ep
@@ -64,7 +67,13 @@ func (u *reader) readReply(ep *endpoint.Spec, body []ast.Stmt, w, r types.Object
 	}
 	item := u.record(body[0])
 	a := binding.Assign(body[1], token.DEFINE, 1)
-	if item == nil || a == nil {
+	if a == nil {
+		a = binding.Assign(body[1], token.ASSIGN, 1)
+		if a == nil || !u.errors[u.Object(a.Lhs[0])] {
+			return false
+		}
+	}
+	if item == nil {
 		return false
 	}
 	scan := binding.Call(a.Rhs[0], -1)
@@ -112,6 +121,10 @@ func (u *reader) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 	}
 	parts := strings.Split(ep.Route.Path, "/")
 	for _, arg := range args[1:] {
+		if name := u.parsed[u.Object(arg)]; name != "" {
+			ep.Args = append(ep.Args, endpoint.Param{Name: name, Kind: endpoint.GoInt64})
+			continue
+		}
 		key := binding.Call(arg, 1)
 		if !u.Method(key, r, "PathValue") {
 			return false

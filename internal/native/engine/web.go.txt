@@ -108,8 +108,11 @@ func NewHandler(db *sql.DB, dialect string) (http.Handler, error) {
 
 func (v *vm) execute(e binding) {
 	defer func() {
-		if recover() != nil {
+		if err := recover(); err != nil {
 			v.status = 500
+			if v.matches(err, []string{"ActionController::ParameterMissing", "ActionDispatch::Http::Parameters::ParseError"}) {
+				v.status = 400
+			}
 			v.body = ""
 			v.headers = make(http.Header)
 		}
@@ -194,24 +197,6 @@ func (v *vm) query() *dict {
 	return out
 }
 
-type parameters struct{ fields *dict }
-
-func (p parameters) read(name string, args []any, b block) any {
-	switch name {
-	case "[]", "key?", "include?", "fetch", "dig":
-		supported(len(args) > 0)
-		if k, ok := args[0].(sym); ok {
-			args[0] = string(k)
-		}
-	case "keys", "empty?", "size", "length":
-	default:
-		supported(false)
-	}
-	result, ok := dictCall(p.fields, name, args, b)
-	supported(ok)
-	return result
-}
-
 func (v *vm) pathParams() *dict {
 	result := hash(sym("controller"), v.controller, sym("action"), v.action)
 	for _, key := range v.paths {
@@ -222,16 +207,6 @@ func (v *vm) pathParams() *dict {
 	return result
 }
 
-func (v *vm) params() parameters {
-	// Never let query fields stand in for unparsed form or JSON parameters.
-	supported(v.req.ContentLength == 0 && len(v.req.TransferEncoding) == 0)
-	out := v.query()
-	paths := v.pathParams()
-	for _, key := range paths.Keys {
-		out.Put(str(key), paths.Data[key])
-	}
-	return parameters{out}
-}
 func (v *vm) web(recv any, name string, args []any) any {
 	r := v.req
 	switch recv.(type) {
@@ -273,6 +248,8 @@ func (v *vm) web(recv any, name string, args []any) any {
 		}
 	case bodyView:
 		if name == "read" {
+			supported(v.parameters == nil || r.ContentLength == 0 && len(r.TransferEncoding) == 0)
+			v.rawRead = true
 			limit := int64(8 << 20)
 			if len(args) > 0 {
 				limit = args[0].(int64)

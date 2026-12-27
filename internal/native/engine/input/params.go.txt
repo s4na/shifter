@@ -1,0 +1,108 @@
+package main
+
+import (
+	"io"
+	"mime"
+)
+
+// Keep unfiltered objects distinct from ordinary attribute hashes, even
+// after nested reads. Only permit can produce a hash for mass assignment.
+type parameters struct{ fields *dict }
+
+func (p parameters) read(name string, args []any, b block) any {
+	switch name {
+	case "require":
+		supported(len(args) == 1 && b == nil)
+		value := p.fields.Data[p.fields.key(args[0])]
+		if value != false && valueBlank(value) {
+			raise("ActionController::ParameterMissing")
+		}
+		return parameterValue(value)
+	case "permit":
+		supported(b == nil && len(args) > 0)
+		out := hash()
+		out.indifferent = true
+		for _, field := range args {
+			key := p.fields.key(field)
+			if value, ok := p.fields.Data[key]; ok {
+				switch value.(type) {
+				case nil, bool, int64, float64, string:
+					out.Put(key, value)
+				}
+			}
+		}
+		return out
+	case "[]", "key?", "include?", "fetch", "dig":
+		supported(len(args) > 0)
+		if name == "fetch" && len(args) == 1 && b == nil {
+			if _, ok := p.fields.Data[p.fields.key(args[0])]; !ok {
+				raise("ActionController::ParameterMissing")
+			}
+		}
+	case "keys", "empty?", "size", "length":
+	default:
+		supported(false)
+	}
+	result, ok := dictCall(p.fields, name, args, b)
+	supported(ok)
+	return parameterValue(result)
+}
+
+func parameterValue(value any) any {
+	if fields, ok := value.(*dict); ok {
+		return parameters{fields}
+	}
+	return value
+}
+
+// JSON parameter objects accept string and symbol keys interchangeably.
+// Arrays are outside this subset. In particular, never expose an array
+// of unfiltered hashes through a collection operation.
+func parameterObject(fields *dict) {
+	fields.indifferent = true
+	for _, value := range fields.Data {
+		switch child := value.(type) {
+		case *dict:
+			parameterObject(child)
+		case *list:
+			supported(false)
+		}
+	}
+}
+
+func (v *vm) bodyParameters() (out *dict) {
+	if v.req.ContentLength == 0 && len(v.req.TransferEncoding) == 0 {
+		return hash()
+	}
+	media, _, err := mime.ParseMediaType(v.req.Header.Get("Content-Type"))
+	supported(err == nil && media == "application/json" && !v.rawRead)
+	data, err := io.ReadAll(io.LimitReader(v.req.Body, (8<<20)+1))
+	supported(err == nil && len(data) <= 8<<20)
+	defer func() {
+		if err := recover(); err != nil {
+			if v.matches(err, []string{"JSON::ParserError"}) {
+				raise("ActionDispatch::Http::Parameters::ParseError")
+			}
+			panic(err)
+		}
+	}()
+	fields, ok := parseJSON(string(data)).(*dict)
+	supported(ok)
+	parameterObject(fields)
+	return fields
+}
+
+func (v *vm) params() parameters {
+	if v.parameters != nil {
+		return parameters{v.parameters}
+	}
+	out := v.bodyParameters()
+	out.indifferent = true
+	for _, source := range []*dict{v.query(), v.pathParams()} {
+		for _, key := range source.Keys {
+			out.Put(key, source.Data[key])
+		}
+	}
+	v.parameters = out
+	return parameters{out}
+}

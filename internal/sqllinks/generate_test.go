@@ -35,7 +35,17 @@ func TestAuthorizedReadChecksTheActualSQLiteResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, dir, "plan.json", manifest)
-	cmd := exec.CommandContext(t.Context(), "ruby", "-e", exercise)
+	const init = `
+require_relative "flows/flows"
+require_relative "sql_links/reads"
+plan = JSON.parse(File.read("plan.json"))
+`
+	exerciseRead(t, dir, init)
+}
+
+func exerciseRead(t *testing.T, dir, init string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "ruby", "-e", init+exercise)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "RAILS_ENV=test")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -52,9 +62,6 @@ func TestRequireUnambiguousRead(t *testing.T) {
 }
 
 const exercise = `
-require_relative "flows/flows"
-require_relative "sql_links/reads"
-plan = JSON.parse(File.read("plan.json"))
 binding = plan.fetch("binding")
 keys = plan.fetch("hooks").to_h { |h| [h.fetch("kind"), h.fetch("key")] }
 slot = keys.fetch("nil")

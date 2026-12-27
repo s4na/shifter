@@ -31,9 +31,11 @@ pull requests, reviews, attachments and CI output as public.
   behavior. Route correspondence alone cannot establish application equivalence.
   Run only trusted fixtures in isolation with synthetic data and no production
   services. Verify both directions where supported, including negative cases.
-- Run the relevant [development checks](docs/development.md), including
-  `go vet ./...`, before submitting code. Report skipped checks and the
-  scope of the results.
+- Follow the [development checks](docs/development.md). Run a focused
+  regression test for the affected behavior and relevant offline linters
+  locally. Use GitHub Actions for full tests, demos, `go vet ./...` and
+  builds. Run a larger local check only to reproduce a failure or cover
+  a gap in CI. Report the scope of the results and any skipped checks.
 
 ## Maintain the guides
 
@@ -62,13 +64,15 @@ pull requests, reviews, attachments and CI output as public.
 
 ## Keep reviews and CI focused
 
-- Run checks for the affected features locally. Group related commits into
-  one reviewable change and push them together.
+- Combine related implementation, tests and guide updates into one PR
+  with a clear outcome. Keep individual commits focused and push the
+  reviewed batch together. Keep unrelated changes separate. Use a draft
+  for unfinished work.
 - Use the language of the current guide for links to other guides, except
   for the link to its translation. The offline check covers these links.
-- Check the latest revision's review and CI results before merging. Avoid
-  duplicate runs on unchanged code. Retry failed jobs when the failure was
-  transient.
+- Check the latest revision's review and CI results before merging.
+  Do not repeat successful runs on unchanged code or the same merged
+  tree. For transient failures, retry only failed jobs.
 
 ## Keep modules small and focused
 

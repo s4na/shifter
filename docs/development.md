@@ -47,11 +47,22 @@ The CLI exits **1** on errors and prints diagnostics to standard error.
 
 ## Run the checks
 
-The tests execute trusted synthetic fixtures. To check a change,
-fetch the latest `origin/main` first. The offline `make lint` command
-checks both languages of the guides and compares
-[module sizes and dependencies](modules.md) with the common base.
+Use trusted synthetic fixtures. Fetch the latest `origin/main` and run a
+focused test for the behavior you changed. For example, use
+`go test -run '^TestRoundTrip$' .` for function conversions. The offline
+`make lint BASE=origin/main` checks both languages of the guides and
+compares [module sizes and dependencies](modules.md) with the common base.
 It needs Git, Make, Go and Ruby.
+
+Group related code, tests and guides in one PR and push the reviewed
+commits together. Drafts wait until ready for review. A new revision
+cancels older runs of the same workflow on that PR. Markdown changes
+alone trigger the guide check. Conversion changes run the tests and
+demos on both Ruby versions. The full Go vet and build steps run once.
+
+Use GitHub Actions for the full suite. To investigate a failure, select
+the relevant commands below. Retry only the failed jobs after a temporary
+runner problem.
 
 ```sh
 go test -count=1 -v ./...
@@ -63,7 +74,7 @@ make lint BASE=origin/main
 [Function tests](functions.md) cover Go → Ruby → Go and Ruby → Go → Ruby.
 [HTTP tests](http.md) cover Go → Rails → Go and Rails → Go → Rails.
 Each starts with an independent handwritten example and compares all three
-stages with expected results. Run the [demo](../demo/README.md) separately.
+stages with expected results. To reproduce a demo failure, follow the [demo guide](../demo/README.md).
 
 ## Protect the application
 

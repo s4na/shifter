@@ -2,6 +2,7 @@ name: Test conversions
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
     paths:
       - '**.go'
       - '**.rb'
@@ -11,13 +12,20 @@ on:
       - 'testdata/**'
       - 'demo/**'
       - '.github/workflows/check.yml'
+      - '!**.md'
+      - '!scripts/check_readmes.rb'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -28,7 +36,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # A PR checkout has the base commit as its first parent.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
@@ -43,11 +52,13 @@ jobs:
         run: make lint-modules
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-      - name: Check source and generated programs
+      - name: Check and build Go packages once
+        if: matrix.ruby == '3.3'
         run: |
           go vet ./...
           go build ./...
-          go test -count=1 ./...
+      - name: Check conversions with this Ruby version
+        run: go test -count=1 ./...
       - name: Check generated apps and SQLite operations
         run: |
           (cd demo/go && go mod download github.com/mattn/go-sqlite3)

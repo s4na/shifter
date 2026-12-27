@@ -21,7 +21,7 @@ go run ./cmd/shifter views to-go demo/views "$out/views"
 ruby demo/views.rb
 ```
 
-Expect eight views and zero issues. The demo runs only the trusted
+Expect ten views and zero issues. The demo runs only the trusted
 [example templates](../demo/views/app/views/tiles/board.json.jbuilder) in Action View with
 caching disabled. It passes the same data to generated Go, compares parsed
 JSON, then prints `42 Jbuilder documents matched Go`. It checks nested
@@ -53,7 +53,7 @@ the question mark. Use already formatted dates and URLs. An absent key
 is an error. An explicit `nil` is a value.
 
 For calls with arguments, use `views.RenderWith(name, inputs, resolve)`.
-The [demo resolver](../demo/views/check.go.txt) handles five reviewed calls.
+The [demo resolver](../demo/views/check.go.txt) handles six reviewed calls.
 Check the call name, receiver and arguments in your code. Allow only
 expected operations. Never dispatch to a function by untrusted name.
 A missing resolver or a returned error stops the render without returning
@@ -75,6 +75,18 @@ Supported forms include simple field reads, literals, `json.extract!`,
 with one local. Inline partials take a model (represented by a map), a
 list of models or nil. A raw Ruby Hash is outside this contract. For
 example, Jbuilder can treat an empty Hash as an empty collection.
+
+A view can begin with a single local assignment from a data path. It
+does not change the caller's inputs. A field such as `"#{label} in daylight"`
+needs a string followed by fixed text. Format other types before rendering.
+
+For `json.partial! "tiles/#{tile.style}/tag", tile: tile`, only one whole
+directory name can vary. The reader collects matching files from the input
+snapshot and checks every candidate, including unselected branches. The
+renderer requires a known string and calls the resolver with name `partial!`,
+the segment in `Arguments[0]` and the exact filename in `Keywords["view"]`.
+Return the boolean `true` only for an approved pair. No file is opened
+during rendering. An unknown key or a rejected choice stops the render.
 
 You can mix fields and partials in an object. Shifter rejects potentially
 overlapping keys and attempts to mix array and object roots. It supports

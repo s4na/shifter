@@ -1,4 +1,4 @@
-package app
+package goserver
 
 import (
 	_ "embed"
@@ -6,13 +6,14 @@ import (
 	"go/format"
 	"strings"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
 )
 
 //go:embed write.go.txt
 var writeRuntime string
 
-func writeGoMutation(b *strings.Builder, e Endpoint, i int, filters *params.Report) {
+func writeGoMutation(b *strings.Builder, e endpoint.Spec, i int, filters *params.Report) {
 	w := e.Write
 	fmt.Fprintf(b, "app.mutate(w,r,mutation{action:%q,table:%q,pathKey:%q,status:%d,media:%q,record:%t,\n",
 		w.Action, w.Table, w.PathKey, e.Status, e.ContentType, w.Record)

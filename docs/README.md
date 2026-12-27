@@ -10,11 +10,13 @@ if you already have Go and Ruby.
 | I want to… | Start here |
 | --- | --- |
 | Set up the tools or run all checks | [Development and tests](development.md) |
+| Check dependencies and module sizes | [Module boundaries](modules.md) |
 | Translate a calculation and translate it back | [Go and Ruby functions](functions.md) |
 | Compare responses at a numeric boundary | [GET APIs and Equivalence](http.md) |
 | Generate a Go or Rails server | [Application translation](applications.md) |
 | Connect my own HTTP handlers | [Routes](routes.md) |
 | Keep only permitted JSON fields | [Rails request parameters](parameters.md) |
+| Load related rows | [Rails associations](associations.md) |
 | Read one row by primary key | [SQLite records](records.md) |
 | Move a model scope or a SELECT statement | [SQLite queries](queries.md) |
 | Try a database write in a transaction | [SQLite writes](mutations.md) |

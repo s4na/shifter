@@ -1,8 +1,10 @@
-package app
+package railsserver
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
 // Use Active Record only for the return trip of a Rails mutation. Keep the
@@ -17,7 +19,7 @@ if SHIFTED_WRITES
 end
 `
 
-func writeRailsMutation(b, models *strings.Builder, e Endpoint, index int) {
+func writeRailsMutation(b, models *strings.Builder, e endpoint.Spec, index int) {
 	w := e.Write
 	klass := fmt.Sprintf("ShiftedRecord%d", index)
 	fmt.Fprintf(models, "class %s < ActiveRecord::Base\n  self.table_name = %s\nend\n", klass, rubyQuote(w.Table))
@@ -29,7 +31,7 @@ func writeRailsMutation(b, models *strings.Builder, e Endpoint, index int) {
     return head(413) if request.content_length.to_i > 1_048_576
     input = ActionController::Parameters.new(request.request_parameters)
 `)
-		fields, root, _ := permitted(*w.Filter)
+		fields, root, _ := endpoint.Permitted(*w.Filter)
 		keys := make([]string, len(fields))
 		for i, f := range fields {
 			keys[i] = rubyQuote(f.Key)

@@ -1,4 +1,4 @@
-package app
+package goinput
 
 import (
 	"encoding/json"
@@ -9,6 +9,8 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/s4na/shifter/internal/app/endpoint"
 )
 
 // Restrict response values to ordinary JSON data. User-defined types can
@@ -258,7 +260,7 @@ func (u *goUnit) jsonReply(body []ast.Stmt, w types.Object) (goJSONReply, bool) 
 	return out, value != nil
 }
 
-func (u *goUnit) staticReply(ep *Endpoint, body []ast.Stmt, w types.Object) bool {
+func (u *goUnit) staticReply(ep *endpoint.Spec, body []ast.Stmt, w types.Object) bool {
 	if reply, ok := u.jsonReply(body, w); ok {
 		value, ok := u.literal(reply.value)
 		if !ok {

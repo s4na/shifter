@@ -6,6 +6,7 @@ on:
       - '**.go'
       - '**.rb'
       - 'internal/**'
+      - 'Makefile'
       - 'go.*'
       - 'testdata/**'
       - 'demo/**'
@@ -27,6 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
@@ -36,6 +38,11 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
       - name: Install the test environment
         run: gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
+      - name: Check module boundaries
+        if: matrix.ruby == '3.3'
+        run: make lint-modules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
       - name: Check source and generated programs
         run: |
           go vet ./...

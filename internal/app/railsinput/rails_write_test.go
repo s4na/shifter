@@ -1,10 +1,11 @@
-package app
+package railsinput
 
 import (
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -82,7 +83,11 @@ end`,
   end
 end`,
 	})
-	p, err := Inspect("to-go", root)
+	registered, err := routes.Inspect("to-go", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Inspect(root, registered)
 	if err != nil || len(p.Issues) != 0 || len(p.Endpoints) != 9 {
 		t.Fatal(err, p)
 	}
@@ -93,11 +98,11 @@ end`,
 			}
 			continue
 		}
-		if err := validateWrite(e); err != nil {
+		if err := e.Validate(); err != nil {
 			t.Fatal(err, e)
 		}
 		w := e.Write
-		want := []Field{{"id", "integer", false}, {"name", "string", false}, {"visible", "boolean", true}, {"price", "float", true}}
+		want := []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "name", Kind: "string"}, {Name: "visible", Kind: "boolean", Nullable: true}, {Name: "price", Kind: "float", Nullable: true}}
 		if e.Kind != "write" || w.Table != "labels" || !reflect.DeepEqual(e.Fields, want) {
 			t.Fatal(e)
 		}
@@ -138,7 +143,7 @@ end`,
 func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 	const create = "row = Label.create!(attributes_for_write); render json: row"
 	files := map[string]string{"app/models/label.rb": "class Label < ActiveRecord::Base; end"}
-	in := Inputs{}
+	in := inputs{}
 	const safe = "  private\n  def attributes_for_write; params.expect(label: [:name]); end\n"
 	label := records.Table{Name: "labels", Key: "id", Columns: []records.Column{{Name: "id", Kind: "integer"}, {Name: "name", Kind: "string"}}}
 	in.Records.Tables = []records.Table{label}
@@ -212,7 +217,7 @@ func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 		}
 	}
 	in.Params = report
-	got, err := fromRails(root, in)
+	got, err := readActions(root, in)
 	if err != nil || len(got.Endpoints) != 0 || len(got.Issues) != len(in.Routes.Routes) {
 		t.Fatal(err, got.Endpoints, len(got.Issues))
 	}

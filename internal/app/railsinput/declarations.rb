@@ -1,0 +1,148 @@
+class Declarations
+  include Syntax
+
+  def initialize(files)
+    @classes = Hash.new { |h, key| h[key] = [] }
+    @dynamic = {}
+    @reopened = {}
+    files.each do |file, source|
+      parsed = Prism.parse(source)
+      abort "#{file}:#{parsed.errors.first.location.start_line}: syntax error" unless parsed.success?
+      index(file, parsed.value.statements, "")
+    end
+  end
+
+  # A top-level effect or a dynamic class declaration can install actions,
+  # callbacks or a second definition that is invisible in a method body.
+  def index(file, body, prefix)
+    statements(body).each do |node|
+      case node
+      when Prism::ClassNode, Prism::ModuleNode
+        path = node.constant_path.slice
+        qualified = path.start_with?("::") ? path.delete_prefix("::") : prefix + path
+        if node.is_a?(Prism::ModuleNode)
+          index(file, node.body, qualified + "::")
+        else
+          @classes[qualified] << [file, node]
+          # A class body runs immediately and can reopen a different class
+          # or install callbacks there. Method bodies are not initializers.
+          statements(node.body).each do |decl|
+            mark_constants(decl, qualified + "::") unless decl.is_a?(Prism::DefNode)
+          end
+        end
+      else
+        @dynamic[file] = true
+        mark_constants(node, prefix)
+      end
+    end
+  rescue Unsupported
+    @dynamic[file] = true
+    mark_constants(body, prefix)
+  end
+
+  # An initializer in another source file can reopen an existing class,
+  # including via a conditional declaration or an explicit receiver.
+  def mark_constants(node, prefix)
+    case node
+    when Prism::ConstantReadNode, Prism::ConstantPathNode
+      path = node.slice.delete_prefix("::")
+      @reopened[path] = @reopened[prefix + path] = true
+    when Prism::ConstantWriteNode
+      @reopened[prefix + node.name.to_s] = true
+    end
+    node.compact_child_nodes.each { |child| mark_constants(child, prefix) }
+  end
+
+  def fetch(key)
+    declarations = @classes[key]
+    raise Unsupported, "missing or ambiguous class declaration" unless declarations.one? && !@reopened[key]
+    file, node = declarations.first
+    raise Unsupported, "dynamic file context" if @dynamic[file]
+    [file, node]
+  end
+
+  def controller(path, action, writing:)
+    qualified = ActiveSupport::Inflector.camelize(path) + "Controller"
+    file, klass = fetch(qualified)
+    parent = klass.superclass&.slice
+    if parent == "ApplicationController"
+      unshadowed(qualified, parent)
+      _, base = fetch("ApplicationController")
+      raise Unsupported, "untranslated controller inheritance" unless statements(base.body).empty?
+      parent = base.superclass&.slice
+    end
+    unless %w[ActionController::API ActionController::Base].include?(parent)
+      raise Unsupported, "untranslated controller inheritance"
+    end
+    framework = parent == "ActionController::API" ? ActionController::API : ActionController::Base
+    if writing
+      raise Unsupported, "expected API controller without browser callbacks" unless parent == "ActionController::API"
+      unshadowed(qualified, parent)
+      [parent, "ActiveRecord::Base"].each do |base|
+        raise Unsupported, "overridden framework class" if @classes.key?(base) || @reopened.key?(base)
+      end
+    end
+    methods, helpers = {}, {}
+    visible = methods
+    statements(klass.body).each do |decl|
+      destination = visible
+      if decl.is_a?(Prism::CallNode) && !decl.receiver && decl.name == :private
+        args = arguments(decl)
+        if args.empty?
+          visible = helpers
+          next
+        end
+        # A "private def" affects only the method passed to private.
+        decl = single(args)
+        destination = helpers
+      end
+      unless decl.is_a?(Prism::DefNode) && !decl.receiver &&
+          !framework.method_defined?(decl.name) && !framework.private_method_defined?(decl.name) &&
+          !methods.key?(decl.name) && !helpers.key?(decl.name)
+        raise Unsupported, "controller callback, framework override or dynamic declaration"
+      end
+      destination[decl.name] = decl
+    end
+    selected = methods.fetch(action.to_sym) { raise Unsupported, "missing public action" }
+    raise Unsupported, "action with parameters" if selected.parameters
+    [file, selected, helpers]
+  end
+
+  def unshadowed(controller, key)
+    nesting = controller.split("::")
+    until nesting.empty?
+      name = (nesting + [key]).join("::")
+      raise Unsupported, "ambiguous constant lookup" if @classes.key?(name) || @reopened.key?(name)
+      nesting.pop
+    end
+  end
+
+  def model(key, controller)
+    unshadowed(controller, key)
+    file, klass = fetch(key)
+    case klass.superclass&.slice
+    when "ApplicationRecord"
+      _, base = fetch("ApplicationRecord")
+      abstract = single(statements(base.body))
+      unless base.superclass&.slice == "ActiveRecord::Base" &&
+          (abstract.slice == "primary_abstract_class" || abstract.slice.match?(/\Aself\.abstract_class\s*=\s*true\z/))
+        raise Unsupported, "untranslated model inheritance"
+      end
+    when "ActiveRecord::Base"
+    else raise Unsupported, "untranslated model inheritance"
+    end
+    # Even a read can run callbacks or use custom JSON serialization.
+    scopes = {}
+    statements(klass.body).each do |decl|
+      args = arguments(decl)
+      unless decl.name == :scope && !decl.receiver && args.length == 2 &&
+          args.first.is_a?(Prism::SymbolNode) && args.last.is_a?(Prism::LambdaNode)
+        raise Unsupported, "model callback, custom mapping or dynamic declaration"
+      end
+      key = args.first.unescaped
+      raise Unsupported, "ambiguous scope" if scopes.key?(key)
+      scopes[key] = decl
+    end
+    [file, scopes]
+  end
+end

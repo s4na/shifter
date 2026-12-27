@@ -1,4 +1,5 @@
-package app
+// Package goserver renders validated endpoints as a Go application.
+package goserver
 
 import (
 	_ "embed"
@@ -6,6 +7,7 @@ import (
 	"go/format"
 	"strings"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/params"
 )
 
@@ -32,7 +34,9 @@ const goModule = "module example.invalid/translated\n\ngo 1.26\n"
 const driverVersion = "github.com/mattn/go-sqlite3 v1.14.55"
 const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=\n" + driverVersion + "/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=\n"
 
-func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error {
+// Render creates the server files. The caller supplies routing separately.
+func Render(endpoints []endpoint.Spec, goOrigin bool) (map[string][]byte, error) {
+	files := map[string][]byte{}
 	var bindings, actions strings.Builder
 	database, writes := false, false
 	var filters params.Report
@@ -51,11 +55,11 @@ func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error 
 		case "one", "list":
 			writeRead(&actions, e, goOrigin)
 		case "empty":
-			fmt.Fprintf(&actions, "send(w,%d,%q,\"\")\n", e.Status, contentType(e))
+			fmt.Fprintf(&actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
 		case "text":
-			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, contentType(e), e.Body)
+			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
 		case "json":
-			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, contentType(e), bodyJSON(e.Body, goOrigin))
+			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
 		}
 		actions.WriteString("}\n")
 	}
@@ -72,7 +76,7 @@ func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error 
 			imports += "\n" + `"example.invalid/translated/params"`
 		}
 		if err := emitGoWrites(files, filters); err != nil {
-			return err
+			return nil, err
 		}
 		fields = ";write bool"
 		options = `if os.Getenv("SHIFTER_WRITE")=="1"{uri.RawQuery="mode=rw&_foreign_keys=on&_txlock=immediate&_busy_timeout=5000"}`
@@ -95,14 +99,14 @@ h,err:=build(db)`
 	).Replace(goServer)
 	data, err := format.Source([]byte(source + actions.String()))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	files["main.go"] = data
 	files["go.mod"] = []byte(mod)
-	return nil
+	return files, nil
 }
 
-func writeRead(b *strings.Builder, e Endpoint, goOrigin bool) {
+func writeRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {
 	var args, scan, vars, fields []string
 	for _, a := range e.Args {
 		v := fmt.Sprintf("r.PathValue(%q)", a.Name)
@@ -129,7 +133,7 @@ func writeRead(b *strings.Builder, e Endpoint, goOrigin bool) {
 	if status == 0 {
 		status = 500
 	}
-	fmt.Fprintf(b, "fail:=func(){%s}\n", goReply(status, e.Failure, contentType(e), goOrigin))
+	fmt.Fprintf(b, "fail:=func(){%s}\n", goReply(status, e.Failure, e.MediaType(), goOrigin))
 	query := "r.Context()," + fmt.Sprintf("%q", e.SQL)
 	if len(args) > 0 {
 		query += "," + strings.Join(args, ",")
@@ -141,7 +145,7 @@ err:=app.db.QueryRowContext(%s).Scan(%s)
 if errors.Is(err,sql.ErrNoRows){%s;return}
 if err!=nil{fail();return}
 sendJSON(w,%d,%q,%s)
-`, strings.Join(vars, "\n"), query, strings.Join(scan, ","), goReply(e.MissingStatus, e.Missing, contentType(e), goOrigin), e.Status, contentType(e), row)
+`, strings.Join(vars, "\n"), query, strings.Join(scan, ","), goReply(e.MissingStatus, e.Missing, e.MediaType(), goOrigin), e.Status, e.MediaType(), row)
 		return
 	}
 	fmt.Fprintf(b, `rows,err:=app.db.QueryContext(%s)
@@ -155,12 +159,13 @@ for rows.Next(){
 }
 if rows.Err()!=nil{fail();return}
 sendJSON(w,%d,%q,result)
-`, query, strings.Join(vars, "\n"), strings.Join(scan, ","), row, e.Status, contentType(e))
+`, query, strings.Join(vars, "\n"), strings.Join(scan, ","), row, e.Status, e.MediaType())
 }
 
 func goReply(status int, data any, media string, goOrigin bool) string {
-	if !goOrigin && data == nil && status != 200 {
+	body := endpoint.ErrorJSON(status, data, goOrigin)
+	if body == "" {
 		return fmt.Sprintf("w.WriteHeader(%d)", status)
 	}
-	return fmt.Sprintf("send(w,%d,%q,%q)", status, media, bodyJSON(data, goOrigin))
+	return fmt.Sprintf("send(w,%d,%q,%q)", status, media, body)
 }

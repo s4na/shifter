@@ -125,8 +125,11 @@ module Expressions
     required_param = node.name == :require && node.receiver.is_a?(Prism::CallNode) &&
       node.receiver.name == :params && !node.receiver.receiver && !node.receiver.arguments && !node.receiver.block
     reject(node, "dynamic method invocation") if DYNAMIC.include?(node.name) && !required_param
-    receiver = value(node.receiver) if node.receiver
-    if node.safe_navigation?
+    # Ruby permits a private call on literal self, even with &., but not
+    # on another expression that evaluates to the very same object.
+    receiver = value(node.receiver) if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
+    guarded = node.safe_navigation? && receiver
+    if guarded
       line "if #{receiver} == nil {"
       line "#{target}any(nil)"
       line "} else {"
@@ -151,7 +154,7 @@ module Expressions
     else
       line "#{target}#{text}"
     end
-    line "}" if node.safe_navigation?
+    line "}" if guarded
   end
 
   def expression(node)

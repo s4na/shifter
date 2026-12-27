@@ -45,6 +45,39 @@ end`
 	checkArgumentResponse(t, source, `["ink",21,null,"indigo","indigo","clay",null,false,7,7,null]`)
 }
 
+func TestPrivateAttributeReceiver(t *testing.T) {
+	const source = `class Brush
+  private
+  attr_accessor :ink
+  protected
+  def tint
+    self&.ink
+  end
+  public
+  def initialize(ink)
+    self.ink = ink
+  end
+  def read
+    other = self
+    other.ink
+  rescue StandardError
+    "hidden"
+  end
+  def compare(other)
+    [self.ink, other.tint]
+  end
+end
+class Pen < Brush
+end
+class MarksController < ActionController::API
+  def show
+    item = Pen.new(5)
+    render json: [item.read, item.compare(Brush.new(9))]
+  end
+end`
+	checkArgumentResponse(t, source, `["hidden",[5,9]]`)
+}
+
 func TestAttributeVisibility(t *testing.T) {
 	code, err := compiler.Compile(map[string]string{
 		"sample.rb": "class Sample; private; attr_accessor :note; public; attr_reader :index; end",

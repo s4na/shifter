@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goserver"
 	"github.com/s4na/shifter/internal/app/railsserver"
 	"github.com/s4na/shifter/internal/routes"
@@ -13,13 +14,23 @@ import (
 // The generated application uses literal bindings and statements. The plan
 // is for inspection only and is never read by the server.
 func Generate(direction string, p Plan, partial bool) (map[string][]byte, error) {
-	if len(p.Endpoints) == 0 {
+	return generate(direction, p, partial, false)
+}
+
+// ProjectServer emits a server intended for editing. It can expose the
+// unimplemented registrations for explicit binding in a partial project.
+func ProjectServer(direction string, p Plan, partial bool) (map[string][]byte, error) {
+	return generate(direction, p, partial, true)
+}
+
+func generate(direction string, p Plan, partial, project bool) (map[string][]byte, error) {
+	if len(p.Endpoints) == 0 && !(project && partial) {
 		return nil, fmt.Errorf("処理全体を変換できるルートがありません")
 	}
 	if len(p.Issues) > 0 && !partial {
 		return nil, fmt.Errorf("要確認の箇所が %d 件あります。出力先を省略して内容を確認してください", len(p.Issues))
 	}
-	bindings, err := bind(p, partial)
+	bindings, err := bind(p, partial, project)
 	if err != nil {
 		return nil, err
 	}
@@ -31,17 +42,21 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"shifter.json": append(data, '\n')}
+	files := map[string][]byte{}
+	if !project {
+		files["shifter.json"] = append(data, '\n')
+	}
+	options := endpoint.RenderOptions{GoOrigin: p.Origin == "go", Manual: project && len(p.Routes) > len(p.Endpoints)}
 	var server map[string][]byte
 	switch direction {
 	case "to-go":
 		files["shifted/router.go"] = router["router.go"]
 		files["shifted/routes.json"] = router["routes.json"]
-		server, err = goserver.Render(p.Endpoints, p.Origin == "go")
+		server, err = goserver.Render(p.Endpoints, options)
 	case "to-rails":
 		files["config/routes.rb"] = router["config/routes.rb"]
 		files["routes.json"] = router["routes.json"]
-		server, err = railsserver.Render(p.Endpoints, p.Origin == "go")
+		server, err = railsserver.Render(p.Endpoints, options)
 	default:
 		return nil, fmt.Errorf("unsupported application target")
 	}
@@ -49,13 +64,15 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 		return nil, err
 	}
 	maps.Copy(files, server)
-	seal(files, direction)
+	if !project {
+		seal(files, direction)
+	}
 	return files, nil
 }
 
 // Match the entire registration, including source position and defaults.
 // Route target names must never be interpolated as executable identifiers.
-func bind(p Plan, partial bool) ([]routes.Route, error) {
+func bind(p Plan, partial, project bool) ([]routes.Route, error) {
 	key := func(r routes.Route) string { b, _ := json.Marshal(r); return string(b) }
 	indices := map[string][]int{}
 	for i, e := range p.Endpoints {
@@ -72,7 +89,11 @@ func bind(p Plan, partial bool) ([]routes.Route, error) {
 			r.Target = fmt.Sprintf("endpoint%d", ids[0])
 			indices[k] = ids[1:]
 		} else if partial && len(p.Issues) > 0 {
-			r.Target = "unsupported"
+			if project {
+				r.Target = "manual:" + r.Target
+			} else {
+				r.Target = "unsupported"
+			}
 		} else {
 			return nil, fmt.Errorf("missing endpoint for route")
 		}

@@ -10,7 +10,7 @@ import (
 
 func TestNoDatabaseForPlainResponse(t *testing.T) {
 	specs := []endpoint.Spec{{Status: 200, Kind: "text", Body: "hi\nthere"}}
-	files, err := goserver.Render(specs, false)
+	files, err := goserver.Render(specs, endpoint.RenderOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

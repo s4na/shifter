@@ -1,0 +1,23 @@
+// Bind only reviewed routes. Keys use the original method, path pattern and
+// target in shifter-project.json. Include authorization in each handler.
+package main
+
+import (
+	"net/http"
+
+	"example.invalid/translated/shifted"
+)
+
+type Binding struct {
+	Method, Path, Target string
+}
+
+func manualHandler(route shifted.Route) http.Handler {
+	handlers := map[Binding]http.Handler{}
+	if handler := handlers[Binding{route.Method, route.Path, route.Target}]; handler != nil {
+		return handler
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotImplemented)
+	})
+}

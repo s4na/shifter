@@ -2,7 +2,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
@@ -28,6 +30,9 @@ func Inspect(direction, root string) (Plan, error) {
 		return Plan{}, err
 	}
 	defer dir.Close()
+	if _, err := dir.Lstat("shifter-project.json"); !errors.Is(err, fs.ErrNotExist) {
+		return Plan{}, fmt.Errorf("cannot reverse an editable Shifter project")
+	}
 	if result, ok, err := generated(dir, direction); ok || err != nil {
 		return result, err
 	}

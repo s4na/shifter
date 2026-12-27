@@ -1,0 +1,557 @@
+package routes
+
+import (
+	"fmt"
+	"go/ast"
+	"go/build"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+)
+
+// Go scans one Go package, in the default build context. No module lookup,
+// package loading or application execution is needed.
+func Go(root string) (Report, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return Report{}, err
+	}
+	defer dir.Close()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return Report{}, err
+	}
+	ctx := build.Default
+	ctx.OpenFile = func(path string) (io.ReadCloser, error) { return dir.Open(path) }
+	g := goScan{pos: token.NewFileSet()}
+	var files []*ast.File
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
+			strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || entry.IsDir() {
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			return Report{}, fmt.Errorf("expected a regular Go file: %s", name)
+		}
+		match, err := ctx.MatchFile(".", name)
+		if err != nil {
+			return Report{}, err
+		}
+		if !match {
+			continue
+		}
+		src, err := dir.ReadFile(name)
+		if err != nil {
+			return Report{}, err
+		}
+		f, err := parser.ParseFile(g.pos, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			return Report{}, err
+		}
+		if len(files) != 0 && files[0].Name.Name != f.Name.Name {
+			return Report{}, fmt.Errorf("expected a single Go package")
+		}
+		files = append(files, f)
+	}
+	if len(files) == 0 {
+		return Report{}, fmt.Errorf("no buildable Go files")
+	}
+	g.scan(files)
+	return g.Report, nil
+}
+
+const goExpansionLimit = 100_000
+
+type goScan struct {
+	Report
+	pos         *token.FileSet
+	info        types.Info
+	mutable     map[types.Object]bool
+	helpers     map[types.Object]*ast.FuncDecl
+	active      map[*ast.FuncDecl]bool
+	steps       int
+	comparisons int
+	mux         string
+	receivers   map[types.Object]string
+}
+
+func (g *goScan) issue(n ast.Node, reason string) {
+	p := g.pos.PositionFor(n.Pos(), false)
+	g.Issues = append(g.Issues, Issue{File: p.Filename, Line: p.Line, Reason: reason})
+}
+
+// Follow only local functions that can reach a registration. Use declaration
+// identity to distinguish same-named methods and shadowed variables. External
+// dependencies deliberately stay unresolved.
+func (g *goScan) scan(files []*ast.File) {
+	g.info = types.Info{
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{},
+	}
+	conf := types.Config{Error: func(error) {}}
+	conf.Check("input", g.pos, files, &g.info)
+	g.active = map[*ast.FuncDecl]bool{}
+	g.receivers = map[types.Object]string{}
+	g.mutable = map[types.Object]bool{}
+	g.helpers = map[types.Object]*ast.FuncDecl{}
+	callers := map[types.Object][]*ast.FuncDecl{}
+	var funcs, queue []*ast.FuncDecl
+	direct := map[ast.Expr]bool{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, _ := decl.(*ast.FuncDecl)
+			if fn != nil {
+				funcs = append(funcs, fn)
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				switch v := n.(type) {
+				case *ast.SelectorExpr:
+					if (v.Sel.Name == "HandleFunc" || v.Sel.Name == "Handle") && !direct[v] {
+						g.issue(v, "indirect registration method")
+					}
+				case *ast.RangeStmt:
+					if v.Tok == token.ASSIGN {
+						if id, ok := v.Value.(*ast.Ident); ok {
+							g.mutable[g.info.Uses[id]] = true
+						}
+					}
+				case *ast.AssignStmt:
+					for _, x := range v.Lhs {
+						if id, ok := ast.Unparen(x).(*ast.Ident); ok && g.info.Uses[id] != nil {
+							g.mutable[g.info.Uses[id]] = true
+						}
+					}
+				case *ast.UnaryExpr:
+					if id, ok := ast.Unparen(v.X).(*ast.Ident); ok && v.Op == token.AND {
+						g.mutable[g.info.Uses[id]] = true
+					}
+				case *ast.CallExpr:
+					if registration(v) {
+						direct[ast.Unparen(v.Fun)] = true
+						if fn == nil {
+							g.issue(v, "registration outside a function")
+						} else {
+							queue = append(queue, fn)
+						}
+					} else if obj := g.called(v); obj != nil && fn != nil {
+						callers[obj] = append(callers[obj], fn)
+					}
+				}
+				return true
+			})
+		}
+	}
+	for len(queue) > 0 {
+		fn := queue[0]
+		queue = queue[1:]
+		obj := g.info.Defs[fn.Name]
+		if obj == nil {
+			g.issue(fn, "unresolved registration function")
+			continue
+		}
+		if g.helpers[obj] == nil {
+			g.helpers[obj] = fn
+			queue = append(queue, callers[obj]...)
+		}
+	}
+	var roots int
+	for _, fn := range funcs {
+		obj := g.info.Defs[fn.Name]
+		if g.helpers[obj] != nil && len(callers[obj]) == 0 {
+			roots++
+			if roots == 2 {
+				g.issue(fn, "independent registration functions; order between them is unknown")
+			}
+			g.walk(fn, nil)
+		}
+	}
+	for _, fn := range funcs {
+		if g.helpers[g.info.Defs[fn.Name]] != nil {
+			if _, seen := g.active[fn]; !seen {
+				g.issue(fn, "unresolved registration call chain")
+			}
+		}
+	}
+}
+
+func registration(c *ast.CallExpr) bool {
+	s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
+	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
+}
+
+func (g *goScan) called(c *ast.CallExpr) types.Object {
+	switch f := ast.Unparen(c.Fun).(type) {
+	case *ast.Ident:
+		return g.info.Uses[f]
+	case *ast.SelectorExpr:
+		return g.info.Uses[f.Sel]
+	}
+	return nil
+}
+
+// Match receiver identities across helper calls. Different instances must not
+// silently turn into a single route table.
+func (g *goScan) receiver(x ast.Expr) string {
+	switch e := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		obj := g.info.Uses[e]
+		if name, ok := g.receivers[obj]; ok {
+			return name
+		}
+		if pkg, ok := obj.(*types.PkgName); ok {
+			return pkg.Imported().Path()
+		}
+		if g.mutable[obj] {
+			return ""
+		}
+		if obj != nil {
+			return fmt.Sprintf("%d", obj.Pos())
+		}
+		return e.Name
+	case *ast.SelectorExpr:
+		if prefix := g.receiver(e.X); prefix != "" {
+			return prefix + "." + e.Sel.Name
+		}
+	}
+	return ""
+}
+
+type goStrings map[types.Object]string
+
+func (g *goScan) literal(x ast.Expr, env goStrings) (string, bool) {
+	if v := g.info.Types[x].Value; v != nil && v.Kind() == constant.String {
+		return constant.StringVal(v), true
+	}
+	switch e := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		s, ok := env[g.info.Uses[e]]
+		return s, ok
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			if pkg, ok := g.info.Uses[id].(*types.PkgName); ok && pkg.Imported().Path() == "net/http" {
+				switch e.Sel.Name {
+				case "MethodGet", "MethodHead", "MethodPost", "MethodPut", "MethodPatch", "MethodDelete", "MethodOptions":
+					return strings.ToUpper(strings.TrimPrefix(e.Sel.Name, "Method")), true
+				}
+			}
+		}
+	case *ast.BinaryExpr:
+		if e.Op == token.ADD {
+			a, ok := g.literal(e.X, env)
+			b, ok2 := g.literal(e.Y, env)
+			if ok && ok2 && len(a)+len(b) <= 8192 {
+				return a + b, true
+			}
+		}
+	}
+	return "", false
+}
+
+func (g *goScan) walk(fn *ast.FuncDecl, env goStrings) {
+	if g.active[fn] {
+		g.issue(fn, "recursive registration call")
+		return
+	}
+	g.active[fn] = true
+	if env == nil {
+		env = goStrings{}
+	}
+	g.block(fn.Body, env)
+	g.active[fn] = false
+}
+
+func (g *goScan) block(block *ast.BlockStmt, env goStrings) {
+	for _, stmt := range block.List {
+		g.steps++
+		if g.steps > goExpansionLimit {
+			if g.steps == goExpansionLimit+1 {
+				g.issue(stmt, "registration expansion limit reached")
+			}
+			return
+		}
+		if call := directCall(stmt); call != nil {
+			if fn := g.helpers[g.called(call)]; registration(call) || fn != nil {
+				for _, x := range call.Args {
+					g.unsupported(x)
+				}
+				if registration(call) {
+					g.register(call, env)
+				} else {
+					g.invoke(fn, call, env)
+				}
+				continue
+			}
+		}
+		switch s := stmt.(type) {
+		case *ast.BlockStmt:
+			g.block(s, env)
+			continue
+		case *ast.RangeStmt:
+			if g.expand(s, env) {
+				continue
+			}
+		case *ast.AssignStmt:
+			if s.Tok == token.DEFINE && len(s.Lhs) == len(s.Rhs) {
+				for i, x := range s.Lhs {
+					if id, ok := x.(*ast.Ident); ok {
+						obj := g.info.Defs[id]
+						if str, ok := g.literal(s.Rhs[i], env); ok && obj != nil && !g.mutable[obj] {
+							env[obj] = str
+						}
+					}
+				}
+			}
+		}
+		g.unsupported(stmt)
+	}
+}
+
+func (g *goScan) unsupported(node ast.Node) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && (registration(c) || g.helpers[g.called(c)] != nil) {
+			g.issue(c, "registration in an unsupported control flow or expression")
+		}
+		return true
+	})
+}
+
+func directCall(stmt ast.Stmt) *ast.CallExpr {
+	var expr ast.Expr
+	switch s := stmt.(type) {
+	case *ast.ExprStmt:
+		expr = s.X
+	case *ast.AssignStmt:
+		if len(s.Rhs) == 1 {
+			expr = s.Rhs[0]
+		}
+	case *ast.ReturnStmt:
+		if len(s.Results) == 1 {
+			expr = s.Results[0]
+		}
+	}
+	call, _ := expr.(*ast.CallExpr)
+	return call
+}
+
+func (g *goScan) invoke(fn *ast.FuncDecl, c *ast.CallExpr, env goStrings) {
+	sig := g.info.Defs[fn.Name].Type().(*types.Signature)
+	if recv := sig.Recv(); recv != nil {
+		sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
+		if !ok {
+			g.issue(c, "unresolved method receiver")
+			return
+		}
+		g.receivers[recv] = g.receiver(sel.X)
+	}
+	args := goStrings{}
+	for i, x := range c.Args {
+		if i >= sig.Params().Len() {
+			break
+		}
+		arg := sig.Params().At(i)
+		g.receivers[arg] = g.receiver(x)
+		if v, ok := g.literal(x, env); ok && !g.mutable[arg] {
+			args[arg] = v
+		}
+	}
+	g.walk(fn, args)
+}
+
+func (g *goScan) expand(r *ast.RangeStmt, env goStrings) bool {
+	lit, ok := r.X.(*ast.CompositeLit)
+	if !ok || r.Tok != token.DEFINE {
+		return false
+	}
+	typ, ok := lit.Type.(*ast.ArrayType)
+	if !ok || typ.Len != nil {
+		return false
+	}
+	elem, ok := typ.Elt.(*ast.Ident)
+	if !ok || elem.Name != "string" {
+		return false
+	}
+	id, ok := r.Value.(*ast.Ident)
+	if !ok || g.info.Defs[id] == nil || g.mutable[g.info.Defs[id]] {
+		return false
+	}
+	// A conditional exit can skip some or all of the registrations.
+	exits := false
+	ast.Inspect(r.Body, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt, *ast.ReturnStmt:
+			exits = true
+		}
+		return !exits
+	})
+	if exits {
+		return false
+	}
+	var values []string
+	for _, x := range lit.Elts {
+		value, ok := g.literal(x, env)
+		if !ok {
+			return false
+		}
+		values = append(values, value)
+	}
+	for _, v := range values {
+		if g.steps > goExpansionLimit {
+			break
+		}
+		env[g.info.Defs[id]] = v
+		g.block(r.Body, env)
+	}
+	return true
+}
+
+func (g *goScan) register(c *ast.CallExpr, env goStrings) {
+	if len(c.Args) != 2 {
+		g.issue(c, "expected a pattern and handler")
+		return
+	}
+	pattern, ok := g.literal(c.Args[0], env)
+	if !ok {
+		g.issue(c, "dynamic route pattern")
+		return
+	}
+	target := g.handler(c.Args[1])
+	if target == "" {
+		g.issue(c, "unsupported handler expression")
+		return
+	}
+	p := g.pos.PositionFor(c.Pos(), false)
+	method, path := goPattern(pattern)
+	route := Route{Method: method, Path: path, Target: target, File: p.Filename, Line: p.Line}
+	if !portable(route) {
+		g.issue(c, "unsupported Go method or path")
+		return
+	}
+	mux := g.receiver(ast.Unparen(c.Fun).(*ast.SelectorExpr).X)
+	if mux == "" || g.mux != "" && mux != g.mux {
+		g.issue(c, "multiple or unresolved router instances")
+	} else {
+		g.mux = mux
+	}
+	// In-package routers are assumed to dispatch in registration order.
+	// ServeMux favors more specific paths even when registered later.
+	if g.called(c) == nil {
+		for _, prev := range g.Routes {
+			g.comparisons++
+			if g.comparisons > 2_000_000 {
+				if g.comparisons == 2_000_001 {
+					g.issue(c, "route overlap comparison limit reached")
+				}
+				break
+			}
+			if overlapsGoRoute(prev, route) {
+				g.issue(c, "overlapping patterns may require more specific routes first")
+				break
+			}
+		}
+	}
+	g.Routes = append(g.Routes, route)
+}
+
+// Never serialize a function body or an arbitrary argument into the report.
+func (g *goScan) handler(x ast.Expr) string {
+	switch e := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		if e.Name != "nil" {
+			return e.Name
+		}
+	case *ast.SelectorExpr:
+		if name := g.handler(e.X); name != "" {
+			return name + "." + e.Sel.Name
+		}
+	case *ast.FuncLit:
+		p := g.pos.PositionFor(e.Pos(), false)
+		return fmt.Sprintf("func@%s:%d:%d", p.Filename, p.Line, p.Column)
+	case *ast.CallExpr:
+		var args []string
+		for _, arg := range e.Args {
+			name := g.handler(arg)
+			if name == "" {
+				return ""
+			}
+			args = append(args, name)
+		}
+		if name := g.handler(e.Fun); name != "" && !e.Ellipsis.IsValid() {
+			return name + "(" + strings.Join(args, ", ") + ")"
+		}
+	}
+	return ""
+}
+
+func goPattern(pattern string) (string, string) {
+	i := strings.IndexAny(pattern, " \t")
+	if i == -1 {
+		return "", ""
+	}
+	method, path := pattern[:i], strings.TrimLeft(pattern[i:], " \t")
+	if path == "/{$}" {
+		return method, "/"
+	}
+	if path == "/" || strings.ContainsAny(path, ":*") {
+		return "", ""
+	}
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
+			key := part[1 : len(part)-1]
+			if name, tail := strings.CutSuffix(key, "..."); tail {
+				parts[i] = "*" + name
+			} else {
+				parts[i] = ":" + key
+			}
+		}
+	}
+	return method, strings.Join(parts, "/")
+}
+
+// Warn when an earlier path could consume a later, more specific path or
+// when two patterns conflict under ServeMux's specificity rules.
+func overlapsGoRoute(a, b Route) bool {
+	if a.Method != b.Method && !(a.Method == "GET" && b.Method == "HEAD") {
+		return false
+	}
+	x, y := a.Path[1:], b.Path[1:]
+	first, second := false, a.Method != b.Method
+	for {
+		u, restX, moreX := strings.Cut(x, "/")
+		v, restY, moreY := strings.Cut(y, "/")
+		if strings.HasPrefix(u, "*") {
+			return true
+		}
+		if strings.HasPrefix(v, "*") {
+			return second
+		}
+		if (u == "") != (v == "") {
+			return false
+		}
+		left, right := strings.HasPrefix(u, ":"), strings.HasPrefix(v, ":")
+		switch {
+		case !left && !right && u != v:
+			return false
+		case left && !right:
+			second = true
+		case !left && right:
+			first = true
+		}
+		if moreX != moreY {
+			return false
+		}
+		if !moreX {
+			return second || !first
+		}
+		x, y = restX, restY
+	}
+}

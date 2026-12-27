@@ -44,6 +44,15 @@ func Handlers(root string, plan app.Plan, sqlRoot string, existing map[string]la
 		return parts, nil
 	}
 	report := flows.Inspect(pkg, pending, replies)
+	if len(report.Flows) > 0 {
+		data, err := godata.Inspect(root, sqlRoot, pkg, &report, existing)
+		if err != nil {
+			return nil, err
+		}
+		for key, part := range data {
+			parts[key] = part
+		}
+	}
 	parts["flows"] = layers.Inspection{
 		Report: report,
 		Count:  len(report.Flows),
@@ -51,16 +60,6 @@ func Handlers(root string, plan app.Plan, sqlRoot string, existing map[string]la
 		Generate: func(bool) (map[string][]byte, error) {
 			return flows.Generate(report)
 		},
-	}
-	if len(report.Flows) == 0 {
-		return parts, nil
-	}
-	data, err := godata.Inspect(root, sqlRoot, pkg, report.Flows, existing)
-	if err != nil {
-		return nil, err
-	}
-	for key, part := range data {
-		parts[key] = part
 	}
 	return parts, nil
 }

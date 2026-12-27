@@ -58,6 +58,10 @@ func TestHealthReadsConfigurationWithoutRunningInitializers(t *testing.T) {
 		{"callback", "lib/check.rb", "ActiveSupport.on_load(:action_controller) { before_action :check }", false},
 		{"timezone", "config/application.rb", "config.time_zone = 'Pacific Time (US & Canada)'", false},
 		{"format", "config/environments/test.rb", "config.action_dispatch.ignore_accept_header = true", false},
+		{"default format", "config/application.rb", "config.action_dispatch.ignore_accept_header ||= true", false},
+		{"replace zone", "config/initializers/time.rb", "Time.zone &&= 'Tokyo'", false},
+		{"change zone", "config/application.rb", "config.time_zone += ' (US & Canada)'", false},
+		{"parallel", "lib/setup.rb", "foo, config.time_zone = 1, 'Tokyo'", false},
 		{"registration", "config/application.rb", "Mime::Type.register 'text/plain', :json", false},
 		{"missing version", "Gemfile.lock", "", false},
 	} {

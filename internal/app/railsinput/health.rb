@@ -42,14 +42,16 @@ class Health
       return true if node.name == :HealthController
     when Prism::StringNode, Prism::SymbolNode
       return true if node.unescaped.b.match?(/\bHealthController\b/n)
-    when Prism::CallNode
+    when Prism::CallNode, Prism::CallTargetNode, Prism::CallOrWriteNode,
+         Prism::CallAndWriteNode, Prism::CallOperatorWriteNode
       receiver = node.receiver&.slice.to_s.delete_prefix("::")
-      return true if %i[time_zone= ignore_accept_header= strict_accept_header=].include?(node.name)
-      return true if receiver == "Time" && node.name == :zone=
+      name = node.respond_to?(:write_name) ? node.write_name : node.name
+      return true if %i[time_zone= ignore_accept_header= strict_accept_header=].include?(name)
+      return true if receiver == "Time" && %i[zone= zone_default=].include?(name)
       return true if receiver == "ActionController::Base"
-      return true if receiver == "Mime::Type" && !%i[lookup lookup_by_extension].include?(node.name)
-      return true if %i[const_set remove_const autoload].include?(node.name) && %w[Rails ActionController].include?(receiver)
-      if node.name == :on_load && node.arguments&.slice.to_s.match?(/\baction_controller(?:_base)?\b/)
+      return true if receiver == "Mime::Type" && !%i[lookup lookup_by_extension].include?(name)
+      return true if %i[const_set remove_const autoload].include?(name) && %w[Rails ActionController].include?(receiver)
+      if name == :on_load && node.arguments&.slice.to_s.match?(/\baction_controller(?:_base)?\b/)
         return true unless node.block.is_a?(Prism::BlockNode)
         body = node.block.body
         return true unless body.is_a?(Prism::StatementsNode) && body.body.all? { |item| checked_import?(item, file) }

@@ -16,7 +16,7 @@ func TestGeneratedRecords(t *testing.T) {
 	dir := t.TempDir()
 	files := Files()
 	maps.Copy(files, values.Files())
-	for _, path := range []string{"../../../demo/go/go.mod", "../../../demo/go/go.sum", "testdata/records_test.go"} {
+	for _, path := range []string{"../../../demo/go/go.mod", "../../../demo/go/go.sum", "testdata/records_test.go", "testdata/lifecycle_test.go"} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

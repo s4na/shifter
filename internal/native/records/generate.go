@@ -13,9 +13,13 @@ var models []byte
 //go:embed relations.go.txt
 var relations []byte
 
+//go:embed lifecycle.go.txt
+var lifecycle []byte
+
 func Files() map[string][]byte {
 	files := storage.Files()
 	files["models.go"] = models
 	files["relations.go"] = relations
+	files["lifecycle.go"] = lifecycle
 	return files
 }

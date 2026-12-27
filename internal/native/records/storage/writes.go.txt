@@ -20,6 +20,7 @@ func (v *vm) ormTransaction(b block) (result any) {
 		v.tx = nil
 		if failure := recover(); failure != nil {
 			_ = tx.Rollback()
+			v.finishRecords(false)
 			v.forgetAssociations()
 			if !v.matches(failure, []string{"ActiveRecord::Rollback"}) {
 				panic(failure)
@@ -28,6 +29,7 @@ func (v *vm) ormTransaction(b block) (result any) {
 	}()
 	result = b()
 	ormCheck(tx.Commit() == nil)
+	v.finishRecords(true)
 	return result
 }
 
@@ -84,7 +86,7 @@ func (r *relation) updateRecord(x *object, data *dict) {
 		args = append(args, values[key])
 	}
 	id := ormScalar(ormAttr(x, r.model.pk))
-	ormCheck(id != nil)
+	ormCheck(id != nil && id == x.originalID)
 	query := "UPDATE " + ormQuote(r.model.table) + " SET " + strings.Join(sets, ", ") + " WHERE " + ormQuote(r.model.pk) + " = ?"
 	r.v.ormWrite(query, append(args, id))
 	for _, key := range keys {

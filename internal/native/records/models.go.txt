@@ -6,6 +6,7 @@ type modelSpec struct {
 	loaded           map[*object]map[string]any
 	columns          map[string]string
 	primary          []string
+	pending          map[*object]bool
 }
 
 type modelLink struct {
@@ -50,6 +51,11 @@ func (c *frame) record(recv any, name string, args []any, b block) (any, bool) {
 		if name == "transaction" && (m != nil || x == "ActiveRecord::Base") {
 			ormCheck(len(args) == 0 && b != nil)
 			return c.v.ormTransaction(b), true
+		}
+		if name == "create!" && m != nil {
+			ormCheck(len(args) == 1 && b == nil)
+			r := &relation{v: c.v, model: m}
+			return r.createRecord(ormHash(args[0])), true
 		}
 		if m != nil {
 			return c.relate(&relation{v: c.v, model: m}, name, args, b)

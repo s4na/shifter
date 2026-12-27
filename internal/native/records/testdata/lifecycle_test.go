@@ -1,0 +1,108 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func lifecycleFixture(t *testing.T) (*frame, klass) {
+	t.Helper()
+	c := fixture(t)
+	_, err := c.v.db.Exec(`
+	CREATE TABLE batches (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		code TEXT UNIQUE ON CONFLICT REPLACE,
+		size INTEGER NOT NULL DEFAULT 6,
+		created_at DATETIME(6) NOT NULL, updated_at DATETIME(6) NOT NULL
+	);
+	CREATE TRIGGER expire AFTER INSERT ON batches WHEN NEW.code = 'expire'
+	BEGIN DELETE FROM batches WHERE id = NEW.id; END;
+	CREATE TABLE weights (id INTEGER PRIMARY KEY, mass REAL NOT NULL DEFAULT 1.5);
+	CREATE TABLE defaults (id INTEGER PRIMARY KEY, cost INTEGER NOT NULL DEFAULT 10);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.v.model("Batch", "batches", "id")
+	c.v.model("Weight", "weights", "id")
+	c.v.model("Default", "defaults", "id")
+	return c, klass("Batch")
+}
+
+func TestStrictCreate(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	x := c.call(m, "create!", hash(sym("code"), "red", "created_at", nil))
+	equal(t, c.call(x, "id"), int64(1))
+	equal(t, c.call(x, "size"), int64(6))
+	created := c.call(x, "created_at").(string)
+	equal(t, c.call(x, "updated_at"), created)
+	c.call(x, "update!", hash("size", int64(7)))
+	expect(t, dbError, func() { c.call(m, "create!", hash("code", "red")) })
+	equal(t, c.call(c.call(x, "reload"), "size"), int64(7))
+	const past = "2000-01-01 12:00:00"
+	y := c.call(m, "create!", hash("id", int64(50), "code", "blue", "created_at", past))
+	equal(t, c.call(y, "id"), int64(50))
+	equal(t, c.call(y, "created_at"), past)
+	equal(t, c.call(m, "count"), int64(2))
+	z := c.call(klass("Default"), "create!", hash())
+	equal(t, c.call(z, "cost"), int64(10))
+	custom := c.call(klass("Room"), "create!", hash("label", "hall"))
+	equal(t, c.call(custom, "id"), int64(10))
+	for _, bad := range []*dict{hash("id", "50"), hash("unknown", "x"), hash("code", "x", sym("code"), "x")} {
+		expect(t, dbError, func() { c.call(m, "create!", bad) })
+	}
+	if _, ok := c.record(c.call(m, "where", hash("code", "red")), "create!", []any{hash()}, nil); ok {
+		t.Fatal("accepted a scoped create")
+	}
+}
+
+func TestCreateRollsBackOnReadFailure(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	weight := klass("Weight")
+	// The insert succeeds, but its REAL default is not a supported scalar.
+	// A failed reload must leave no row, even with a surrounding rescue.
+	expect(t, dbError, func() { c.call(weight, "create!", hash()) })
+	equal(t, c.call(weight, "count"), int64(0))
+	expect(t, "ActiveRecord::RecordNotFound", func() { c.call(m, "create!", hash("code", "expire")) })
+	c.record(m, "transaction", nil, func(...any) any {
+		c.call(m, "create!", hash("code", "keep"))
+		expect(t, dbError, func() { c.call(weight, "create!", hash()) })
+		return nil
+	})
+	equal(t, c.call(weight, "count"), int64(0))
+	equal(t, c.call(m, "count"), int64(1))
+	var abandoned *object
+	c.record(m, "transaction", nil, func(...any) any {
+		abandoned = c.call(m, "create!", hash("id", int64(90))).(*object)
+		raise("ActiveRecord::Rollback")
+		return nil
+	})
+	equal(t, abandoned.persisted, false)
+	equal(t, c.call(m, "count"), int64(1))
+}
+
+func TestCreateRequiresIntegerPrimaryKey(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	_, err := c.v.db.Exec(`
+		CREATE TABLE singles (id TEXT PRIMARY KEY);
+		CREATE TABLE samples (id INTEGER);
+		CREATE TABLE sets (id INTEGER, other INTEGER, PRIMARY KEY(id,other));
+		CREATE TABLE units (id INTEGER, other INTEGER PRIMARY KEY);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"singles", "samples", "sets", "units"} {
+		c.v.model(table, table, "id")
+		expect(t, dbError, func() { c.call(klass(table), "create!", hash("id", int64(1))) })
+		equal(t, c.call(klass(table), "count"), int64(0))
+	}
+	model := c.v.models[string(m)]
+	c.v.ormColumns(model)
+	c.v.dialect = "mysql"
+	r := &relation{v: c.v, model: model}
+	query, args, id := r.createSQL(hash("code", "bound"), r.integerKey())
+	equal(t, id, nil)
+	equal(t, len(args), 3)
+	if strings.Contains(query, "bound") || query != "INSERT INTO `batches` (`code`, `created_at`, `updated_at`) VALUES (?, ?, ?)" {
+		t.Fatal(query)
+	}
+}

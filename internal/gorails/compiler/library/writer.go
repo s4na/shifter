@@ -49,6 +49,24 @@ func (p *Policy) CheckWriterPromotion() {
 	if p.stringWrite == nil {
 		return
 	}
+	// Unlike a defined string, an alias keeps the original method set.
+	// Only local aliases ending in a predeclared type can be flattened here.
+	for name, isAlias := range p.Aliases {
+		if !isAlias {
+			continue
+		}
+		id, ok := ast.Unparen(p.Named[name]).(*ast.Ident)
+		if !ok || p.Named[id.Name] != nil && !p.Aliases[id.Name] {
+			p.Reject(p.stringWrite, "unsupported writer type alias")
+		}
+	}
+	for key := range p.Functions {
+		if key.Name == "WriteString" && key.Owner != "" {
+			if _, ok := p.Named[key.Owner].(*ast.StructType); !ok {
+				p.Reject(p.stringWrite, "expected a struct string writer")
+			}
+		}
+	}
 	p.EachStruct(func(st *ast.StructType) {
 		for _, field := range st.Fields.List {
 			if len(field.Names) != 0 {

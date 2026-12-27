@@ -58,3 +58,19 @@ func main(){http.HandleFunc("GET /read", func(w http.ResponseWriter, r *http.Req
 		t.Fatalf("unsafe promotion: %v", err)
 	}
 }
+
+func TestWriterReceiverAliasesCannotBypassMethods(t *testing.T) {
+	for _, pair := range [][2]string{{"Alias", "Sheet"}, {"Sheet", "Alias"}, {"Alias", "Alias"}} {
+		src := `package main
+import ("net/http";"io")
+type Sheet struct{ http.ResponseWriter }
+type Alias = Sheet
+func (x *` + pair[0] + `) WriteString(s string) (int,error){ return x.Write([]byte("prefix"+s)) }
+func main(){http.HandleFunc("GET /read",func(w http.ResponseWriter,r *http.Request){
+ io.WriteString(&` + pair[1] + `{w},"go")
+})}`
+		if _, err := Compile(map[string]string{"entry.go": src}); err == nil || !strings.Contains(err.Error(), "writer type alias") {
+			t.Fatalf("accepted %v: %v", pair, err)
+		}
+	}
+}

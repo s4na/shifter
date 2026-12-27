@@ -93,7 +93,8 @@ Other initialization effects are unsupported.
 - A wrapper can embed `http.ResponseWriter` directly. The generated code
   delegates writes through the wrapper and stops rendering on a write error.
   For `io.WriteString`, Shifter checks the receiver and signature, including
-  local type aliases. It rejects other embedded fields in reachable structs
+  local aliases for basic argument and result types. It rejects aliases for
+  writer types and other embedded fields in reachable structs
   when it cannot rule out a promoted string writer.
   It derives `RemoteAddr` from Rack's peer address and optional peer port.
   A missing port can change the outcome of `net.SplitHostPort`.

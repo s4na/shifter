@@ -1,4 +1,4 @@
-package app
+package railsinput
 
 import (
 	"bytes"
@@ -20,9 +20,9 @@ import (
 //go:embed rails.rb
 var railsActions string
 
-// fromRails passes source text and the reports to the analyzer. No application
+// readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.
-func fromRails(root string, input Inputs) (endpoint.Report, error) {
+func readActions(root string, input inputs) (endpoint.Report, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return endpoint.Report{}, err

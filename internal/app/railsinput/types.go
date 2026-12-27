@@ -1,5 +1,4 @@
-// Package app translates HTTP endpoints with statically known behavior.
-package app
+package railsinput
 
 import (
 	"github.com/s4na/shifter/internal/params"
@@ -8,8 +7,8 @@ import (
 	"github.com/s4na/shifter/internal/routes"
 )
 
-// Inputs holds the reports inspected before matching a handler to a route.
-type Inputs struct {
+// inputs holds the reports inspected before matching a handler to a route.
+type inputs struct {
 	Params  params.Report  `json:"params"`
 	Routes  routes.Report  `json:"routes"`
 	Records records.Report `json:"records"`

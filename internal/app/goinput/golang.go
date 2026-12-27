@@ -1,4 +1,4 @@
-package app
+package goinput
 
 import (
 	"go/ast"
@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/source"
 )
@@ -20,7 +21,7 @@ type goUnit struct {
 	info           types.Info
 	funcs          map[types.Object]*ast.FuncDecl
 	db             map[types.Object]bool
-	input          Inputs
+	queries        []queries.Query
 	defaultMuxUsed bool
 }
 
@@ -35,8 +36,8 @@ type goSite struct {
 	pattern string
 }
 
-func fromGo(root string, input Inputs) (endpoint.Report, error) {
-	u := goUnit{pos: token.NewFileSet(), input: input, funcs: map[types.Object]*ast.FuncDecl{}, db: map[types.Object]bool{}}
+func readHandlers(root string, registered []routes.Route, selects []queries.Query) (endpoint.Report, error) {
+	u := goUnit{pos: token.NewFileSet(), queries: selects, funcs: map[types.Object]*ast.FuncDecl{}, db: map[types.Object]bool{}}
 	files, err := source.GoFiles(root, u.pos)
 	if err != nil {
 		return endpoint.Report{}, err
@@ -100,7 +101,7 @@ func fromGo(root string, input Inputs) (endpoint.Report, error) {
 		}
 	}
 	out := endpoint.Report{}
-	for _, r := range input.Routes.Routes {
+	for _, r := range registered {
 		key := goSite{r.File, r.Line, goPattern(r)}
 		candidates := sites[key]
 		if len(candidates) != 1 {

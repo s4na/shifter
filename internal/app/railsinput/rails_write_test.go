@@ -1,4 +1,4 @@
-package app
+package railsinput
 
 import (
 	"reflect"
@@ -83,7 +83,11 @@ end`,
   end
 end`,
 	})
-	p, err := Inspect("to-go", root)
+	registered, err := routes.Inspect("to-go", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Inspect(root, registered)
 	if err != nil || len(p.Issues) != 0 || len(p.Endpoints) != 9 {
 		t.Fatal(err, p)
 	}
@@ -139,7 +143,7 @@ end`,
 func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 	const create = "row = Label.create!(attributes_for_write); render json: row"
 	files := map[string]string{"app/models/label.rb": "class Label < ActiveRecord::Base; end"}
-	in := Inputs{}
+	in := inputs{}
 	const safe = "  private\n  def attributes_for_write; params.expect(label: [:name]); end\n"
 	label := records.Table{Name: "labels", Key: "id", Columns: []records.Column{{Name: "id", Kind: "integer"}, {Name: "name", Kind: "string"}}}
 	in.Records.Tables = []records.Table{label}
@@ -213,7 +217,7 @@ func TestRailsWriteRejectsUnknownEffects(t *testing.T) {
 		}
 	}
 	in.Params = report
-	got, err := fromRails(root, in)
+	got, err := readActions(root, in)
 	if err != nil || len(got.Endpoints) != 0 || len(got.Issues) != len(in.Routes.Routes) {
 		t.Fatal(err, got.Endpoints, len(got.Issues))
 	}

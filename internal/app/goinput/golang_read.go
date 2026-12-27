@@ -1,4 +1,4 @@
-package app
+package goinput
 
 import (
 	"go/ast"
@@ -104,7 +104,7 @@ func (u *goUnit) query(ep *endpoint.Spec, c *ast.CallExpr, r types.Object, one b
 	// Reuse the SQL grammar and placeholder checks from queries.Go. Match the
 	// source location and SQL text, not just a function or query name.
 	pos := u.pos.PositionFor(c.Pos(), false)
-	for _, q := range u.input.Queries.Queries {
+	for _, q := range u.queries {
 		if q.File == pos.Filename && q.Line == pos.Line && q.Single == one && sql == q.SQL && len(q.Args) == len(args)-1 {
 			ep.SQL = sql
 			break

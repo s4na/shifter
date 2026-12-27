@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
+
+	"github.com/s4na/shifter/internal/source"
 )
 
 const appFormat = "shifter-app-v1"
@@ -30,7 +32,7 @@ func seal(files map[string][]byte, direction string) {
 // Re-emit every file and accept only an unmodified generated directory. The
 // digest pins diagnostics too, including routes omitted in partial mode.
 func generated(dir *os.Root, direction string) (Plan, bool, error) {
-	data, err := optionalFile(dir, "shifter.json")
+	data, err := source.OptionalFile(dir, "shifter.json")
 	if err != nil {
 		return Plan{}, true, err
 	}
@@ -38,7 +40,7 @@ func generated(dir *os.Root, direction string) (Plan, bool, error) {
 		// Without this check the Rails route reader could recognize the
 		// embedded router even after the application report was deleted.
 		for _, file := range []string{"main.go", "config/environment.rb"} {
-			b, err := optionalFile(dir, file)
+			b, err := source.OptionalFile(dir, file)
 			if err != nil {
 				return Plan{}, true, err
 			}

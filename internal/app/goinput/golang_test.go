@@ -1,4 +1,4 @@
-package app
+package goinput
 
 import (
 	"os"
@@ -23,7 +23,7 @@ func goEndpoints(t *testing.T, root string) endpoint.Report {
 	if err != nil || len(qs.Issues) != 0 {
 		t.Fatalf("queries: %+v, %v", qs.Issues, err)
 	}
-	report, err := fromGo(root, Inputs{Routes: rs, Queries: qs})
+	report, err := readHandlers(root, rs.Routes, qs.Queries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func goTestApp(t *testing.T, source string) endpoint.Report {
 
 func demoGoSource(t *testing.T) string {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "demo", "go", "app.go"))
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "demo", "go", "app.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func demoGoSource(t *testing.T) string {
 }
 
 func TestGoReads(t *testing.T) {
-	got := goEndpoints(t, filepath.Join("..", "..", "demo", "go"))
+	got := goEndpoints(t, filepath.Join("..", "..", "..", "demo", "go"))
 	if len(got.Issues) != 0 || len(got.Endpoints) != 2 {
 		t.Fatalf("report = %+v", got)
 	}

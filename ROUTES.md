@@ -29,6 +29,21 @@ go test -count=1 -run '^TestRouter' ./cmd/shifter
 
 新規ディレクトリにソースと確認用の `routes.json` を出力します。サンプルでは両方向とも2件です。ルートはソースに直接記述され、JSON は起動時に使いません。[結合テスト](cmd/shifter/routes_test.go) では生成したコードに実際にリクエストを渡しています。
 
+### 逆方向に変換する
+
+生成した直後のディレクトリをそのまま入力に使えます。次の例は上で作った `out` を使います。
+
+```sh
+go run ./cmd/shifter routes to-rails "$out/shifted" "$out/restored-rails"
+go run ./cmd/shifter routes to-go "$out/rails" "$out/restored-go"
+cmp "$out/shifted/routes.json" "$out/restored-rails/routes.json"
+cmp "$out/rails/routes.json" "$out/restored-go/routes.json"
+```
+
+`cmp` は2回とも何も表示せずに終了します。登録順、メソッド、パス、元の呼び出し先と宣言位置、要確認の記録を引き継ぎます。要確認の記録がある場合、逆方向の生成にも `--partial` が必要です。元のソースの書き方やハンドラーの実装は復元されません。
+
+同じ版の Shifter で JSON からルーターを再生成し、コードと JSON をそれぞれバイト単位で照合します。生成コードの末尾には、要確認の記録を含む JSON 全体の SHA-256 が入ります。コードの編集、ファイルの追加、リンクや旧形式の出力を検出すると処理を中止します。その場合は元のアプリから再生成してください。この照合で確認できるのはファイル同士の整合性までです。出所の分からない生成物は実行しないでください。
+
 ### Go で受ける
 
 `router.go` を独立したパッケージとして組み込み、`shifted.Bind` に関数を渡します。次の例で `handlers` は認証を含めた `map[string]http.Handler` です。パスの値は `r.PathValue("n")` で読み取れます。

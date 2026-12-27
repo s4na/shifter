@@ -4,6 +4,7 @@ package control
 
 import (
 	"go/ast"
+	"go/types"
 
 	"github.com/s4na/shifter/internal/routes/gohandler"
 )
@@ -46,6 +47,11 @@ func Inspect(p *gohandler.Package, h gohandler.Handler) (Plan, bool) {
 			}
 			ops[x] = Operation{Kind: "cursor"}
 			// A cursor covers only the condition. Validate its body too.
+		case *ast.IncDecStmt:
+			// An update remains in the current opaque hook. Do not assume
+			// the effects of indexing, dereferencing or a global counter.
+			v, local := p.Object(x.X).(*types.Var)
+			ok = local && p.Same(x.X, v) && v.Pos() > h.Body.Pos() && v.Pos() < x.Pos()
 		case *ast.DeferStmt:
 			ok = p.LocalCleanup(h.Body, x.Call)
 		case *ast.SelectStmt:
@@ -54,7 +60,7 @@ func Inspect(p *gohandler.Package, h gohandler.Handler) (Plan, bool) {
 			ops[x] = Operation{Kind: "acquire", Cancel: ret}
 			return false
 		case *ast.FuncLit, *ast.GoStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt,
-			*ast.SendStmt, *ast.IncDecStmt:
+			*ast.SendStmt:
 			ok = false
 		}
 		return ok

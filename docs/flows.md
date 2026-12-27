@@ -452,6 +452,36 @@ for seven requests. The body includes a byte offset after a multibyte character.
   the ending byte offset. Apply later changes yourself. Results last
   until handler exit. Invalid hook results stop the request with 501.
 
+## Return a value and an error to a wrapper
+
+```sh
+go test ./internal/flows -run '^TestWrappedResults$' -count=1
+```
+
+This compares 12 requests in Go and Rack. Two registrations use the same
+handler but pass different boolean options. Check the response and when
+the cursor closes, including on an early return.
+
+- A local wrapper that returns `http.HandlerFunc` can take a local handler
+  and a constant boolean. The handler takes a writer, a request and one
+  extra argument and returns `(any, error)`. For a plan with `result_option`,
+  implement `around` as `(env, state, inner, option)`. Apply the policy,
+  supply the extra input in shared state, and turn the result of
+  `inner.call` into a Rack response. The option is passed unchanged even
+  when the handler simply returns another call. No policy is inferred.
+- The `result` hook covers the entire marked span, including the return.
+  Supply `ShiftedFlows::Result.new(value, error)`. A direct return of the
+  error just checked against nil can forward it without another hook.
+  A positional literal of a local error type can become
+  `ShiftedFlows::Failure` with its `type` and `fields`. Only simple
+  constants in up to eight string, boolean or signed 32-bit-range
+  `int` fields qualify. Implement the error's meaning in the wrapper.
+- A `cursor` hook runs once per `Next()` check on a local result from
+  `Query` or `QueryContext`. Return true to run the body, false to exit.
+  Implement the query, row reads, counter updates, cleanup and error
+  checks at their marked positions. An invalid result or cursor value
+  stops execution with 501. No database connection is generated here.
+
 ## Limits
 
 Only ordinary Go registrations with one local handler and at most one
@@ -459,7 +489,7 @@ local wrapper are considered. Shifter can keep `if`, `else if`, `else`
 and `return`. It can compare the request method with a string or a
 standard Go constant such as `http.MethodGet`. It can check the result
 of the preceding assignment against nil, a boolean or a string. More complex
-conditions need a predicate hook. A plan requires a supported loop, a
+conditions need a predicate hook. A plan requires a result wrapper, a supported loop, a
 supported `select` or a branch with a supported comparison, local function
 call, early return check, display call or fixed reply.
 

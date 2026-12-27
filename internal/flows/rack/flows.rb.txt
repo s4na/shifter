@@ -11,6 +11,9 @@ FLOW_DATA
 SHIFTER_FLOWS
   private_constant :PLANS
 
+  Result = Struct.new(:value, :error)
+  Failure = Struct.new(:type, :fields)
+
   def self.bind(binding, hooks = {}, responders = {}, wrappers = {})
     unavailable = ->(_env) { [501, {}, []] }
     plan = PLANS[binding]
@@ -174,7 +177,17 @@ SHIFTER_FLOWS
       inner = -> { handle(plan.fetch("steps")) }
       return inner.call unless plan.key?("wrapper")
 
-      response(@calls.fetch(plan.fetch("wrapper")).call(@env, @state, inner))
+      wrapper = @calls.fetch(plan.fetch("wrapper"))
+      return response(wrapper.call(@env, @state, inner)) unless plan.key?("result_option")
+
+      catch do |failed|
+        checked = lambda do
+          pair = inner.call
+          throw failed, [501, {}, []] unless pair.is_a?(Result)
+          pair
+        end
+        response(wrapper.call(@env, @state, checked, plan.fetch("result_option")))
+      end
     end
 
     private
@@ -226,6 +239,14 @@ SHIFTER_FLOWS
           @cleanups << cleanup
         when "rows"
           return [501, {}, []] unless collect_rows(step.fetch("rows"), invoke(step))
+        when "cursor"
+          loop do
+            more = invoke(step)
+            break if false.equal?(more)
+            return [501, {}, []] unless true.equal?(more)
+            value = run(step.fetch("then", []))
+            return value if value
+          end
         when "range"
           result = iterate(step)
           return result if result
@@ -234,6 +255,15 @@ SHIFTER_FLOWS
         when "input"
           values = invoke(step)
           return [501, {}, []] unless values.is_a?(Hash) && !values.fetch(step.fetch("result"), nil).nil?
+        when "failure"
+          record = step.fetch("failure")
+          return Result.new(nil, Failure.new(record.fetch("type"), record.fetch("fields")))
+        when "forward"
+          return [501, {}, []] if nil.equal?(checked)
+          return Result.new(nil, checked)
+        when "result"
+          pair = invoke(step)
+          return pair.is_a?(Result) ? pair : [501, {}, []]
         when "finish"
           key = step.fetch("key")
           return response(invoke(step)) unless @shared.key?(key)

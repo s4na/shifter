@@ -1,4 +1,4 @@
-package railsinput
+package catalog
 
 import (
 	"github.com/s4na/shifter/internal/params"
@@ -8,8 +8,8 @@ import (
 	"github.com/s4na/shifter/internal/views"
 )
 
-// inputs holds the reports inspected before matching a handler to a route.
-type inputs struct {
+// Input holds the reports inspected before matching a handler to a route.
+type Input struct {
 	Templates *views.Report  `json:"templates,omitempty"`
 	Params    params.Report  `json:"params"`
 	Routes    routes.Report  `json:"routes"`

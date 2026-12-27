@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/railsinput/catalog"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -126,7 +127,7 @@ func TestRailsActionLiteralResponses(t *testing.T) {
 end`,
 	})
 	t.Setenv("RUBYOPT", "-rmissing_startup_file")
-	in := inputs{}
+	in := catalog.Input{}
 	for _, action := range []string{"index", "greeting", "raw", "blank"} {
 		in.Routes.Routes = append(in.Routes.Routes, routes.Route{Method: "GET", Target: "notes#" + action, Path: "/" + action})
 	}
@@ -218,7 +219,7 @@ end`,
   end
 end`,
 	})
-	in := inputs{}
+	in := catalog.Input{}
 	// An earlier scope report cannot justify accepting a changed method body.
 	in.Queries.Queries = []queries.Query{{Name: "item_bad", File: "app/models/item.rb", Line: 2}}
 	for _, table := range []string{"items", "posts"} {
@@ -244,14 +245,14 @@ end`,
 
 func TestRailsActionInputErrors(t *testing.T) {
 	root := railsActionFiles(t, map[string]string{"app/controllers/broken.rb": "class Broken <"})
-	if _, err := readActions(root, inputs{}); err == nil {
+	if _, err := readActions(root, catalog.Input{}); err == nil {
 		t.Fatal("accepted invalid syntax")
 	}
 	other := t.TempDir()
 	if err := os.Symlink(filepath.Join(root, "app/controllers/broken.rb"), filepath.Join(other, "controller.rb")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readActions(other, inputs{}); err == nil {
+	if _, err := readActions(other, catalog.Input{}); err == nil {
 		t.Fatal("accepted symlink")
 	}
 }

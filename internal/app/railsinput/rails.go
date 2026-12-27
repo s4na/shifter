@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/railsinput/catalog"
 	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/source/ruby"
 )
@@ -31,7 +32,7 @@ var railsActions = railsparse.WithSyntax(declarations, relation, recordWrite, he
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.
-func readActions(root string, input inputs) (endpoint.Report, error) {
+func readActions(root string, input catalog.Input) (endpoint.Report, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return endpoint.Report{}, err

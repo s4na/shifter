@@ -1,4 +1,4 @@
-package railsinput
+package catalog
 
 import (
 	"errors"

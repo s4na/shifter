@@ -40,6 +40,10 @@ func (s scope) run(name string) (any, error) {
 
 func (s scope) eval(n Node) (any, error) {
 	switch n.Op {
+	case "merge":
+		return s.merge(n.Parts)
+	case "if", "unless":
+		return s.branch(n)
 	case "helper":
 		return s.helper(n)
 	case "object":
@@ -49,9 +53,11 @@ func (s scope) eval(n Node) (any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
-			out[name] = value
+			if _, skip := value.(omitted); !skip {
+				out[name] = value
+			}
 		}
-		return out, nil
+		return object(out), nil
 	case "literal":
 		if !json.Valid(n.Literal) {
 			return nil, fmt.Errorf("invalid literal")
@@ -127,9 +133,10 @@ func (s scope) array(n Node, value any) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("expected list for %q", n.Path)
 	}
-	out := make([]any, len(rows))
+	out := make([]any, 0, len(rows))
 	for i, row := range rows {
 		var err error
+		var item any
 		if n.Op == "array" {
 			if n.Item == nil {
 				return nil, fmt.Errorf("missing array item")
@@ -137,13 +144,17 @@ func (s scope) array(n Node, value any) (any, error) {
 			child := s
 			child.locals = maps.Clone(s.locals)
 			child.locals[n.Local] = row
-			out[i], err = child.eval(*n.Item)
+			item, err = child.eval(*n.Item)
 		} else {
-			out[i], err = s.partial(n, row)
+			item, err = s.partial(n, row)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("item %d: %w", i, err)
 		}
+		if _, skip := item.(omitted); skip && n.Op == "array" {
+			continue
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }

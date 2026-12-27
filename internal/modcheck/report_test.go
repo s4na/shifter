@@ -114,3 +114,18 @@ func TestRejectsOnlyNewOrWorseExcess(t *testing.T) {
 		}
 	}
 }
+
+func TestRubyInheritanceCanCloseACycle(t *testing.T) {
+	files := map[string][]byte{
+		"internal/types/base.rb":     []byte("class Base\n def child = Child.new\nend\n"),
+		"internal/types/child.rb":    []byte("class Child < Base; end\n"),
+		"internal/other/isolated.rb": []byte("class Other < Base; end\n"),
+	}
+	r, err := Inspect(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Cycles) != 2 || len(lookup(t, r, "internal/other/isolated.rb:Other").Imports) != 0 {
+		t.Fatal(r)
+	}
+}

@@ -38,15 +38,19 @@ class Script
 
   def unit(name, body, node)
     methods, imports, edges, variables = {}, [], [], {}
-    walk(body) do |part|
-      case part
-      when Prism::DefNode
-        key = part.receiver ? :"self.#{part.name}" : part.name
-        methods[key] = part
-      when Prism::ConstantReadNode
-        imports << @peers[part.slice] if @peers.key?(part.slice) && name != part.slice
+    roots = [body]
+    roots << node.superclass if node.is_a?(Prism::ClassNode)
+    roots.compact.each do |root|
+      walk(root) do |part|
+        case part
+        when Prism::DefNode
+          key = part.receiver ? :"self.#{part.name}" : part.name
+          methods[key] = part
+        when Prism::ConstantReadNode
+          imports << @peers[part.slice] if @peers.key?(part.slice) && name != part.slice
+        end
       end
-    end if body
+    end
 
     methods.each do |key, method|
       walk(method) do |part|

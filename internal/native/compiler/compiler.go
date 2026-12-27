@@ -1,0 +1,44 @@
+// Package compiler emits Go functions from statically parsed Rails API classes.
+// No application code is loaded or passed to an interpreter for execution.
+package compiler
+
+import (
+	_ "embed"
+	"errors"
+	"go/format"
+	"unicode/utf8"
+
+	"github.com/s4na/shifter/internal/native/compiler/emitter"
+	"github.com/s4na/shifter/internal/source/ruby"
+)
+
+//go:embed declarations.rb
+var declarations string
+
+//go:embed compile.rb
+var compiler string
+
+// Compile emits declarations without requiring specific HTTP bindings.
+func Compile(files map[string]string) (string, error) {
+	return CompileRoutes(files, nil)
+}
+
+// CompileRoutes also checks each controller#action against its expected
+// controller class. The result belongs in the generated server's main package.
+func CompileRoutes(files map[string]string, actions map[string]string) (string, error) {
+	for _, source := range files {
+		if !utf8.ValidString(source) {
+			return "", errors.New("invalid Ruby source encoding")
+		}
+	}
+	reader := emitter.Source() + "\n" + declarations + "\n" + compiler
+	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions})
+	if err != nil {
+		return "", err
+	}
+	code, err := format.Source([]byte(result))
+	if err != nil {
+		return "", errors.New("invalid generated Rails API functions")
+	}
+	return string(code), nil
+}

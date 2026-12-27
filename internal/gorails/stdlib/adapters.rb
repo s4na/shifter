@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ShiftedProgram
+  HTTP_BODY_NOT_ALLOWED = StandardError.new("http: request method or response status code does not allow body").freeze
+
   def adapter(type)
     case type
     when "*sql.DB" then database_adapter
@@ -16,6 +18,7 @@ class ShiftedProgram
     when ["sql", "ErrTxDone"] then SQL_TX_DONE
     when ["redis", "Nil"] then REDIS_NIL
     when ["http", "DefaultClient"] then OutboundClient.new
+    when ["http", "ErrBodyNotAllowed"] then HTTP_BODY_NOT_ALLOWED
     else raise Unsupported
     end
   end

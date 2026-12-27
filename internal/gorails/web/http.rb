@@ -2,6 +2,7 @@
 
 class ShiftedProgram
   Limits = Struct.new(:stream, :limit, :strict)
+  BODYLESS_STATUSES = [204, 304].freeze
 
   def web_get(obj, key)
     case obj
@@ -79,6 +80,9 @@ class ShiftedProgram
 
   def write_body(res, value)
     write_status(res, 200)
+    return [0, nil] if value.nil? || value.empty?
+    return [0, HTTP_BODY_NOT_ALLOWED] if BODYLESS_STATUSES.include?(res.status)
+
     [res.body.write(value), nil]
   end
 

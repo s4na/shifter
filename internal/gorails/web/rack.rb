@@ -25,7 +25,7 @@ class ShiftedProgram
     headers = (res.sent || res.headers).transform_keys(&:downcase).transform_values { |vs| vs.one? ? vs.first : vs }
     body = res.body.string
     code = res.status || 200
-    if [204, 304].include?(code)
+    if BODYLESS_STATUSES.include?(code)
       headers.delete("content-type")
       headers.delete("content-length")
       body = ""

@@ -348,3 +348,40 @@ func setup() { install[int]("/one"); (register[string, int])("/two") }
 		t.Fatal(err, r)
 	}
 }
+
+func TestInitializerExitRequiresRegistration(t *testing.T) {
+	for _, tt := range []struct {
+		body string
+		warn bool
+	}{
+		{"return func() int { return 2 }()", false},
+		{"return func() int { install(); return 2 }()", true},
+	} {
+		root := t.TempDir()
+		goSource(t, root, "entry.go", `package site
+type Mux struct{}
+var m Mux
+var flag bool
+func install(){ m.HandleFunc("GET /open", page) }
+var value = func() int { if flag { return 1 }; `+tt.body+` }()`)
+		r, err := Go(root)
+		if err != nil || len(r.Routes) != 1 || (len(r.Issues) > 0) != tt.warn {
+			t.Fatal(err, r)
+		}
+	}
+}
+
+func TestExitBeforeUnrelatedLiteral(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "site.go", `package web
+type Mux struct{}
+func Setup(m *Mux, disabled bool) {
+ m.HandleFunc("GET /public",page)
+ if disabled {return}
+ func(){println("done")}()
+}`)
+	r, err := Go(root)
+	if err != nil || len(r.Routes) != 1 || len(r.Issues) != 0 {
+		t.Fatal(err, r)
+	}
+}

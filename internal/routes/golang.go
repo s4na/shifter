@@ -379,6 +379,19 @@ func (g *goScan) literal(x ast.Expr, env goStrings) (string, bool) {
 	return "", false
 }
 
+// A package can initialize unrelated values with function literals. Only
+// analyze control flow and consume the expansion budget for route setup.
+func (g *goScan) canRegister(lit *ast.FuncLit) bool {
+	found := false
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && (registration(c) || g.helpers[g.called(c)] != nil) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // Retain candidates after a guard for explicit partial generation only.
 // One issue at the first exit covers all later registrations in this function.
 // Returns inside handler literals belong to a separate control flow.
@@ -404,8 +417,8 @@ func (g *goScan) checkExits(body *ast.BlockStmt) {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "panic" && exit == nil {
 				exit = n
 			}
-			_, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
-			if exit != nil && n.Pos() > exit.End() && (immediate || registration(n) || g.helpers[g.called(n)] != nil) {
+			lit, immediate := ast.Unparen(n.Fun).(*ast.FuncLit)
+			if exit != nil && n.Pos() > exit.End() && (registration(n) || g.helpers[g.called(n)] != nil || immediate && g.canRegister(lit)) {
 				g.issue(exit, "early exit can skip subsequent registrations in this function")
 				warned = true
 			}
@@ -554,6 +567,9 @@ func (g *goScan) invoke(fn *ast.FuncDecl, c *ast.CallExpr, env goStrings) {
 }
 
 func (g *goScan) invokeLiteral(lit *ast.FuncLit, c *ast.CallExpr, env goStrings) {
+	if !g.canRegister(lit) {
+		return
+	}
 	sig, ok := g.info.TypeOf(lit).(*types.Signature)
 	if !ok {
 		g.unsupported(lit)

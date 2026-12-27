@@ -27,7 +27,7 @@ var railsRouterSource string
 var railsRouter = template.Must(template.New("routes").Parse(railsRouterSource))
 
 type routerFeatures struct {
-	Styles, Actions, Prefixes bool
+	Styles, Actions, Prefixes, Extensions bool
 }
 
 func Inspect(direction, root string) (Report, error) {
@@ -114,7 +114,10 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 func emitGoRoutes(routes []Route) ([]byte, error) {
 	var out strings.Builder
 	var useDefaults bool
-	options := routerFeatures{Styles: slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" })}
+	options := routerFeatures{
+		Styles:     slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" }),
+		Extensions: slices.ContainsFunc(routes, func(r Route) bool { return r.Extension != "" }),
+	}
 	for _, r := range routes {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
@@ -147,6 +150,9 @@ func emitGoRoutes(routes []Route) ([]byte, error) {
 		if options.Styles {
 			fmt.Fprintf(&out, "mux.style = %q\n", r.PathStyle)
 		}
+		if options.Extensions {
+			fmt.Fprintf(&out, "mux.extension = %q\n", r.Extension)
+		}
 		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
 	// Preserve the literal two-argument Handle calls used in route inventories.
@@ -178,8 +184,10 @@ func railsSource(routes []Route) ([]byte, error) {
 	for _, r := range routes {
 		verb := strings.ToLower(r.Method)
 		via := ""
-		if verb == "head" {
-			verb, via = "match", ", via: :head"
+		// The options shorthand disables the optional suffix. The match
+		// macro preserves it when the source explicitly registered OPTIONS.
+		if verb == "head" || verb == "options" && r.PathStyle == railsFormat {
+			verb, via = "match", ", via: :"+verb
 		}
 		extra := ""
 		if r.Action != "" {
@@ -205,6 +213,9 @@ func railsSource(routes []Route) ([]byte, error) {
 		}
 		// A dot within a Go wildcard belongs to the value, not a format suffix.
 		var constraints []string
+		if r.Extension != "" {
+			constraints = append(constraints, "format: "+rubyString(r.Extension))
+		}
 		for _, part := range strings.Split(r.Path, "/") {
 			if (r.PathStyle == "" || r.PathStyle == goSegment) && strings.HasPrefix(part, ":") {
 				constraints = append(constraints, part[1:]+": %r{[^/]+}")

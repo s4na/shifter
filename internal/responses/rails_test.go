@@ -49,6 +49,26 @@ end`)
 	}
 }
 
+func TestRailsRespondToRequiresTheControllerReceiver(t *testing.T) {
+	dir := controllerSource(t, `class TilesController < ActionController::Base
+  def show
+    alternate.respond_to { |f| f.json { head :not_found } }
+    self.respond_to { |f| f.json { self.head :ok } }
+  end
+end
+class OtherController < ActionController::Base
+  def respond_to; end
+  def show
+    self.respond_to { |f| f.json { head :ok } }
+  end
+end`)
+	r, err := Rails(dir)
+	if err != nil || len(r.Responses) != 1 || r.Responses[0].Controller != "TilesController" ||
+		r.Responses[0].Status != 200 || len(r.Issues) != 1 || r.Issues[0].Controller != "OtherController" {
+		t.Fatal(err, r)
+	}
+}
+
 func TestRailsResolvesFinalVisibilityOfDirectActions(t *testing.T) {
 	dir := controllerSource(t, `class TilesController < ApplicationController
   private

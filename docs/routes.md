@@ -143,6 +143,15 @@ The report records how the original route interprets dots in `path_style`.
 | `rails-no-format` | The Rails route has no optional extension, as with `format: false`. A dot still prevents a match on a regular `:id`, while `*path` keeps the whole value. |
 | `go` | A wildcard such as `{id}` keeps `a.b.c` as a single value through Rails and back. |
 
+A literal Rails constraint such as `constraints: { format: :json }` on a
+route or scope sets `extension` to `json` if the suffix is optional.
+For `/bins/:id`, both `/bins/7` and `/bins/7.json` match. A different
+suffix such as `.xml` lets the next route try. The constraint does not
+set a default. A trailing wildcard can absorb a nonmatching suffix.
+Use one string or symbol containing ASCII letters, digits or underscores.
+Shifter flags request-level constraints, including a format constraint
+on a route without a suffix, for review.
+
 The router splits off the extension before decoding path values, so `a%2Eb.xml`
 can yield `id` = `a.b` and `format` = `xml`. The route only supplies the value.
 The handler chooses the response type. For example, a generated `head :ok`
@@ -193,7 +202,7 @@ path to identify the handler. The Rack environment stores path values in
   declarations with an isolated Action Dispatch router. Supported declarations
   include standard `resources`, `resource`, `namespace`, `scope`, `member` and
   `collection`. Custom inflections, API-only settings, named URL helpers, mount
-  points and custom format constraints are not transferred.
+  points and regular expression constraints are not transferred.
 - For Go, Shifter reads `HandleFunc` and `Handle` in one package under the
   current build settings. It follows direct registration calls, constant string
   concatenation and loops over fixed slices. It assumes routers defined in

@@ -40,17 +40,17 @@ end`))
 	}
 	const file = "config/routes.rb"
 	want := []Route{
-		{"GET", "/", "depot#landing", "", file, 2, nil, railsNoFormat},
-		{"GET", "/desk/crates/ready", "courier/crates#ready", "", file, 5, nil, railsFormat},
-		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", "", file, 6, nil, railsFormat},
-		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", "", file, 8, nil, railsFormat},
-		{"GET", "/desk/crates/:code", "courier/crates#show", "", file, 4, nil, railsFormat},
-		{"PATCH", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat},
-		{"PUT", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat},
-		{"POST", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat},
-		{"GET", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat},
-		{"GET", "/open", "shipping#open", "", file, 13, nil, railsFormat},
-		{"DELETE", "/trail/*rest", "shipping#erase", "", file, 14, nil, railsFormat},
+		{"GET", "/", "depot#landing", "", file, 2, nil, railsNoFormat, ""},
+		{"GET", "/desk/crates/ready", "courier/crates#ready", "", file, 5, nil, railsFormat, ""},
+		{"POST", "/desk/crates/:code/reuse", "courier/crates#reuse", "", file, 6, nil, railsFormat, ""},
+		{"GET", "/desk/crates/:crate_code/label", "courier/bags/tags#show", "", file, 8, nil, railsFormat, ""},
+		{"GET", "/desk/crates/:code", "courier/crates#show", "", file, 4, nil, railsFormat, ""},
+		{"PATCH", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat, ""},
+		{"PUT", "/desk/crates/:code", "courier/crates#update", "", file, 4, nil, railsFormat, ""},
+		{"POST", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat, ""},
+		{"GET", "/calendar/:day", "shipping#show", "", file, 12, nil, railsFormat, ""},
+		{"GET", "/open", "shipping#open", "", file, 13, nil, railsFormat, ""},
+		{"DELETE", "/trail/*rest", "shipping#erase", "", file, 14, nil, railsFormat, ""},
 	}
 	if !reflect.DeepEqual(report.Routes, want) {
 		t.Fatalf("got %+v, want %+v", report.Routes, want)
@@ -135,5 +135,23 @@ func TestRejectAmbiguousFormat(t *testing.T) {
 end`))
 	if err != nil || len(report.Issues) != 2 || len(report.Routes) != 1 || report.Routes[0].Path != "/plain/:format" || report.Routes[0].PathStyle != railsNoFormat {
 		t.Fatal(err, report)
+	}
+}
+
+func TestLiteralFormatRequiresAnOptionalExtension(t *testing.T) {
+	root := railsFixture(t, `Rails.application.routes.draw do
+  scope constraints: {format: :html} do
+   get "/open", to:"bins#show"
+   get "/raw", to:"bins#show", format:false
+   get "/", to:"bins#show"
+  end
+  get "/multiple", to:"bins#show", constraints:{format: "xml|json"}
+  get "/custom", to:"bins#show", constraints:{format: /xml/}
+  get "/other", to:"bins#show", constraints:{format: "html", host: "example.invalid"}
+  get "/dynamic", to:"bins#show", constraints: picker
+end`)
+	rule, err := Rails(root)
+	if err != nil || len(rule.Routes) != 1 || rule.Routes[0].Extension != "html" || len(rule.Issues) != 6 {
+		t.Fatal(rule, err)
 	}
 }

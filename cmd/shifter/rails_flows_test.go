@@ -22,7 +22,7 @@ end`)
   def show
     return head :forbidden unless member?
     mark!
-    respond_to do |format|
+    self.respond_to do |format|
       format.json { render json: { ok: true } }
       format.html { redirect_to "/next" }
       format.text { render plain: "sample" }

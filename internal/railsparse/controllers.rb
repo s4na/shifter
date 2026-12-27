@@ -3,7 +3,7 @@
 class ControllerIndex
   include Syntax
 
-  RESPONSES = %w[head render redirect_to].freeze
+  RESPONSES = %w[head render redirect_to respond_to].freeze
   DECLARATIONS = %i[
     public protected private before_action after_action around_action skip_before_action
     skip_after_action skip_around_action prepend_before_action prepend_after_action
@@ -96,10 +96,6 @@ class ControllerIndex
       raise Unsupported, "missing, reopened or ambiguous controller declaration"
     end
     entries.first
-  end
-
-  def local_call?(node)
-    node.is_a?(Prism::CallNode) && (!node.receiver || node.receiver.is_a?(Prism::SelfNode))
   end
 
   # Unknown macros can affect dispatch. Keep the first such location so

@@ -165,3 +165,16 @@ func TestGenerateRejectsInvalidData(t *testing.T) {
 		t.Fatalf("lost diagnostics: %v", err)
 	}
 }
+
+func TestEmptyTextDoesNotInferContentType(t *testing.T) {
+	for _, media := range []string{"", "text/csv"} {
+		for _, method := range []string{"GET", "POST", "HEAD"} {
+			output := render(Response{Kind: "text", Status: 200, ContentType: media}, method)
+			headers := output[1].(map[string]string)
+			value, ok := headers["content-type"]
+			if value != media || ok != (media != "") || len(output[2].([]string)) != 0 {
+				t.Fatal(method, media, output)
+			}
+		}
+	}
+}

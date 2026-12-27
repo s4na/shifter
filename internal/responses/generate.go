@@ -98,7 +98,7 @@ func render(r Response, method string) []any {
 	}
 	switch r.Kind {
 	case "text":
-		if r.ContentType == "" {
+		if r.ContentType == "" && r.Value != "" {
 			w.Header().Set("Content-Type", http.DetectContentType([]byte(r.Value)))
 		}
 		w.WriteHeader(r.Status)

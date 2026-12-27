@@ -24,7 +24,7 @@ func (p prefix) apply(r *Response) bool {
 	if p.status != 0 {
 		r.Status = p.status
 	}
-	if r.Kind != "error" && r.Kind != "not_found" && r.Status != 204 && r.Status != 304 {
+	if r.Kind != "error" && r.Kind != "not_found" {
 		r.ContentType = p.contentType
 	}
 	return true

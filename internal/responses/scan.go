@@ -5,6 +5,7 @@ package responses
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 
 	"github.com/s4na/shifter/internal/routes/gohandler"
 	"github.com/s4na/shifter/internal/routes/registration"
@@ -101,7 +102,10 @@ func (s *scanner) fragments(h gohandler.Handler) []int {
 		return nil
 	}
 	start := len(s.Responses)
-	s.block(h.Body, h, prefix{})
+	last, returned := s.block(h.Body, h, prefix{})
+	if !returned {
+		s.exit(last, h.Body.Rbrace)
+	}
 	var indexes []int
 	for i := start; i < len(s.Responses); i++ {
 		indexes = append(indexes, i)
@@ -113,6 +117,7 @@ func (s *scanner) block(b *ast.BlockStmt, h gohandler.Handler, p prefix) (prefix
 	for i, stmt := range b.List {
 		switch x := stmt.(type) {
 		case *ast.ReturnStmt:
+			s.exit(p, x.Pos())
 			return p, true
 		case *ast.BlockStmt:
 			next, returns := s.block(x, h, p)
@@ -128,33 +133,45 @@ func (s *scanner) block(b *ast.BlockStmt, h gohandler.Handler, p prefix) (prefix
 			}
 			p = next
 			continue
-		}
-		ast.Inspect(stmt, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.BlockStmt:
-				s.block(x, h, p)
-				return false
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.LabeledStmt:
+			// Do not descend into arbitrary blocks. Loop control, switch tags,
+			// communication and jumps can change the writer before a response.
+			if s.usesWriter(stmt, h) {
+				s.issue(stmt, "unsupported control flow involving the response writer")
+				p.unknown = true
 			}
-			return true
-		})
+			continue
+		}
 		terminal := b == h.Body
 		if i+1 < len(b.List) {
 			ret, ok := b.List[i+1].(*ast.ReturnStmt)
 			terminal = ok && len(ret.Results) == 0
 		}
-		if terminal {
+		if terminal && s.usesWriter(stmt, h) {
 			s.record(stmt, h, p)
+			return p, true
 		}
 		s.advance(&p, stmt, h)
 	}
 	return p, false
 }
 
+// A path can write before a final cleanup statement, or return from a
+// nested block without a terminal call. Report the unresolved effect once
+// at that exit, even if another branch produced a usable fragment.
+func (s *scanner) exit(p prefix, pos token.Pos) {
+	if p != (prefix{}) {
+		at := s.Pos.PositionFor(pos, false)
+		s.Issues = append(s.Issues, Issue{at.Filename, at.Line, "untranslated writer effects at handler exit"})
+	}
+}
+
 func (s *scanner) record(stmt ast.Stmt, h gohandler.Handler, pre prefix) {
 	r, matched := s.response(stmt, h)
 	if !matched {
+		if s.usesWriter(stmt, h) {
+			s.issue(stmt, "unsupported terminal use of the response writer")
+		}
 		return
 	}
 	if !pre.apply(&r) {

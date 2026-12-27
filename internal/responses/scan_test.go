@@ -42,6 +42,13 @@ func install(m *web.ServeMux) {
 
 func TestOnlyStaticTerminalCallsToOriginalWriter(t *testing.T) {
 	for name, body := range map[string]string{
+		"loop initializer":      `for w.WriteHeader(201); r.Method!=""; {w.Write([]byte("done"));return}`,
+		"loop condition":        `for guard(w) {w.Write([]byte("done"));return}`,
+		"loop post":             `for ; active; w.WriteHeader(201) {if ready {w.Write([]byte("done"));return}}`,
+		"range":                 `for range values(w){http.NotFound(w,r);return}`,
+		"switch":                `switch x:=before(w);x{case true: if ready{w.WriteHeader(201);return}}`,
+		"select":                `select{case <-done(w):{w.WriteHeader(204);return}}`,
+		"loop fallthrough":      `for i:=0;i<2;i++{use(w)};w.WriteHeader(204)`,
 		"later code":            `http.NotFound(w,r); trace()`,
 		"inner function":        `func(){http.NotFound(w,r)}()`,
 		"other request":         `http.NotFound(w,other)`,
@@ -162,6 +169,50 @@ func TestFallthroughUsesOnlyReachingResponseState(t *testing.T) {
 			}
 		} else if len(got.Responses) != 1 || got.Responses[0].Status != test.code || len(got.Issues) != 0 {
 			t.Errorf("%s: %+v", test.before, got)
+		}
+	}
+}
+
+func TestUnsupportedReturnRemainsVisibleBesideSuccess(t *testing.T) {
+	dir := fixture(t, `package web
+import("fmt";"net/http")
+func routes(){http.HandleFunc("POST /entry",func(w http.ResponseWriter,r *http.Request){
+ if r.Method=="POST"{fmt.Fprintf(w,"hello %s",r.Method);return}
+ w.WriteHeader(204)
+})}`)
+	report, err := Go(dir)
+	if err != nil || len(report.Responses) != 1 || report.Responses[0].Status != 204 || len(report.Issues) != 1 || report.Issues[0].Line != 4 {
+		t.Fatal(report, err)
+	}
+	if _, err := Generate(report, false); err == nil {
+		t.Fatal("dropped the unsupported branch")
+	}
+	if _, err := Generate(report, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReportWriterEffectsAtExit(t *testing.T) {
+	for _, body := range []string{
+		`fmt.Fprintf(w, "hello %s", r.Method); log.Print("done")`,
+		`fmt.Fprintf(w, "hello %s", r.Method); log.Print("done"); return`,
+		`{w.WriteHeader(201)}; if r.Method=="GET" {return}; log.Print("done")`,
+		`if r.Method=="GET" { w.WriteHeader(201) } else {log.Print("done")}`,
+		`w.Header().Set("Content-Type","application/json"); w.WriteHeader(204)`,
+		`w.Header().Set("Content-Type","text/html"); w.WriteHeader(304)`,
+	} {
+		dir := fixture(t, `package web
+import("fmt";"log";"net/http")
+func routes(){http.HandleFunc("POST /entry",func(w http.ResponseWriter,r *http.Request){
+ if r.Header.Get("X-Early")!=""{http.Error(w,"denied",403);return}
+ `+body+`
+})}`)
+		got, err := Go(dir)
+		if err != nil || len(got.Responses) != 1 || got.Responses[0].Status != 403 || len(got.Issues) == 0 {
+			t.Errorf("%s: %+v %v", body, got, err)
+		}
+		if _, err := Generate(got, false); err == nil {
+			t.Errorf("generated without review: %s", body)
 		}
 	}
 }

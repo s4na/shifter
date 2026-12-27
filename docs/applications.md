@@ -179,9 +179,58 @@ opens SQLite read-only and binds the captured path values.
   pointers to these types. SQLite values must have compatible types. Type
   conversion edge cases, custom serialization, JSON key order and other
   database drivers may behave differently.
-- Middleware, unknown calls, additional headers and writes are unsupported.
+- Middleware, unknown calls, and additional headers are unsupported.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
+
+## Try SQLite writes from Go
+
+After [preparing the demo](../demo/README.md), run this example from the
+repository root. The [source API](../demo/go/commands/app.go) has six
+handlers. The demo uses fresh databases and opens no network listener.
+
+```sh
+go run ./cmd/shifter app to-rails demo/go/commands
+ruby demo/commands.rb
+```
+
+Expect six endpoints and no issues. The demo sends 25 requests to each
+of the original Go API, the generated Rails app and the restored Go server.
+It compares status, media type, body and committed rows after every request.
+With Equivalence on your path, compare all three pairs as well.
+
+```sh
+ruby demo/commands.rb --equiv
+```
+
+- Both generated servers reject writes with **503** by default. For an
+  isolated copy of the database, set `SHIFTER_DB` and `SHIFTER_WRITE=1`.
+  When embedding the restored Go router, use `HandlerWithWrites(db)`
+  with foreign keys enabled. Keep access checks outside the router.
+- Use a direct POST, PUT, PATCH or DELETE registration. One `*sql.DB` call
+  to `Exec` or `ExecContext(r.Context(), ...)` binds path values (`r.PathValue`) and JSON fields
+  to a [supported statement](mutations.md). SQLite commits the single
+  statement. Rails uses the Rack handlers in `config/commands.rb`.
+- Check `err != nil`, send a constant `http.Error`, `http.NotFound` or
+  error status, and return. A `RowsAffected()` check may handle zero rows
+  separately. Without that check, even a missing row can be a success.
+  End with a 2xx `WriteHeader` call.
+- For a JSON body, declare a zero-value struct with `var`. Decode it using
+  `json.NewDecoder(r.Body)` and check the error in an `if` initializer.
+  A local decoder may call `DisallowUnknownFields()`. Return on error before
+  writing. Use exported `string`, `bool`, `int` or `int64` fields, or pointers
+  to them, on a 64-bit system. Missing or null fields use the zero value
+  or SQL NULL for pointers. Simple JSON tags and `omitempty` are supported.
+  There is no support for custom decoders, nested fields or validation hooks.
+- Send one UTF-8 JSON object of at most 1 MiB with distinct keys. Generated
+  servers reject larger bodies and additional values even when the original
+  decoder accepts them. Ruby uses the json gem (3.3.2 or later in 3.x).
+  Duplicate keys, malformed input, deeply nested unknown fields and
+  middleware that reads the request body can give different results.
+- Generated IDs, additional effects and explicit transactions
+  are outside this example. Check triggers, foreign keys and concurrency
+  against your schema separately. Route matching and escaped paths can
+  differ between Go and Rails.
 
 ## Translate a generated application back
 

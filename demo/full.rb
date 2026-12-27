@@ -5,7 +5,9 @@ require "tmpdir"
 require_relative "fixtures"
 
 ROWS = [[1, "east", 0], [2, "west", 40], [3, "east", nil]].freeze
-REQUIREMENTS = EXPECTED.keys.to_h { |path| [path, ["http"]] }.merge("rows" => ["sqlite"]).freeze
+REQUIREMENTS = EXPECTED.keys.to_h do |path|
+  [path, %w[/http/status /http/content_type /http/body]]
+end.merge("rows" => ["sqlite"]).freeze
 
 # Compile the probe as a test without writing to either application tree.
 def observe_go(root, dir, env)
@@ -85,6 +87,11 @@ def verify_traces(dir, stages)
   compare(dir, first.except("rows"), last.except("rows"), missing: "sqlite")
   path = EXPECTED.keys.first
   compare(dir, first.merge(path => {}), last.merge(path => {}), missing: "http")
+  # A status alone must never stand in for a missing response body.
+  incomplete = [first, last].map do |data|
+    data.merge(path => { "http" => data.fetch(path).fetch("http").except("body") })
+  end
+  compare(dir, *incomplete, missing: "http")
 end
 
 abort "Usage: ruby demo/full.rb [--equiv]" unless ARGV.empty? || ARGV == ["--equiv"]

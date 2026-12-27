@@ -11,7 +11,7 @@
 Railties と一緒に Action Pack が入ります。Rails コードの解析には Ruby の Prism も必要です。
 
 ```sh
-gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~> 3.3.2' --no-document
 ```
 
 [照明のデモ](../demo/README.ja.md)と[生成した Go サーバー](applications.ja.md)で SQLite ドライバーをビルドするには、cgo と C コンパイラーが必要です。

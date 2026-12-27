@@ -40,60 +40,83 @@ const goModule = "module example.invalid/translated\n\ngo 1.26\n"
 const driverVersion = "github.com/mattn/go-sqlite3 v1.14.55"
 const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=\n" + driverVersion + "/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=\n"
 
+// handlerSet keeps the emitted handlers together with their runtime
+// requirements. A server with no JSON writes does not need the body reader.
+type handlerSet struct {
+	bindings, actions       strings.Builder
+	database, writes, input bool
+	filters                 params.Report
+}
+
+func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
+	health := false
+	for i, e := range endpoints {
+		fmt.Fprintf(&set.bindings, "case \"endpoint%d\":", i)
+		if e.Kind == endpoint.RailsHealth {
+			if goOrigin {
+				return fmt.Errorf("expected a Rails health source")
+			}
+			health = true
+			set.bindings.WriteString("return http.HandlerFunc(app.railsHealth), nil\n")
+			continue
+		}
+		if e.SQL != "" || e.Kind == "write" || e.Kind == "exec" {
+			set.database = true
+			set.bindings.WriteString("if app.db==nil{return nil,errors.New(\"missing SQLite connection\")};")
+		}
+		fmt.Fprintf(&set.bindings, "return http.HandlerFunc(app.endpoint%d),nil\n", i)
+		fmt.Fprintf(&set.actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
+		switch e.Kind {
+		case "exec":
+			set.writes = true
+			set.input = set.input || e.Exec.Input != nil
+			writeExec(&set.actions, e)
+		case "write":
+			set.writes = true
+			writeGoMutation(&set.actions, e, i, &set.filters)
+		case "one", "list":
+			writeRead(&set.actions, e, goOrigin)
+		case "empty":
+			fmt.Fprintf(&set.actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
+		case "text":
+			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
+		case "json":
+			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
+		}
+		set.actions.WriteString("}\n")
+	}
+	if health {
+		set.actions.WriteString(healthHandler)
+	}
+	return nil
+}
+
 // Render creates the server files. The caller supplies routing separately.
 func Render(endpoints []endpoint.Spec, target endpoint.RenderOptions) (map[string][]byte, error) {
 	goOrigin := target.GoOrigin
 	files := map[string][]byte{}
-	var bindings, actions strings.Builder
-	database, writes, health := false, false, false
-	var filters params.Report
-	for i, e := range endpoints {
-		fmt.Fprintf(&bindings, "case \"endpoint%d\":", i)
-		if e.Kind == endpoint.RailsHealth {
-			if goOrigin {
-				return nil, fmt.Errorf("expected a Rails health source")
-			}
-			health = true
-			bindings.WriteString("return http.HandlerFunc(app.railsHealth), nil\n")
-			continue
-		}
-		if e.SQL != "" || e.Kind == "write" {
-			database = true
-			bindings.WriteString("if app.db==nil{return nil,errors.New(\"missing SQLite connection\")};")
-		}
-		fmt.Fprintf(&bindings, "return http.HandlerFunc(app.endpoint%d),nil\n", i)
-		fmt.Fprintf(&actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
-		switch e.Kind {
-		case "write":
-			writes = true
-			writeGoMutation(&actions, e, i, &filters)
-		case "one", "list":
-			writeRead(&actions, e, goOrigin)
-		case "empty":
-			fmt.Fprintf(&actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
-		case "text":
-			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
-		case "json":
-			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
-		}
-		actions.WriteString("}\n")
-	}
-	if health {
-		actions.WriteString(healthHandler)
+	var set handlerSet
+	if err := set.collect(endpoints, goOrigin); err != nil {
+		return nil, err
 	}
 	mod := goModule
 	imports, open := "", ""
-	if database {
+	if set.database {
 		mod += "\nrequire " + driverVersion + "\n"
 		files["go.sum"] = []byte(driverChecksums)
 		imports, open = driverImport, openReadOnly
 	}
 	fields, options, build, choose := "", "", "app:=application{db}", "h,err:=Handler(db)"
-	if writes {
-		if len(filters.Filters) > 0 {
+	if set.input {
+		imports += "\n" + `"io"`
+	}
+	if set.writes {
+		if len(set.filters.Filters) > 0 {
 			imports += "\n" + `"example.invalid/translated/params"`
 		}
-		if err := emitGoWrites(files, filters); err != nil {
+		if goOrigin {
+			set.actions.WriteString(enableExec)
+		} else if err := emitGoWrites(files, set.filters); err != nil {
 			return nil, err
 		}
 		fields = ";write bool"
@@ -125,10 +148,10 @@ h,err:=build(db)`
 	source := strings.NewReplacer(
 		"// manual bindings\n", manual,
 		"/* optional fields */", fields, "// build application", build, "// select handler", choose,
-		"/* JSON suffix */", suffix, "// database imports", imports, "// bindings", bindings.String(),
+		"/* JSON suffix */", suffix, "// database imports", imports, "// bindings", set.bindings.String(),
 		"// open database", open,
 	).Replace(goServer)
-	data, err := format.Source([]byte(source + actions.String()))
+	data, err := format.Source([]byte(source + set.actions.String()))
 	if err != nil {
 		return nil, err
 	}

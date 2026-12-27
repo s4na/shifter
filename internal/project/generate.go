@@ -53,8 +53,11 @@ func (p *Project) Generate(partial bool) (map[string][]byte, error) {
 // connections, credentials or transaction boundaries from unrelated handlers.
 func addLibraries(files map[string][]byte) {
 	var index strings.Builder
+	database := false
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if strings.HasPrefix(name, "parts/") && strings.HasSuffix(name, ".rb") {
+			database = database || strings.HasPrefix(name, "parts/records/") ||
+				strings.HasPrefix(name, "parts/queries/") || strings.HasPrefix(name, "parts/mutations/")
 			fmt.Fprintf(&index, "require_relative %q\n", strings.TrimSuffix(name, ".rb"))
 		}
 	}
@@ -62,6 +65,9 @@ func addLibraries(files map[string][]byte) {
 		return
 	}
 	files["parts.rb"] = []byte(index.String())
+	if !database {
+		return
+	}
 	for _, gem := range []string{`gem "activerecord", "~> 8.1.0"`, `gem "sqlite3", "~> 2.0"`} {
 		if !bytes.Contains(files["Gemfile"], []byte(gem)) {
 			files["Gemfile"] = fmt.Appendln(files["Gemfile"], gem)

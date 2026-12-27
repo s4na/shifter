@@ -28,11 +28,13 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
 | Rails Strong Parameters | `params to-go` | A report or a Go filter for JSON requests |
 | Rails association reads | `associations to-go` | A report or Go code for SQLite |
+| Go HTTP responses | [`responses to-rails`](responses.md) | A report or Rack responses to call individually |
+| Rails or Go project | [`project`](projects.md) followed by `to-go` or `to-rails` | A report or an editable server with libraries |
 | SQLite writes in Go (one way) | `mutations to-rails` | A report or a Ruby adapter |
 | Route declarations, a schema or a set of queries | `routes`, `records` or `queries` followed by `to-go` or `to-rails` | A report or code for the selected part |
 
 Use `go run ./cmd/shifter` before the command. For `app`, `params`, `associations`, `routes`, `records`,
-`mutations` and `queries`, give the input alone to print a JSON report. A successful inspection
+`mutations`, `responses`, `project` and `queries`, give the input alone to print a JSON report. A successful inspection
 exits **0** even if `issues` contains warnings. Check the report before continuing.
 
 Add a directory that does not exist to generate files. Issues normally stop

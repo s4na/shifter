@@ -13,7 +13,7 @@ func TestProjectDoesNotTreatMissingLayersAsConverted(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "web.go"), []byte(`package web
 import "net/http"
-func checked(w http.ResponseWriter,r *http.Request){ check(r);w.WriteHeader(200) }
+func checked(w http.ResponseWriter,r *http.Request){ check(r);w.WriteHeader(status(r)) }
 func register(){http.HandleFunc("GET /tags",checked)}`), 0600); err != nil {
 		t.Fatal(err)
 	}

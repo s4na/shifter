@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/token"
 	"strings"
+
+	"github.com/s4na/shifter/internal/gorails/compiler/model"
 )
 
 type location struct {
@@ -134,4 +136,22 @@ func (w *writer) declaration(n *ast.DeclStmt) {
 			}
 		}
 	}
+}
+
+// Go implicitly takes the address of an addressable value when selecting
+// a pointer method. A method value binds its receiver at selection time.
+func (w *writer) methodReceiver(sel *ast.SelectorExpr) (string, string) {
+	typ := w.Result(sel.X, 0)
+	owner := strings.TrimPrefix(typ, "*")
+	decl := w.Functions[model.Key{Owner: owner, Name: sel.Sel.Name}]
+	if owner == "" || decl == nil {
+		return "", ""
+	}
+	if _, pointer := ast.Unparen(decl.Recv.List[0].Type).(*ast.StarExpr); pointer {
+		if typ == owner {
+			return owner, w.reference(sel.X)
+		}
+		return owner, w.expr(sel.X)
+	}
+	return owner, ruby("copy_value", ruby("deref", w.expr(sel.X)), quote(owner))
 }

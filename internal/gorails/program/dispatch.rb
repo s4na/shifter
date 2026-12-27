@@ -46,8 +46,18 @@ class ShiftedProgram
   end
 
   # Never dispatch an input-derived identifier to a Ruby method.
+  def receiver_ref(owner, obj)
+    return obj if obj.nil? || obj.is_a?(Ref)
+
+    new_reference(owner, obj)
+  end
+
+  def method_value(owner, obj, name)
+    ->(*args) { typed_call(owner, obj, name, *args) }
+  end
+
   def typed_call(owner, obj, name, *args)
-    @methods.fetch([owner, name]).call(deref(obj), *args)
+    @methods.fetch([owner, name]).call(obj, *args)
   end
 
   def call(obj, name, *args)

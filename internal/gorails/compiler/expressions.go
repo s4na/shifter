@@ -43,6 +43,9 @@ func (w *writer) expr(e ast.Expr) string {
 			w.CheckPackageValue(pkg, n)
 			return ruby("package_value", quote(pkg), quote(n.Sel.Name))
 		}
+		if owner, receiver := w.methodReceiver(n); owner != "" {
+			return ruby("method_value", quote(owner), receiver, quote(n.Sel.Name))
+		}
 		if w.Result(n, 0) == "" {
 			w.CheckSQL(n, nil)
 		}
@@ -249,12 +252,7 @@ func (w *writer) call(c *ast.CallExpr, deferCall bool) string {
 			if name != "Query" || len(c.Args) != 0 {
 				w.CheckSQL(f, c.Args)
 			}
-			owner := strings.TrimPrefix(w.Result(f.X, 0), "*")
-			if decl := w.Functions[model.Key{Owner: owner, Name: name}]; owner != "" && decl != nil {
-				receiver := w.expr(f.X)
-				if _, pointer := decl.Recv.List[0].Type.(*ast.StarExpr); deferCall && !pointer {
-					receiver = ruby("copy_value", ruby("deref", receiver), quote(owner))
-				}
+			if owner, receiver := w.methodReceiver(f); owner != "" {
 				fn, prefix = "typed_call", []string{quote(owner), capture(receiver), quote(name)}
 			} else {
 				fn, prefix = "call", []string{lower(f.X), quote(name)}

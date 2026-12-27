@@ -95,7 +95,7 @@ func (w *writer) constant(id *ast.Ident) string {
 	return ruby("global", quote(name))
 }
 
-func (w *writer) parameters(fields *ast.FieldList, param bool) []string {
+func (w *writer) parameters(fields *ast.FieldList, param, receiver bool) []string {
 	if fields == nil {
 		return nil
 	}
@@ -120,6 +120,9 @@ func (w *writer) parameters(fields *ast.FieldList, param bool) []string {
 				name = "*" + name
 			} else if !param {
 				w.line(name + " = " + ruby("zero", quote(typ)))
+			} else if receiver && strings.HasPrefix(typ, "*") {
+				// A factory can be invoked from the Rack host with a fresh Row.
+				w.line(name + " = " + ruby("receiver_ref", quote(typ[1:]), name))
 			} else if w.Named[typ] != nil {
 				w.line(name + " = " + ruby("copy_value", name, quote(typ)))
 			}
@@ -133,8 +136,8 @@ func (w *writer) function(recv *ast.FieldList, sig *ast.FuncType, body *ast.Bloc
 	saved, deferred, results := w.body, w.deferred, w.results
 	w.body = &strings.Builder{}
 	w.indent++
-	args := append(w.parameters(recv, true), w.parameters(sig.Params, true)...)
-	w.results = w.parameters(sig.Results, false)
+	args := append(w.parameters(recv, true, true), w.parameters(sig.Params, true, false)...)
+	w.results = w.parameters(sig.Results, false, false)
 	w.deferred = ""
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n.(type) {

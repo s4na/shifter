@@ -39,25 +39,38 @@ func (r Report) NoSkippedClasses() bool {
 	return r.Framework != nil && r.Framework.Complete && r.Framework.Skipped != nil && len(r.Framework.Skipped) == 0
 }
 
+// NoSkipped requires a complete inventory for the selected direction.
+// An empty or missing Go program cannot describe a generated server.
+func (r Report) NoSkipped() bool {
+	if r.Target == "to-go" {
+		return r.NoSkippedClasses()
+	}
+	d := r.Declarations
+	return r.Target == "to-rails" && d != nil && d.Complete &&
+		d.Functions+d.Methods > 0 && d.Skipped != nil && len(d.Skipped) == 0
+}
+
 type Report struct {
-	Format           string          `json:"format"`
-	Target           string          `json:"target"`
-	Production       bool            `json:"production,omitempty"`
-	Result           string          `json:"result"`
-	Routes           int             `json:"routes"`
-	GeneratedFiles   int             `json:"generated_files"`
-	Framework        *FrameworkScope `json:"framework,omitempty"`
-	Schema           string          `json:"schema,omitempty"`
-	SourceFiles      int             `json:"source_files,omitempty"`
-	Types            int             `json:"types,omitempty"`
-	MethodsChecked   int             `json:"methods_checked,omitempty"`
-	HelpersChecked   int             `json:"helpers_checked,omitempty"`
-	DependencyIssues int             `json:"dependency_issues,omitempty"`
-	Blocked          []int           `json:"blocked_routes,omitempty"`
-	Pending          []int           `json:"unchecked_routes,omitempty"`
-	Unchecked        map[string]int  `json:"unchecked,omitempty"`
-	Problems         []Problem       `json:"problems"`
-	Scope            string          `json:"scope"`
+	Format           string              `json:"format"`
+	Target           string              `json:"target"`
+	Production       bool                `json:"production,omitempty"`
+	Result           string              `json:"result"`
+	Routes           int                 `json:"routes"`
+	GeneratedFiles   int                 `json:"generated_files"`
+	AllFunctions     bool                `json:"all_functions,omitempty"`
+	Declarations     *native.GoInventory `json:"declarations,omitempty"`
+	Framework        *FrameworkScope     `json:"framework,omitempty"`
+	Schema           string              `json:"schema,omitempty"`
+	SourceFiles      int                 `json:"source_files,omitempty"`
+	Types            int                 `json:"types,omitempty"`
+	MethodsChecked   int                 `json:"methods_checked,omitempty"`
+	HelpersChecked   int                 `json:"helpers_checked,omitempty"`
+	DependencyIssues int                 `json:"dependency_issues,omitempty"`
+	Blocked          []int               `json:"blocked_routes,omitempty"`
+	Pending          []int               `json:"unchecked_routes,omitempty"`
+	Unchecked        map[string]int      `json:"unchecked,omitempty"`
+	Problems         []Problem           `json:"problems"`
+	Scope            string              `json:"scope"`
 }
 
 func (r *Report) problem(stage, reason string) {
@@ -92,10 +105,10 @@ func Inspect(target, root string, production bool) (Report, error) {
 
 func InspectInput(in native.Input) (Report, error) {
 	target, root, production := in.Target, in.Root, in.Production
-	r := Report{Format: "shifter-native-audit-v1", Target: target, Production: production, Result: "blocked", Problems: []Problem{},
+	r := Report{Format: "shifter-native-audit-v1", Target: target, Production: production, AllFunctions: in.AllFunctions, Result: "blocked", Problems: []Problem{},
 		Scope: "Static generation only. Findings after a failed attempt are partial. Builds, tests and runtime behavior are unverified."}
-	if target != "to-go" && target != "to-rails" || production && target != "to-go" {
-		return r, errors.New("invalid audit target or production option")
+	if target != "to-go" && target != "to-rails" || production && target != "to-go" || in.AllFunctions && target != "to-rails" {
+		return r, errors.New("invalid audit target or source option")
 	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -111,7 +124,7 @@ func InspectInput(in native.Input) (Report, error) {
 			files, err = source.Generate(dir, production)
 		}
 	} else {
-		files, err = in.Generate()
+		files, r.Declarations, err = in.GenerateRails()
 	}
 	if err == nil {
 		var manifest struct{ Routes int }

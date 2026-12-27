@@ -36,7 +36,7 @@ func (r *Report) goServer(in native.Input) {
 	for _, issue := range routes.Issues {
 		r.Problems = append(r.Problems, Problem{Stage: "routes", Line: issue.Line, Reason: "unsupported registration"})
 	}
-	result := gocheck.Inspect(root, pkg, handlers, in.Module)
+	result := gocheck.Inspect(root, pkg, handlers, in.Module, in.AllFunctions)
 	r.HelpersChecked = result.Helpers
 	r.DependencyIssues = result.Unsafe
 	if result.Unsafe > 0 {

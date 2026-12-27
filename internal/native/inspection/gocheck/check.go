@@ -50,7 +50,7 @@ func failureAt(fn *ast.FuncDecl, err error) *Failure {
 	return out
 }
 
-func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *module.Module) Result {
+func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *module.Module, allFunctions bool) Result {
 	entry, err := factory.Inspect(root)
 	out := Result{Factory: err == nil}
 	groups := targets.Resolve(pkg.Files, &pkg.Info, handlers)
@@ -67,26 +67,29 @@ func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *modul
 	sites := map[site]*Failure{}
 	failed := map[*ast.FuncDecl][]*Failure{}
 	helpers := map[*ast.FuncDecl]error{}
+	inspect := func(fn *ast.FuncDecl) []*Failure {
+		failures, checked := failed[fn]
+		if !checked {
+			dependencies := checkHelpers(plan, fn, check, helpers)
+			if err := check(fn); err != nil {
+				issue := failureAt(fn, err)
+				// Type inference can reject the result inside the dependency.
+				// Its call site is already covered by the helper check.
+				if issue.At < entryEnd {
+					failures = append(failures, issue)
+				} else if len(dependencies) == 0 {
+					failures = append(failures, &Failure{At: fn.Pos(), Reason: "unsupported local helper"})
+				}
+			}
+			failures = append(failures, dependencies...)
+			failed[fn] = failures
+		}
+		return failures
+	}
 	for i, group := range groups {
 		blocked := false
 		for _, fn := range group {
-			failures, checked := failed[fn]
-			if !checked {
-				dependencies := checkHelpers(plan, fn, check, helpers)
-				if err := check(fn); err != nil {
-					issue := failureAt(fn, err)
-					// Type inference can reject the result inside the dependency.
-					// Its call site is already covered by the helper check.
-					if issue.At < entryEnd {
-						failures = append(failures, issue)
-					} else if len(dependencies) == 0 {
-						failures = append(failures, &Failure{At: fn.Pos(), Reason: "unsupported local helper"})
-					}
-				}
-				failures = append(failures, dependencies...)
-				failed[fn] = failures
-			}
-			for _, failure := range failures {
+			for _, failure := range inspect(fn) {
 				out.record(sites, failure, i+1)
 				blocked = true
 			}
@@ -95,6 +98,23 @@ func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *modul
 			out.Blocked = append(out.Blocked, i+1)
 		} else {
 			out.Pending = append(out.Pending, i+1)
+		}
+	}
+	// Keep failures outside the registered handlers unassigned. A failed
+	// unreferenced function cannot by itself block any particular route.
+	if allFunctions {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv == nil && fn.Name.Name == "init" {
+					continue
+				}
+				if _, checked := failed[fn]; !checked {
+					for _, failure := range inspect(fn) {
+						out.record(sites, failure, 0)
+					}
+				}
+			}
 		}
 	}
 	out.Checked = len(failed)
@@ -115,7 +135,7 @@ func (out *Result) record(sites map[site]*Failure, detail *Failure, route int) {
 		sites[key] = detail
 		out.Failures = append(out.Failures, detail)
 	}
-	if n := len(failure.Routes); n == 0 || failure.Routes[n-1] != route {
+	if n := len(failure.Routes); route > 0 && (n == 0 || failure.Routes[n-1] != route) {
 		failure.Routes = append(failure.Routes, route)
 	}
 }

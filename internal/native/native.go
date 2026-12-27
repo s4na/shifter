@@ -47,6 +47,10 @@ func ToGo(input string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Unlike the routes command, native always needs an output directory.
+	if n := len(registry.Report.Issues); n > 0 {
+		return nil, fmt.Errorf("未対応のルート宣言が %d 件あります。shifter routes to-go 入力ディレクトリ で内容を確認してください", n)
+	}
 	mux, err := router.Generate("to-go", registry.Report, false)
 	if err != nil {
 		return nil, err

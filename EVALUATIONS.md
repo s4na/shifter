@@ -10,11 +10,25 @@
 
 ## 両方向の生成物を同じ入力で比べた結果
 
-[Shifter](https://github.com/s4na/shifter/tree/1ce5dc7be5921d2224cb54c18946ef9fb1933734) で、[同じデモの Go 版と Rails 版](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo) をそれぞれ [Rails](docs/native-rails.ja.md) と [Go](docs/native.ja.md) に変換しました。両方とも全 11 経路を生成し、処理の手書きは不要でした。[Equivalence](https://github.com/s4na/equivalence/tree/702e222f09adda68cf6964b35a3b8a83905c258b) で再生成したところ、生成した Rails と Go の各 20 ファイルがそれぞれ一致しました。
+[Shifter](https://github.com/s4na/shifter/tree/68f1e8248ea9448d4916333a09f7e45c073e819c) で、[同じデモの Go 版と Rails 版](https://github.com/s4na/equivalence/tree/9cb811902f0936509b0f2111daa5faa287c0fdd4/demo) をそれぞれ [Rails](docs/native-rails.ja.md) と [Go](docs/native.ja.md) に変換しました。両方とも全 11 経路を生成し、処理の手書きは不要でした。[Equivalence](https://github.com/s4na/equivalence/tree/702e222f09adda68cf6964b35a3b8a83905c258b) で再生成したところ、生成した Rails の 20 ファイル、Go の 23 ファイルがそれぞれ一致しました。
 
 生成した両サーバーに同じ順で 69 件のリクエストを送りました。ステータス、JSON 本文、キャッシュの状態を示すヘッダーは 69 件、各リクエスト直後の SQLite の保存値も 69 件すべて一致しました。比較用の記録でステータスと保存値を各 1 件変更し、別の 1 件で本文を取り除くと、HTTP 2 件、SQLite 1 件の差を検出しました。
 
 同じ合成データを別々の一時 SQLite に入れ、検索とキャッシュにはローカルのテスト用サーバーを使いました。移植元どうしの一致や、移植前後の完全な互換性を示す結果ではありません。ほかの公開アプリには、この変換が扱わない認証、起動処理、ルーターなどがあります。以下の部分変換の件数は別の測定です。
+
+## ほかの公開アプリで全体を変換できたか
+
+同じ版の `native` で下記の 5 入力を静的に変換しました。いずれも終了コード 1 で止まり、出力ファイルはありません。表には最初に止まった理由を示します。未対応の宣言数は経路数ではありません。
+
+| 入力 | 最初に止まった理由 |
+| --- | --- |
+| [Rails RealWorld](https://github.com/gothinkster/rails-realworld-example-app/tree/a2ae4fff78b3337683cea988c023281dcb5551b9) | 未対応のルート宣言 1 件 |
+| [Campfire の Rails 版](https://github.com/basecamp/once-campfire/tree/65bcfa81d577617249c24fb7c4edb8bfc7e12c3f) | 同 2 件 |
+| [Fizzy](https://github.com/basecamp/fizzy/tree/76610ac2e6dd45af17480f3d3488b54684c21d97) | 同 11 件 |
+| [RubyGems.org](https://github.com/rubygems/rubygems.org/tree/44ea8e9a44e72d98790e63ab2b453308bd3317cd) | 同 30 件 |
+| [Campfire の Go 版](https://github.com/basecamp/once-campfire-go/tree/c4ab53d00b0a19a55962e03d18057ca6c3da9437) のルート登録パッケージ | 1 個の ServeMux への直接登録と受け渡しを確認できず |
+
+後続の処理や実行結果は未検証です。次の表は部分生成を許可した別のコマンドの結果です。
 
 ## どこまで自動で移せたか
 

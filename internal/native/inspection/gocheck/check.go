@@ -38,7 +38,9 @@ func failureAt(fn *ast.FuncDecl, err error) *Failure {
 		switch issue.Reason {
 		case "unknown package", "unhandled type", "unknown type qualifier", "unsupported package function",
 			"unknown function", "unsupported expression", "unsupported statement", "unknown assignment target",
-			"mutable package state", "unsupported use of opaque library result", "fixed length array",
+			"mutable package state", "unsupported use of opaque library result", "unsupported fixed array size",
+			"invalid fixed array indices", "unsupported array map key", "unsupported array conversion",
+			"unsupported pointer array range", "unsupported pointer array length",
 			"unresolved declaration", "missing composite type", "custom JSON, text or database conversion":
 			out.Reason = issue.Reason
 		}

@@ -63,6 +63,12 @@ def complete_inventory?(checks)
     ./internal/native/inspection/TestAuditBaseReadAndWriteShareAnAction
     ./internal/native/inspection/TestAuditDistinguishesMissingViews
     ./internal/native/TestNativeHTMLResponses
+    ./internal/gorails/compiler/TestCheckerIsolatesDeclarations
+    ./internal/native/inspection/targets/TestResolveDirectReferences
+    ./internal/native/inspection/TestAuditGoSharedDeclaration
+    ./internal/gorails/compiler/TestFixedArrayCopies
+    ./internal/gorails/TestHTTPRedirect
+    ./internal/gorails/TestSignedIntegerConversions
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   actual.sort == expected.sort
@@ -141,6 +147,42 @@ def mutation_checks
       before: "return htmlEntities.Replace(str(x))", after: "return str(x)",
       package: "./internal/native", test: "TestNativeHTMLResponses",
       assertion: /html_test\.go:\d+: GET .+: unexpected HTML response: 200/
+    ),
+    Mutation.new(
+      file: "internal/gorails/compiler/compiler.go",
+      before: "newWriter(p.Isolated(), cfg)", after: "newWriter(p, cfg)",
+      package: "./internal/gorails/compiler", test: "TestCheckerIsolatesDeclarations",
+      assertion: /checker_test\.go:\d+: expected isolated rejection for two, got <nil>/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/targets/targets.go",
+      before: "obj = selection.Obj()", after: "obj = nil",
+      package: "./internal/native/inspection/targets", test: "TestResolveDirectReferences",
+      assertion: /targets_test\.go:\d+: wrong declarations for registration 1/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/gocheck/check.go",
+      before: "blocked = true", after: "blocked = false",
+      package: "./internal/native/inspection", test: "TestAuditGoSharedDeclaration",
+      assertion: /go_actions_test\.go:\d+: incorrect declaration coverage:/
+    ),
+    Mutation.new(
+      file: "internal/gorails/compiler/model/types.go",
+      before: " || schema.FixedArray(typ)", after: "",
+      package: "./internal/gorails/compiler", test: "TestFixedArrayCopies",
+      assertion: /array_test\.go:\d+: unexpected evaluation: <nil> 9,9,29,6,5,22,22,4,0,14,13,1,0$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/web/http.rb",
+      before: 'href="#{escaped}"', after: 'href="#{url}"',
+      package: "./internal/gorails", test: "TestHTTPRedirect",
+      assertion: /redirect_test\.go:\d+: redirect case 0: body differs from net\/http$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/stdlib/integers.rb",
+      before: "value.clamp(-limit, limit - 1)", after: "0",
+      package: "./internal/gorails", test: "TestSignedIntegerConversions",
+      assertion: /integers_test\.go:\d+: ParseInt\("128", 10, 8\): got 0 /
     )
   ]
 end

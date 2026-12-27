@@ -222,6 +222,7 @@ actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
    `head` 単独なら `*/*` には HTML を使います。
 3. リクエストの候補のうち、アクションが対応する最初の形式を選びます。
    候補を読み取れない場合は最初の処理の前に、対応する分岐がない場合はその分岐で **501** を返します。
+   入れ子の `respond_to` で外側と異なる形式を選んだ場合は、内側の分岐を実行する前に **501** を返します。
    分岐の前の処理はすでに実行されている場合があります。
    独自の形式、重み付きの候補、XHR の既定値、入力や本文をすでに読み取ったり変更したりする場合は、
    手書きのフックを使ってください。
@@ -229,7 +230,7 @@ actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
 同梱の合成したコントローラーで[比較テスト](../cmd/shifter/rails_flows_test.go)を実行します。
 
 ```sh
-go test -count=1 ./cmd/shifter -run '^TestRailsFlowPreservesOrderAndReturns$'
+go test -count=1 ./cmd/shifter -run '^TestRailsFlow(PreservesOrderAndReturns|NestedFormats)$'
 ```
 
 `ok` と表示されれば成功です。手書きのフックを使った場合と、この設定を使った場合の両方で、

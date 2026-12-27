@@ -241,8 +241,10 @@ The generated selector runs when `Around` calls `next`, before action steps.
    records this choice as `wildcard`. A standalone `head` uses HTML for `*/*`.
 3. The action picks the first requested format it supports. An unreadable
    preference list stops the action before its first step. If no branch matches,
-   the action stops at that branch. Both cases return **501**. Earlier operations
-   may already have run. Keep manual hooks
+   the action stops at that branch. Both cases return **501**. If a nested
+   `respond_to` selects a different format, the action returns **501** before
+   entering the inner branch. Earlier operations may already have run.
+   Keep manual hooks
    for custom formats, weighted preferences, XHR defaults or requests whose
    parameters or body were already consumed or changed.
 
@@ -250,7 +252,7 @@ Run the [comparison](../cmd/shifter/rails_flows_test.go) on the bundled
 synthetic controller.
 
 ```sh
-go test -count=1 ./cmd/shifter -run '^TestRailsFlowPreservesOrderAndReturns$'
+go test -count=1 ./cmd/shifter -run '^TestRailsFlow(PreservesOrderAndReturns|NestedFormats)$'
 ```
 
 Expect `ok`. The test compares 32 GET and POST requests with Rails, both

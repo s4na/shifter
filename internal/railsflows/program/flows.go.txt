@@ -336,8 +336,14 @@ func (run execution) walk(steps []step) http.HandlerFunc {
 			if result := run.walk(branch); result != nil { return result }
 		case "format":
 			branch, ok := s.Formats[choice]
-			{{if .Formats}}run.negotiated = choice{{end}}
 			if !ok { return unavailable }
+			{{if .Formats}}
+			if run.formats != nil {
+				// Rails rejects a conflicting nested respond_to before its block runs.
+				if run.negotiated != "" && run.negotiated != choice { return unavailable }
+				run.negotiated = choice
+			}
+			{{end}}
 			if result := run.walk(branch); result != nil { return result }
 			return unavailable
 		case "reply":

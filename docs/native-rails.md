@@ -84,6 +84,10 @@ stops request handling. Keep credentials out of the source and logs.
 
 The compiler handles a subset of Go statements, structs, slices, maps,
 closures, multiple returns, deferred calls, JSON tags and package calls.
+For supported `for` loops, closures capture a fresh variable on each
+iteration when the loop declares it with `:=` (Go 1.22 and later).
+Assignments to variables declared outside the loop keep sharing them.
+The compiler does not read an older language version from the input module.
 The default integer width is 64 bits. Only supported types are checked.
 Type assertions, pointer identity, slice aliasing, formatting, duplicate
 headers, invalid URLs and error responses can differ. Custom routers,

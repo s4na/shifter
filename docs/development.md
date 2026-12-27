@@ -1,0 +1,65 @@
+# Set up Shifter and run the checks
+
+**English** · [日本語](development.ja.md) · [Guides](README.md)
+
+Use 64-bit Go 1.26 or later and Ruby 3.3 or later. Run commands from the repository root.
+The [function example](functions.md) uses Ruby’s Ripper parser and works without Rails.
+
+## Set up web and database examples
+
+Install the following gems in an isolated Ruby environment. This step downloads
+packages. Railties brings in Action Pack. Ruby also needs Prism for parsing Rails code.
+
+```sh
+gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-document
+```
+
+The [lamp demo](../demo/README.md) and [generated Go server](applications.md)
+use cgo and a C compiler to build the Go SQLite driver. Each guide explains
+when the driver is downloaded. The main Go module has no driver dependency.
+
+## Choose a command
+
+| Input | Command | Output |
+| --- | --- | --- |
+| A function source file | `to-ruby` or `to-go` | Translated source on standard output |
+| A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
+| A Rails app | `app to-go` | A report or a Go server |
+| Route declarations, a schema or a set of queries | `routes`, `records` or `queries` followed by `to-go` or `to-rails` | A report or code for the selected part |
+
+Use `go run ./cmd/shifter` before the command. For `app`, `routes`, `records`
+and `queries`, give the input alone to print a JSON report. A successful inspection
+exits **0** even if `issues` contains warnings. Check the report before continuing.
+
+Add a directory that does not exist to generate files. Issues normally stop
+generation. To accept a partial result after review, put `--partial` immediately
+after the command name and include a destination. Skipping a route may change
+which handler receives a request. Review the [routing limits](routes.md) first.
+The CLI exits **1** on errors and prints diagnostics to standard error.
+
+## Run the checks
+
+The tests execute trusted synthetic fixtures. Documentation checks need Make,
+Ruby and a local `origin/main` reference. The guide check runs offline.
+
+```sh
+go test -count=1 -v ./...
+go vet ./...
+make lint-readmes BASE=origin/main
+```
+
+[Function tests](functions.md) cover Go → Ruby → Go and Ruby → Go → Ruby.
+[HTTP tests](http.md) cover Go → Rails → Go and Rails → Go → Rails.
+Each starts with an independent handwritten example and compares all three
+stages with expected results. Run the [demo](../demo/README.md) separately.
+
+## Protect the application
+
+Analysis reads the input locally without starting the app. Generated code
+can contain SQL, names and values from the source. Keep input, output and
+reports private. Review generated files before running them. Use isolated
+fixtures and read-only connections for the database examples.
+
+Follow the [contribution rules](../AGENTS.md). Check both languages by hand
+and rerun any changed examples. A successful build alone cannot establish
+that a request had the intended effect.

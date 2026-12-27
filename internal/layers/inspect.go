@@ -34,8 +34,15 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 			return routes.Generate(direction, r, partial)
 		}), err
 	case "responses":
+		const note = "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。"
+		if direction == "to-go" {
+			r, err := responses.Rails(input)
+			return plan.New(r, len(r.Responses), len(r.Issues), note, func(partial bool) (map[string][]byte, error) {
+				return responses.GenerateGo(r, partial)
+			}), err
+		}
 		r, err := responses.Go(input)
-		return plan.New(r, len(r.Responses), len(r.Issues), "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。", func(partial bool) (map[string][]byte, error) {
+		return plan.New(r, len(r.Responses), len(r.Issues), note, func(partial bool) (map[string][]byte, error) {
 			return responses.Generate(r, partial)
 		}), err
 	case "views":

@@ -1,0 +1,105 @@
+# Read a Go path value in Rails
+
+**English** · [日本語](path-inputs.ja.md) · [Guides](README.md)
+
+A [project](projects.md) can turn `r.PathValue("slot")` and some integer
+conversions into Ruby functions. Call them inside a reviewed
+[Go handler flow](flows.md) after the original access checks. A read
+saves its value and error for other hooks in the same request.
+
+## Try a number and two errors
+
+Use the [development tools](development.md) at the repository root.
+This example supplies the path parameters that Rails would pass to Rack.
+
+```sh
+out=$(mktemp -d)
+mkdir "$out/src"
+cat > "$out/src/web.go" <<'GO'
+package web
+import (
+    "fmt"
+    "net/http"
+    "strconv"
+)
+func show(w http.ResponseWriter, r *http.Request) {
+    id, err := strconv.ParseInt(r.PathValue("slot"), 10, 64)
+    if err != nil { http.Error(w, "Invalid", 400); return }
+    fmt.Fprint(w, id)
+}
+func register(m *http.ServeMux) {
+    m.HandleFunc("GET /goods/{slot}", show)
+}
+GO
+go run ./cmd/shifter project --partial to-rails "$out/src" "$out/api"
+ruby - "$out/api" <<'RUBY'
+require File.expand_path("parts.rb", ARGV.fetch(0))
+binding = ["GET", "/goods/:slot", "show"]
+key = "web.go:8:16"
+hooks = {
+  "web.go:8:5" => ShiftedPaths.hook(binding, key),
+  "web.go:10:5" => lambda do |env, state|
+    id = state.fetch(key).fetch("value")
+    [200, {"content-type" => "text/plain; charset=utf-8"}, [id.to_s]]
+  end
+}
+app = ShiftedFlows.bind(binding, hooks)
+["007", "7x", "9223372036854775808"].each do |text|
+  env = {"REQUEST_METHOD" => "GET", "action_dispatch.request.path_parameters" => {slot: text}}
+  status, headers, body = app.call(env)
+  p [status, body.join]
+end
+RUBY
+```
+
+Expect zero complete endpoints. The example binds the hooks just for
+the test. Ruby prints `[200, "7"]`, then `[400, "Invalid\n"]` twice.
+One input has a trailing letter and the other exceeds the signed limit.
+
+## Find and call a reader
+
+Keep `shifter-project.json` private. Look under `parts.path_inputs.report`
+for `inputs` and `issues`. Each input matches one route `binding`. The
+`hook` identifies the surrounding work. The expression spans `key` to
+`end` (exclusive). Review its original source and any `helper` declaration.
+Never take a binding or key from the request.
+
+- When `ready` is true, `ShiftedPaths.hook(binding, key)` can fill that
+  one assignment hook. It returns the names needed for a string or nil
+  comparison. An unknown binding or key, an incomplete assignment or a
+  missing required block gives no hook. A missing capture during the
+  comparison leaves the request at 501.
+- For other expressions, port the entire surrounding hook. Prepare
+  `read = ShiftedPaths.reader(binding, key)` and check that it exists
+  before binding. Call `read.call(env, state)` where the Go expression
+  ran, preserving earlier operations and any short-circuit checks.
+  The reader raises `ShiftedPaths::MissingInput` for a missing or invalid
+  source. Stop the request before any dependent call.
+- Both forms store a hash at `state[key]`. Check `"error"` as in the
+  source. After validation, a later hook can use `state.fetch(key).fetch("value")`
+  as a [SQL argument](sql-links.md). Verify the operation and bind order.
+  Input readers never execute SQL.
+
+## Match the original input
+
+The `sources` list follows Go's lookup order. A `capture` uses only Rails
+path parameters with symbol keys. A `form` reads the first value that
+`r.Form.Get` would see at that point. A `path` is an extra Go path value
+outside the registered pattern. For either of the latter two, pass a
+block to `reader` or `hook` taking `|kind, name, env, state|`. Reproduce
+the original lookup and return a string, including an empty string for
+an absent Go value. Do not use Rails' merged parameters. Lookup stops
+at the first nonempty string, including `"0"` or invalid digits.
+
+The supported integer operation is `strconv.ParseInt(text, 10, 64)`.
+An optional sign and ASCII digits are accepted. A syntax error gives
+zero and `ShiftedPaths::InvalidInteger`. Overflow gives the closest
+signed bound and `ShiftedPaths::IntegerOverflow`. A helper may discard
+the Go error. The reader still reports it so you can review that choice.
+
+Only named path segments in ordinary registrations are considered.
+Shifter can follow a local helper that parses one named path value or
+tries empty-string fallbacks before parsing. It cannot establish every
+change to the request through middleware or aliases. Verify decoding,
+routing and form parsing with isolated examples. Keep any other work,
+including authorization and database access, in explicit hooks.

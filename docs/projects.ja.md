@@ -32,11 +32,14 @@ go build -o "$out/shifter" ./cmd/shifter
 一つの問題が複数の箇所に影響することがあるため、件数は合算しません。
 
 - Rails はアプリのルートを指定します。標準のスキーマ、モデル、コントローラーを探し、[レコード](records.ja.md)、[検索](queries.ja.md)、[関連の読み取り](associations.ja.md)、[入力フィルター](parameters.ja.md)を生成します。
+  サーバーの解析で要確認の箇所が見つかると、コントローラーから[個別の応答](responses.ja.md#rails-の応答を-go-で使う)も探します。
+  `example.invalid/translated/parts/responses` をインポートし、元の条件判定や副作用を移した後で、ハンドラーから応答を選んで呼び出します。
 - `app/views` があれば、[Jbuilder の JSON 出力](views.ja.md)も調べます。
 - Go は HTTP パッケージを指定します。`to-rails` の前に `--sql-root DIR` を付けると、単独で使える検索や[書き込み](mutations.ja.md)を別のパッケージから取り出せます。
   サーバーの解析で要確認の箇所が見つかると、`--table` を指定した場合を除き、HTTP パッケージから[個別の応答](responses.ja.md)も探します。
   変換済みの経路の応答が含まれることもあります。呼び出す前に、前後の条件判定や副作用を移してください。ルートには自動で接続しません。
   条件分岐がある場合は、接続前に[分岐と必要なフック](flows.ja.md)を確認してください。
+  [パスの値や整数への変換結果](path-inputs.ja.md)を、確認済みのデータベース操作など後続のフックで再利用できます。
   SQLite のテーブル定義を渡すときは `--schema FILE` で通常のファイルを指定します。
   `--sql-root` で[SQL 操作の呼び出し](sql-links.ja.md)をたどれます。各操作は明示的に接続してください。
 - Go の[ルート表](routes.ja.md)を使う場合は `--table NAME` を指定します。通常のルート登録の検出をこの表で置き換えます。各項目に処理を接続してください。

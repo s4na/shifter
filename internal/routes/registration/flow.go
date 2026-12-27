@@ -8,19 +8,21 @@ import (
 	"go/types"
 
 	"github.com/s4na/shifter/internal/routes/registration/internal/reachability"
+	"github.com/s4na/shifter/internal/routes/servermux"
 )
 
 // Plan can be walked repeatedly while its syntax and type information
 // remain unchanged. Every walk uses its own bindings and expansion budget.
 type Plan struct {
-	graph *reachability.Graph
-	info  *types.Info
+	graph  *reachability.Graph
+	info   *types.Info
+	server servermux.Link
 }
 
 // Analyze indexes registration calls using Defs, Uses, Types and InitOrder.
 // The caller may leave external dependencies unresolved.
 func Analyze(files []*ast.File, info *types.Info) *Plan {
-	return &Plan{graph: reachability.Analyze(files, info), info: info}
+	return &Plan{graph: reachability.Analyze(files, info), info: info, server: servermux.Find(files, info)}
 }
 
 const expansionLimit = 100_000
@@ -180,6 +182,10 @@ func (g *walker) block(block *ast.BlockStmt, env bindings) {
 			return
 		}
 		g.localBindings(stmt)
+		if server := g.plan.server; stmt == server.Statement {
+			g.invoke(server.Factory, server.Call, env)
+			continue
+		}
 		if call := directCall(stmt); call != nil && g.dispatch(call, env) {
 			continue
 		}
@@ -268,6 +274,10 @@ func directCall(stmt ast.Stmt) *ast.CallExpr {
 }
 
 func (g *walker) invoke(fn *ast.FuncDecl, c *ast.CallExpr, env bindings) {
+	if server := g.plan.server; fn == server.Factory && c != server.Call {
+		g.issue(c, "separate call to HTTP server router factory")
+		return
+	}
 	sig := g.plan.info.Defs[fn.Name].Type().(*types.Signature)
 	if recv := sig.Recv(); recv != nil {
 		sel, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)

@@ -219,6 +219,27 @@ end
 同名の関数や無名関数はファイル、行番号、メソッド、パスも使って識別してください。
 パスの値は Rack 環境の `action_dispatch.request.path_parameters` に入ります。
 
+## ルーターを返す Go の関数から登録を読み取る
+
+`main` の最後で `http.ListenAndServe(addr, build())` を呼ぶ場合、
+Shifter は `build()` や `s.build()` のような呼び出しをたどります。
+新しい `http.Server` の `Handler` にこの呼び出しを直接指定し、
+直後の最終行でそのサーバーの `ListenAndServe()` を呼ぶ場合も対象です。
+どちらの `ListenAndServe` も `log.Fatal` の引数にできます。
+ほかに指定できるのはアドレス、読み書きと待機のタイムアウト、ヘッダーの上限です。
+これらの値には関数呼び出しを使えません。
+
+関数やメソッドは引数を取らず、最初に `mux := http.NewServeMux()` でルーターを作ります。
+続けて `mux.Handle` か `mux.HandleFunc` だけで登録し、最後に `mux` を
+`http.Handler` か `*http.ServeMux` として返します。
+ハンドラー内からルーターを参照したり、ほかの処理に渡したりする場合は対象外です。
+
+同じ関数を別に呼び出して作ったルーターを補助関数に渡す場合、
+サーバー用の登録を 1 回だけ数え、別の呼び出しを要確認として報告します。
+[アプリの変換](applications.ja.md)ではハンドラーごとに処理を調べます。
+直接登録した処理を移せても、未対応のミドルウェアを使う処理は未実装のまま残ります。
+部分変換の結果を使う前に、要確認の箇所をすべて調べてください。
+
 ## 対応範囲
 
 - Rails の `config/routes.rb` を Prism で読み、リテラルで書いた宣言を独立した Action Dispatch で展開します。

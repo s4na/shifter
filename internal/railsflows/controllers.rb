@@ -59,7 +59,7 @@ class ControllerPlans
     @plans[source] ||= begin
       sites = FilterSites.new(@filters, file, action, methods, definitions)
       paths = PathSites.new(@routes.fetch([controller, action]), method, definitions)
-      ActionSteps.new(file, manual ? {} : @replies, sites, paths, views).plan(method)
+      ActionSteps.new(file, @replies, sites, paths, views).plan(method, manual_reply: manual)
     end
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error

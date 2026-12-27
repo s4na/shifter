@@ -5,11 +5,12 @@ import (
 	"go/ast"
 
 	"github.com/s4na/shifter/internal/flows/iteration"
+	"github.com/s4na/shifter/internal/flows/outcomes"
 )
 
 // Preserve lexical order. Runs of opaque statements are a single hook.
-// A hook ending a path must return the complete Rack response, even for
-// a bare Go return. Falling through a branch continues in its parent.
+// A terminal hook supplies a Rack response or a pair for its wrapper.
+// Falling through a branch continues in its parent.
 func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 	if depth > 24 {
 		return nil, false, fmt.Errorf("branch nesting limit reached")
@@ -30,18 +31,21 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 		}
 		if _, ok := b.operations[stmt]; ok {
 			flush("run")
-			steps = append(steps, b.operation(stmt))
+			operation, err := b.operation(stmt, depth)
+			if err != nil {
+				return nil, false, err
+			}
+			steps = append(steps, operation)
 			continue
 		}
 		switch n := stmt.(type) {
 		case *ast.ReturnStmt:
-			if len(n.Results) != 0 {
-				return nil, false, fmt.Errorf("unexpected return value")
+			tail, err := b.terminal(n, pending)
+			if err != nil {
+				return nil, false, err
 			}
-			if len(pending) == 0 {
-				pending = []ast.Stmt{n}
-			}
-			flush("finish")
+			steps = append(steps, tail...)
+			pending = nil
 			falls = false
 		case *ast.DeferStmt:
 			flush("run")
@@ -92,7 +96,7 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 			}
 		}
 	}
-	if depth == 0 && len(pending) > 0 {
+	if depth == 0 && len(pending) > 0 && b.flow.ResultOption == nil {
 		flush("finish")
 		falls = false
 	} else {
@@ -101,13 +105,45 @@ func (b *builder) block(list []ast.Stmt, depth int) ([]Step, bool, error) {
 	return steps, falls, nil
 }
 
-func (b *builder) operation(stmt ast.Stmt) Step {
+func (b *builder) terminal(n *ast.ReturnStmt, pending []ast.Stmt) ([]Step, error) {
+	if b.flow.ResultOption != nil && b.ResultPair(n) {
+		if failure := outcomes.Record(b.Package, n); failure != nil {
+			var out []Step
+			if len(pending) > 0 {
+				out = append(out, b.opaque("run", pending))
+			}
+			return append(out, Step{Op: "failure", Failure: failure}), nil
+		}
+		return []Step{b.opaque("result", append(pending, n))}, nil
+	}
+	if len(n.Results) != 0 || b.flow.ResultOption != nil {
+		return nil, fmt.Errorf("unexpected return value")
+	}
+	if len(pending) == 0 {
+		pending = []ast.Stmt{n}
+	}
+	return []Step{b.opaque("finish", pending)}, nil
+}
+
+func (b *builder) operation(stmt ast.Stmt, depth int) (Step, error) {
 	op := b.operations[stmt]
 	step := Step{Op: op.Kind, Key: b.at(stmt.Pos()), Lookup: op.Lookup}
+	if op.Kind == "cursor" {
+		loop := stmt.(*ast.ForStmt)
+		step.Key = b.hook("cursor", loop.Cond.Pos(), loop.Cond.End(), "")
+		b.branches++
+		b.automatic++
+		body, _, err := b.block(loop.Body.List, depth+1)
+		step.Then = body
+		return step, err
+	}
 	if op.Kind != "lookup_value" {
 		b.hook(op.Kind, stmt.Pos(), stmt.End(), "")
 	}
 	if op.Cancel != nil {
+		if b.flow.ResultOption != nil {
+			return Step{}, fmt.Errorf("cancellation requires a result")
+		}
 		key := b.hook("finish", op.Cancel.Pos(), op.Cancel.End(), "")
 		step.Then = []Step{{Op: "finish", Key: key}}
 	}
@@ -117,11 +153,18 @@ func (b *builder) operation(stmt ast.Stmt) Step {
 	if op.Kind != "lookup" {
 		b.automatic++
 	}
-	return step
+	return step, nil
 }
 
 func (b *builder) branchesOf(test Step, stmt *ast.IfStmt, depth int) (Step, bool, error) {
-	then, left, err := b.block(stmt.Body.List, depth+1)
+	var then []Step
+	var left bool
+	var err error
+	if b.flow.ResultOption != nil && test.Op == "nil" && test.Not && outcomes.Forward(b.Package, stmt) {
+		then = []Step{{Op: "forward"}}
+	} else {
+		then, left, err = b.block(stmt.Body.List, depth+1)
+	}
 	if err != nil {
 		return Step{}, false, err
 	}
@@ -144,7 +187,7 @@ func (b *builder) branchesOf(test Step, stmt *ast.IfStmt, depth int) (Step, bool
 
 func simple(stmt ast.Stmt) bool {
 	switch stmt.(type) {
-	case *ast.AssignStmt, *ast.ExprStmt, *ast.DeclStmt:
+	case *ast.AssignStmt, *ast.ExprStmt, *ast.DeclStmt, *ast.IncDecStmt:
 		return true
 	}
 	return false

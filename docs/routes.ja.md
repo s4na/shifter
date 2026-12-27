@@ -213,6 +213,43 @@ GET と HEAD では、設定したオリジンと新しいパスを Location に
 ルート直下に配置し、Rails 標準のルーティングを使い、保存待ちのフラッシュがないことを前提とします。
 独自のミドルウェア、コントローラーからの転送、その他のブロックは対象外です。
 
+### 個別の ID を使わずにコレクションを転送する
+
+個々のレコードの ID に独自の制約があっても、コレクションのパスが固定の場合があります。
+次の GET ではチケット番号を使いません。
+
+```ruby
+resources :tickets, only: :show, constraints: { id: TicketRules::NUMBER, format: /text|rss/ } do
+  collection do
+    get "window", to: redirect("/entrance")
+  end
+end
+```
+
+Shifter は 1 件の経路に `extensions: ["text", "rss"]` を記録します。
+GET と HEAD では `/tickets/window`、`/tickets/window.text`、`/tickets/window.rss` が一致します。
+`.RSS` などほかの拡張子なら次の経路を試します。親の宣言と省略した各宣言は
+`issues` で確認できます。競合とアクセス制御を確認してから `--partial` を使ってください。
+
+対象は `resources` 直下にある唯一の `collection` ブロックの先頭の宣言です。
+GET のパスと転送先が固定で、ID の制約を定数で指定し、省略可能な拡張子以外に
+パス変数がない場合に限ります。拡張子の候補は重複のない 2〜16 個で、
+それぞれ半角英数字とアンダースコアを合わせて 64 文字まで使えます。
+定数を参照したり、元の正規表現を実行したりせずに候補を読み取ります。
+競合する経路、同じブロック内の動的な宣言、追加の制約があれば抽出を見送ることがあります。
+外側に置けるのは、固定パスや形式だけを指定する `scope` です。
+浅いネスト、独自のパス名、`get :show, on: :member` など同じパスに一致し得る
+個別の経路があれば対象外です。パスや転送先のエスケープを解いた結果が
+不正な UTF-8 なら、その宣言を要確認として次の経路の解析を続けます。
+
+```sh
+go test -count=1 ./internal/app -run '^TestCollectionRedirectRoundTrip$'
+```
+
+`ok` と表示されれば成功です。[合成例の試験](../internal/app/collection_redirect_test.go)では、
+2 種類の ID 制約それぞれで、GET と HEAD を計 16 件試します。次の経路に進む場合も含めて、
+元の Rails、Go、復元した Rails のステータス、Location、本文などを比べます。
+
 ## Go で受ける
 
 `router.go` を独立したパッケージとして組み込み、`shifted.Bind` に関数を渡します。
@@ -267,7 +304,8 @@ Shifter は `build()` や `s.build()` のような呼び出しをたどります
 
 - Rails の `config/routes.rb` を Prism で読み、リテラルで書いた宣言を独立した Action Dispatch で展開します。
   標準の `resources`、`resource`、`namespace`、`scope`、`member`、`collection` などが対象です。
-  アプリ固有の単複形、API 専用設定、名前付き URL ヘルパー、マウント位置、正規表現による制約は引き継ぎません。
+  アプリ固有の単複形、API 専用設定、名前付き URL ヘルパー、マウント位置、一般の正規表現による制約は対象外です。
+  正規表現は、前述の 1 区間全体を表す記法と[コレクションの拡張子の候補](#個別の-id-を使わずにコレクションを転送する)に限って読み取ります。
 - Go は現在のビルド環境で有効な 1 パッケージの `HandleFunc` と `Handle` を読みます。
   登録関数の直接呼び出し、固定した文字列の連結やスライスのループを追います。
   パッケージ内で定義されたルーターは登録順に照合すると仮定します。

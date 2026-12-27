@@ -38,7 +38,7 @@ module RouteRedirects
       raise RouteSyntaxError, "unsupported redirect status or options"
     end
     path = if args.one? && !call.block && args.first.is_a?(Prism::StringNode)
-      value = args.first.unescaped
+      value = literal(args.first)
       raise RouteSyntaxError, "expected a fixed local redirect path" unless FIXED_PATH.match?(value)
       value
     elsif args.empty? && call.block.is_a?(Prism::BlockNode)
@@ -65,7 +65,7 @@ module RouteRedirects
         key = redirect_key(value, params)
         call = interpolated_call(mount, request)
         if call && call.name == :script_name && !call.arguments && key &&
-            prefix.is_a?(Prism::StringNode) && prefix.unescaped.end_with?("/") &&
+            prefix.is_a?(Prism::StringNode) && prefix.unescaped.ascii_only? && prefix.unescaped.end_with?("/") &&
             FIXED_PATH.match?(prefix.unescaped.delete_suffix("/"))
           return "#{prefix.unescaped}:#{key}"
         end
@@ -86,6 +86,6 @@ module RouteRedirects
     call = interpolated_call(node, params)
     return unless call&.name == :[] && call.arguments&.arguments&.one?
     key = call.arguments.arguments.first
-    key.unescaped if key.is_a?(Prism::SymbolNode) && key.unescaped.match?(/\A[a-zA-Z_]\w*\z/)
+    key.unescaped if key.is_a?(Prism::SymbolNode) && key.unescaped.ascii_only? && key.unescaped.match?(/\A[a-zA-Z_]\w*\z/)
   end
 end

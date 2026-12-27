@@ -31,7 +31,7 @@ var railsRouterSource string
 var railsRouter = template.Must(template.New("routes").Parse(railsRouterSource))
 
 type routerFeatures struct {
-	Styles, Actions, Prefixes, Extensions bool
+	Styles, Actions, Prefixes, Extensions, Alternatives bool
 }
 
 // Inspect selects either explicit table discovery or a reversible route registry.
@@ -119,8 +119,9 @@ func emitGoRoutes(entries []routes.Route) ([]byte, error) {
 	var out strings.Builder
 	var useDefaults bool
 	options := routerFeatures{
-		Styles:     slices.ContainsFunc(entries, func(r routes.Route) bool { return r.PathStyle != "" }),
-		Extensions: slices.ContainsFunc(entries, func(r routes.Route) bool { return r.Extension != "" }),
+		Styles:       slices.ContainsFunc(entries, func(r routes.Route) bool { return r.PathStyle != "" }),
+		Extensions:   slices.ContainsFunc(entries, func(r routes.Route) bool { return r.Extension != "" || len(r.Extensions) > 0 }),
+		Alternatives: slices.ContainsFunc(entries, func(r routes.Route) bool { return len(r.Extensions) > 0 }),
 	}
 	for _, r := range entries {
 		parts := strings.Split(r.Path, "/")
@@ -155,7 +156,11 @@ func emitGoRoutes(entries []routes.Route) ([]byte, error) {
 			fmt.Fprintf(&out, "mux.style = %q\n", r.PathStyle)
 		}
 		if options.Extensions {
-			fmt.Fprintf(&out, "mux.extension = %q\n", r.Extension)
+			value := r.Extension
+			if len(r.Extensions) > 0 {
+				value = strings.Join(r.Extensions, "|")
+			}
+			fmt.Fprintf(&out, "mux.extension = %q\n", value)
 		}
 		fmt.Fprintf(&out, "mux.Handle(%q, %s)\n", pattern, handler)
 	}
@@ -219,6 +224,9 @@ func railsSource(entries []routes.Route) ([]byte, error) {
 		var constraints []string
 		if r.Extension != "" {
 			constraints = append(constraints, "format: "+rubyString(r.Extension))
+		} else if len(r.Extensions) != 0 {
+			// Validate has restricted each term to a literal ASCII word.
+			constraints = append(constraints, "format: /"+strings.Join(r.Extensions, "|")+"/")
 		}
 		for _, part := range strings.Split(r.Path, "/") {
 			if (r.PathStyle == "" || r.PathStyle == routes.GoSegment) && strings.HasPrefix(part, ":") {

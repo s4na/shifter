@@ -35,7 +35,10 @@ class Health
     case node
     when Prism::ClassNode, Prism::ModuleNode
       return true if %w[ActionController ActionController::Base].include?(node.constant_path.slice.delete_prefix("::"))
-    when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::ConstantWriteNode
+    when Prism::ConstantPathNode
+      # The Prism version bundled with Ruby 3.3 has no ConstantPathNode#name.
+      return true if node.slice.match?(/\bHealthController\b/)
+    when Prism::ConstantReadNode, Prism::ConstantWriteNode
       return true if node.name == :HealthController
     when Prism::StringNode, Prism::SymbolNode
       return true if node.unescaped.b.match?(/\bHealthController\b/n)

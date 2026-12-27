@@ -30,6 +30,14 @@ class ShiftedProgram
     return slog_function(name, args) if pkg == "slog"
 
     case [pkg, name]
+    when ["strconv", "ParseInt"]
+      raise Unsupported unless args.size == 3 && args[0].is_a?(String) && args[1].is_a?(Integer) && args[2].is_a?(Integer)
+      parse_integer(*args)
+    when ["strconv", "FormatInt"]
+      value, base = args
+      raise Unsupported unless args.size == 2 && value.is_a?(Integer) && int_range("int64").cover?(value)
+      raise Unsupported unless base.is_a?(Integer) && base.between?(2, 36)
+      value.to_s(base)
     when ["time", "Now"]
       raise Unsupported unless args.empty?
       ClockReading.new(Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond))
@@ -83,6 +91,9 @@ class ShiftedProgram
     when OutboundClient
       raise Unsupported unless name == "Do" && args.size == 1
       outbound_response(args.first)
+    when IntegerParseError
+      raise Unsupported unless name == "Error" && args.empty?
+      obj.message
     else raise Unsupported
     end
   end

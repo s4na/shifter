@@ -4,6 +4,7 @@ require "stringio"
 require_relative "values"
 require_relative "values_json"
 require_relative "adapters"
+require_relative "integers"
 require_relative "logging"
 require_relative "reference"
 
@@ -64,6 +65,19 @@ class ShiftedProgram
     end
   end
 
+  def check_integers
+    reject_call { external_invoke("strconv", "ParseInt", ["9", 10]) }
+    reject_call { external_invoke("strconv", "ParseInt", [9, 10, 8]) }
+    reject_call { external_invoke("strconv", "ParseInt", ["9", "10", 8]) }
+    reject_call { external_invoke("strconv", "ParseInt", ["9", 10, nil]) }
+    reject_call { external_invoke("strconv", "FormatInt", [1, 10, 8]) }
+    reject_call { external_invoke("strconv", "FormatInt", [2**63, 10]) }
+    reject_call { external_invoke("strconv", "FormatInt", [1, "16"]) }
+    reject_call { external_invoke("strconv", "FormatInt", ["1", 16]) }
+    errors = Array.new(2) { external_invoke("strconv", "ParseInt", ["?", 10, 8]).last }
+    raise unless errors.all? { |e| e.is_a?(StandardError) } && errors.first != errors.last
+  end
+
   def check_references
     valid = ["ink", "a__b/c---d:v.2", "LAB:6000/a", "[::1]:22/b:_", "a" * 247,
              "a:" + "B" * 128, "r.example/" + "b" * 255, "a:v@sha256:" + "b" * 64,
@@ -84,4 +98,5 @@ app = ShiftedProgram.new
 app.check_clock
 app.check_logs
 app.check_addresses
+app.check_integers
 app.check_references

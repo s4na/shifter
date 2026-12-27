@@ -12,6 +12,9 @@ import (
 //go:embed adapters.rb
 var adapters []byte
 
+//go:embed integers.rb
+var integers []byte
+
 //go:embed logging.rb
 var logging []byte
 
@@ -21,6 +24,7 @@ var reference []byte
 func Files() map[string][]byte {
 	files := map[string][]byte{
 		"adapters.rb":  adapters,
+		"integers.rb":  integers,
 		"logging.rb":   logging,
 		"reference.rb": reference,
 	}

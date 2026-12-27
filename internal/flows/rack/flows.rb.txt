@@ -151,6 +151,13 @@ SHIFTER_FLOWS
     state.fetch(ITEMS).fetch(key)
   end
 
+  VALUES = Object.new.freeze
+  private_constant :VALUES
+
+  def self.value(state, key)
+    state.fetch(VALUES).fetch(key)
+  end
+
   def self.indexed(rows)
     return unless rows.is_a?(Array)
     rows.each_with_index.map { |row, index| [index, row] }
@@ -176,6 +183,8 @@ SHIFTER_FLOWS
     # A loop or an early exit from a nested branch must not drain it early.
     def handle(steps)
       previous, @cleanups = @cleanups, []
+      saved, @lookups = @lookups, {}
+      values = @state.delete(VALUES)
       run(steps) || [501, {}, []]
     ensure
       pending, @cleanups = @cleanups, previous
@@ -188,6 +197,9 @@ SHIFTER_FLOWS
           failure = error
         end
       end
+      @state.delete(VALUES)
+      @state[VALUES] = values if values
+      @lookups = saved
       raise failure if failure
     end
 
@@ -199,8 +211,17 @@ SHIFTER_FLOWS
     def run(steps, checked = nil)
       steps.each do |step|
         case step.fetch("op")
-        when "defer"
+        when "lookup"
+          fn = invoke(step)
+          return [501, {}, []] unless fn.respond_to?(:call)
+          @lookups[step.fetch("key")] = fn
+        when "lookup_value", "digits"
+          value = step.fetch("op") == "digits" ? scan_digits(invoke(step)) : lookup(step.fetch("lookup"))
+          return [501, {}, []] if value.nil?
+          (@state[VALUES] ||= {})[step.fetch("key")] = value
+        when "defer", "acquire"
           cleanup = invoke(step)
+          return run(step.fetch("then")) if step.fetch("op") == "acquire" && :cancelled.equal?(cleanup)
           return [501, {}, []] unless cleanup.respond_to?(:call)
           @cleanups << cleanup
         when "rows"
@@ -229,6 +250,22 @@ SHIFTER_FLOWS
         end
       end
       nil
+    end
+
+    def lookup(call)
+      pair = @lookups.fetch(call.fetch("declaration")).call(call.fetch("argument"))
+      return unless pair.instance_of?(Array) && pair.size == 2
+      text, found = pair
+      return unless text.instance_of?(String) && (true.equal?(found) || false.equal?(found))
+      [text.dup.freeze, found].freeze
+    end
+
+    def scan_digits(pair)
+      return unless pair.instance_of?(Array) && pair.size == 2
+      text, cursor = pair
+      return unless text.instance_of?(String) && cursor.is_a?(Integer) && cursor.between?(0, text.bytesize)
+      cursor += 1 while cursor < text.bytesize && text.getbyte(cursor).between?(48, 57)
+      cursor
     end
 
     # Consume only explicitly bound data. Missing fields or incorrect key

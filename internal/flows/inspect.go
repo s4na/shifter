@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"unicode/utf8"
 
+	"github.com/s4na/shifter/internal/flows/control"
 	"github.com/s4na/shifter/internal/flows/iteration"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
@@ -50,6 +51,7 @@ type Hook struct {
 }
 
 type Step struct {
+	Lookup *control.Lookup   `json:"lookup,omitempty"`
 	Query  string            `json:"query,omitempty"`
 	Rows   *iteration.Rows   `json:"rows,omitempty"`
 	Range  *iteration.Header `json:"range,omitempty"`
@@ -117,6 +119,7 @@ func reviewed(replies responses.Report) map[string]bool {
 }
 
 type builder struct {
+	operations control.Plan
 	*gohandler.Package
 	h                   gohandler.Handler
 	flow                Flow
@@ -130,10 +133,11 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	if h.Body == nil || pkg.Replaced(h.Body, h.Writer) {
 		return Flow{}, "expected a local handler using its original writer"
 	}
-	if !supported(pkg, h.Body) {
+	operations, ok := control.Inspect(pkg, h)
+	if !ok {
 		return Flow{}, "unsupported jumps, control flow, deferred call or nested function"
 	}
-	b := builder{Package: pkg, h: h, known: known, method: pkg.StableMethod(h)}
+	b := builder{operations: operations, Package: pkg, h: h, known: known, method: pkg.StableMethod(h)}
 	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
 	if wrapped {
 		b.flow.Wrapper = b.hook("around", site.Handler.Pos(), site.Handler.End(), "")
@@ -155,20 +159,6 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 	}
 	b.flow.Steps = steps
 	return b.flow, ""
-}
-
-func supported(pkg *gohandler.Package, body *ast.BlockStmt) bool {
-	ok := true
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.DeferStmt:
-			ok = ok && pkg.LocalCleanup(body, x.Call)
-		case *ast.FuncLit, *ast.GoStmt, *ast.ForStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
-			ok = false
-		}
-		return ok
-	})
-	return ok
 }
 
 func (b *builder) at(pos token.Pos) string {

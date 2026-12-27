@@ -2,6 +2,14 @@
 
 require_relative "check_mutations"
 
+if ARGV.empty? || ARGV.first == "inventory"
+  checks = mutation_checks
+  abort "inventory: rejected complete list" unless complete_inventory?(checks.reverse)
+  abort "inventory: accepted omission" if complete_inventory?(checks.drop(1))
+  abort "inventory: accepted duplicate" if complete_inventory?(checks.drop(1) + [checks.last])
+  exit if ARGV.first == "inventory"
+end
+
 # Exercise the detector against actual go test events, including failures
 # that must never count as evidence of a regression.
 def expect(mutation, expected, label = "#{mutation.test} (#{mutation.after})")

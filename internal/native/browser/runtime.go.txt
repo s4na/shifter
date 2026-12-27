@@ -1,0 +1,110 @@
+package main
+
+import (
+	"mime"
+	"strings"
+)
+
+var htmlEntities = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&#39;")
+
+func viewText(x any) string {
+	switch x.(type) {
+	case nil, string, sym, bool, int64:
+		return htmlEntities.Replace(str(x))
+	}
+	supported(false)
+	return ""
+}
+
+func (c *frame) viewField(x any, name string) any {
+	row, ok := x.(*object)
+	supported(ok && (row.persisted || row.primary != ""))
+	model := c.v.models[row.name]
+	method, _ := c.lookup(row, name)
+	supported(model != nil && method == nil)
+	_, linked := model.links[name]
+	supported(!linked)
+	if name == "id" {
+		name = model.pk
+	}
+	value, loaded := row.attrs.Data[name]
+	supported(loaded)
+	return value
+}
+
+func (c *frame) viewItems(x any) []any {
+	switch items := x.(type) {
+	case *list:
+		return *items
+	case *relation:
+		return *items.records()
+	}
+	supported(false)
+	return nil
+}
+
+func (c *frame) implicitHTML() {
+	v := c.v
+	render := implicitViews[v.controller+"#"+v.action]
+	if render == nil {
+		return
+	}
+	if v.requestedMedia() != "text/html" {
+		v.status = 406
+		return
+	}
+	v.body = render(c)
+	if v.headers.Get("Content-Type") == "" {
+		v.headers.Set("Content-Type", "text/html; charset=utf-8")
+	}
+	v.status = 200
+}
+
+// Respect the same path, query and JSON precedence as controller params.
+func (v *vm) requestedMedia() string {
+	var format any
+	media, _, _ := mime.ParseMediaType(v.req.Header.Get("Content-Type"))
+	if v.parameters != nil || (!v.rawRead && media == "application/json") {
+		format = v.params().fields.Data["format"]
+	} else if path := v.req.PathValue("format"); path != "" {
+		format = path
+	} else {
+		format = v.query().Data["format"]
+	}
+	if format != nil {
+		switch format {
+		case "html":
+			return "text/html"
+		case "json":
+			return "application/json"
+		case "text", "txt":
+			return "text/plain"
+		case "xml":
+			return "application/xml"
+		}
+		return ""
+	}
+	accept := v.req.Header.Get("Accept")
+	if strings.Contains(accept, ",") {
+		for item := range strings.SplitSeq(accept, ",") {
+			if strings.TrimSpace(strings.SplitN(item, ";", 2)[0]) == "*/*" {
+				return "text/html"
+			}
+		}
+		return ""
+	}
+	if accept != "" {
+		var err error
+		accept, _, err = mime.ParseMediaType(accept)
+		if err != nil {
+			return ""
+		}
+	}
+	switch accept {
+	case "", "*/*", "text/html":
+		return "text/html"
+	case "application/json", "text/plain", "application/xml":
+		return accept
+	}
+	return ""
+}

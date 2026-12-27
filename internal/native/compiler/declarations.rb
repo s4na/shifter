@@ -68,6 +68,7 @@ module Declarations
       reject(@types[owner], "unsupported exception construction")
     end
     check_framework_overrides(owner, members)
+    check_base_declarations(owner, members) if lineage(owner).last == self.class::BASE
     model(owner, members) if model?(owner)
     members.each do |node|
       case node
@@ -119,7 +120,7 @@ module Declarations
     when :private, :public, :protected
       reject(node, "expected bare visibility") unless args.empty?
     when :before_action, :skip_before_action
-      reject(node, "expected API controller") unless controller?(owner)
+      reject(node, "expected controller") unless controller?(owner)
       before(owner, node, args.dup)
     when :has_many, :belongs_to
       reject(node, "expected record class") unless model?(owner)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/s4na/shifter/internal/native"
 	"github.com/s4na/shifter/internal/native/compiler"
+	"github.com/s4na/shifter/internal/native/endpoints"
 	"github.com/s4na/shifter/internal/routes/discovery"
 	"github.com/s4na/shifter/internal/routes/router"
 	"github.com/s4na/shifter/internal/source/ruby"
@@ -36,7 +37,8 @@ func (r *Report) rails(dir *os.Root) {
 	} else {
 		r.schema(native.CompileSchema(dir, rules))
 	}
-	actions := [][2]*string{}
+	actions := [][3]*string{}
+	var layouts map[string]bool
 	reg, err := discovery.RailsWithInflections(dir, r.Production, rules)
 	if err != nil {
 		r.problem("routes", "could not read route declarations")
@@ -48,14 +50,15 @@ func (r *Report) rails(dir *os.Root) {
 		if _, err := router.Generate("to-go", reg.Report, false); err != nil {
 			r.problem("router", "router cannot be generated")
 		}
-		_, owners, err := native.Bind(reg, rules)
+		catalog, err := endpoints.Resolve(dir, reg, rules)
 		if err != nil || invalidRules {
 			r.problem("bindings", "could not resolve route bindings")
 		} else {
+			layouts = catalog.Layouts
 			for _, route := range reg.Routes {
-				var pair [2]*string
-				if owner, ok := owners[route.Target]; ok {
-					pair = [2]*string{&route.Target, &owner}
+				var pair [3]*string
+				if owner, ok := catalog.Owners[route.Target]; ok {
+					pair = [3]*string{&route.Target, &owner, &route.Method}
 				}
 				actions = append(actions, pair)
 			}
@@ -67,7 +70,7 @@ func (r *Report) rails(dir *os.Root) {
 		r.pendingRoutes()
 		return
 	}
-	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+reader, []any{files, actions, rules})
+	report, err := ruby.Parse[findings]("diagnostics", compiler.Reader()+reader, []any{files, actions, rules, layouts})
 	if err != nil {
 		r.problem("inspection", "unable to check Ruby declarations")
 		r.pendingRoutes()

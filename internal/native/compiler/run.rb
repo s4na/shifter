@@ -1,7 +1,11 @@
 begin
-  files, actions, rules = JSON.parse(STDIN.read)
+  files, actions, rules, methods, views = JSON.parse(STDIN.read)
   StaticInflections.read(rules) unless rules.empty?
-  puts JSON.generate(APICompiler.new.compile(files || {}, actions))
+  compiler = APICompiler.new
+  compiler.request_methods = methods
+  compiler.available_views = views
+  source = compiler.compile(files || {}, actions)
+  puts JSON.generate(source: source, views: compiler.used_views)
 rescue Unsupported => error
   abort error.message
 end

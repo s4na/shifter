@@ -5,8 +5,10 @@ class APICompiler
   include Declarations
   include APIScope
   include ControllerConcerns
+  include BaseControllers
 
   API = "ActionController::API"
+  BASE = "ActionController::Base"
   RECORD = "ActiveRecord::Base"
   LIBRARIES = %w[digest net/http json uri redis active_support/concern
                  active_support/core_ext/module/attribute_accessors_per_thread].freeze
@@ -99,6 +101,7 @@ class APICompiler
     method, visible = lookup(owner, static, key)
     reject(node, "missing or inaccessible method") if !method || (public_only && !visible)
     MethodParameters.new(method.parameters).check(node, arity)
+    method
   end
 
   def check_selector(node, key, arity)
@@ -282,7 +285,7 @@ class APICompiler
       statements(node.body).each { |member| collect(member, "#{owner}::") }
       return
     end
-    if @types.key?(owner) || @values.key?(owner) || BUILTINS.include?(owner) || owner == API || owner == "Module"
+    if @types.key?(owner) || @values.key?(owner) || BUILTINS.include?(owner) || [API, BASE, "Module"].include?(owner)
       reject(node, "duplicate or reserved class")
     end
     parent = klass ? (node.superclass ? constant_name(node.superclass) : "") : "Module"
@@ -324,7 +327,8 @@ class APICompiler
       result << owner
       owner = @parents.fetch(owner)
     end
-    unless ["", "Module", API, RECORD, "StandardError"].include?(owner) || (@scoped && FRAMEWORK.include?(owner))
+    unless ["", "Module", API, RECORD, "StandardError"].include?(owner) ||
+        (@scoped && (owner == BASE || FRAMEWORK.include?(owner)))
       reject(@types[result.last], "unresolved parent") unless result.empty?
     end
     result << owner
@@ -335,7 +339,7 @@ class APICompiler
   end
 
   def controller?(owner)
-    @types.key?(owner) && lineage(owner).last == API
+    @types.key?(owner) && [API, BASE].include?(lineage(owner).last)
   end
 
   def lookup(owner, static, key)
@@ -355,7 +359,8 @@ class APICompiler
     unless !key.empty? && controller?(owner) && ActiveSupport::Inflector.camelize(path) + "Controller" == owner
       reject(nil, "expected a controller action")
     end
-    check_method(owner, false, key, @types[owner], 0, true)
+    method = check_method(owner, false, key, @types[owner], 0, true)
+    check_base_action(binding, owner, method) if lineage(owner).last == BASE
     @filters.each_key do |base, callback|
       check_method(owner, false, callback, @types[owner], 0) if lineage(owner).include?(base)
     end

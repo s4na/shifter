@@ -301,3 +301,59 @@ end`,
 		blocked(t, "to-rails", root, "source")
 	})
 }
+
+func TestAuditBaseReadAndWriteShareAnAction(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "spindles", to: "spindles#index"
+  post "spindles", to: "spindles#index"
+end`,
+		"app/spindles_controller.rb": `class SpindlesController < ActionController::Base
+  def index
+    render plain: "read"
+  end
+end`,
+	})
+	r, _ := inspect(t, "to-go", root)
+	if r.Result != "blocked" || r.Routes != 2 || !slices.Equal(r.Blocked, []int{2}) || len(r.Pending) != 0 {
+		t.Fatalf("expected only the unsafe method to be blocked: %+v", r)
+	}
+}
+
+func TestAuditBrowserWriteWithUnresolvedConcern(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "spindles", to: "spindles#index"
+  post "spindles", to: "spindles#create"
+end`,
+		"app/spindles_controller.rb": `class SpindlesController < ActionController::Base
+  include Pending
+end
+module Pending
+  extend ActiveSupport::Concern
+  include MissingConcern
+end`,
+	})
+	r, _ := blocked(t, "to-go", root, "action")
+	if !slices.Equal(r.Blocked, []int{2}) || !slices.Equal(r.Pending, []int{1}) {
+		t.Fatalf("expected blocked writes and unchecked reads: %+v", r)
+	}
+}
+
+func TestAuditDistinguishesMissingViews(t *testing.T) {
+	root := input(t, map[string]string{
+		"config/routes.rb": `Rails.application.routes.draw do
+  get "spindles", to: "spindles#index"
+  get "other", to: "spindles#other"
+end`,
+		"app/spindles_controller.rb": `class SpindlesController < ActionController::Base
+  def index; end
+  def other; end
+end`,
+		"app/views/spindles/index.html.erb": "<p>ok</p>",
+	})
+	r, _ := blocked(t, "to-go", root, "action")
+	if !slices.Equal(r.Blocked, []int{2}) || len(r.Pending) != 0 {
+		t.Fatalf("expected only the missing view to block generation: %+v", r)
+	}
+}

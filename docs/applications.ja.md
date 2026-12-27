@@ -63,6 +63,33 @@ SQL や応答に機密情報が含まれる可能性があるため、生成物�
   不正なパス、アプリ全体の設定やミドルウェア、DB エラーの詳細も異なる場合があります。
   変換後は生成物をレビューし、隔離したテストデータで HTTP 応答やアクセス制御を確認してください。
 
+## Rails 標準のヘルスチェックを確認する
+
+`rails/health#show` に向けた固定パスの GET は、レポートに `rails_health` として表示されます。
+省略可能な拡張子と `format: false` に対応します。ルートの既定値には `format` の `html` と `json` だけを指定できます。
+Rails が提供するアクションなので、Shifter は `Gemfile.lock` で `railties` と `actionpack` が同じ版かを確認します。
+動作を確認したのは RubyGems の Rails 8.1.4.1 です。[Rails 8.2.0.alpha の 2 リビジョン](../internal/app/railsinput/health.go)も入力として受け付けますが、こちらはソースの確認に限ります。
+古い 8.1 系では `Vary` ヘッダーが異なることがあります。
+
+Rails 8.1.4.1 を用意し、リポジトリ直下で次を実行します。
+
+```sh
+go test -count=1 -run '^TestRailsHealthRoundTrip$' ./internal/app
+```
+
+`ok` と表示されれば成功です。テストは時刻を固定し、検証用の Rails アプリ、生成した Go サーバー、復元した Rails アプリで 14 件のステータス、本文、`Content-Type`、`Vary` を比較します。
+さらに Go が未対応の 5 件に **501** を返すことを確認します。
+
+- 本文のない GET または HEAD を送ります。拡張子、ルートの既定値、クエリの単一の `format`、`Accept` の順で応答の形式を決めます。
+  `Accept` が未指定か、`*/*` または `text/html` なら緑色の HTML を返します。
+  `application/json` なら、`status` が `up` で UTC の時刻を秒単位で含む JSON を返します。
+  HEAD では本文を省きます。`Accept: text/plain` の場合、標準のエラー応答では **406** になります。
+- `Accept` で形式を決める際、複数の形式や優先度の指定、`X-Requested-With` があると Go は **501** を返します。
+  未対応の形式も拒否します。復元先は Rails を直接呼ぶため、応答が異なる場合があります。
+- 標準設定で起動済みのアプリが対象です。Shifter は `app`、`config`、`lib` 以下の Ruby ファイルと `Gemfile`、`config.ru` を読み、コントローラー、応答形式、タイムゾーンの変更を示す記述を探します。
+  実行時の変更、ミドルウェア、認可、条件付きリクエストは別途確認してください。
+  起動失敗や例外時に Rails が返す **500** は Go で再現しません。DB や外部サービスの稼働状況も調べません。
+
 ## レコードを作成・更新・削除する
 
 [書き込みのデモ](../demo/writes/app/controllers/bulbs_controller.rb)には 6 つのルートがあります。

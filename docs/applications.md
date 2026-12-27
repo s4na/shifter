@@ -71,6 +71,44 @@ contain sensitive data.
   Review the generated files and check responses and access controls on isolated
   test data before use.
 
+## Check the standard Rails health action
+
+Shifter reports a fixed GET route to `rails/health#show` as `rails_health`.
+It accepts an optional extension or `format: false`. The only supported
+route default is `format` set to `html` or `json`. The action comes from
+Rails, so Shifter checks `Gemfile.lock` for matching `railties` and
+`actionpack` versions. The test uses Rails 8.1.4.1 from RubyGems. The reader also
+accepts two [Rails 8.2.0.alpha revisions](../internal/app/railsinput/health.go)
+checked by source inspection only. Earlier 8.1 versions can send different
+`Vary` headers.
+
+Use Rails 8.1.4.1 and run this test from the repository root.
+
+```sh
+go test -count=1 -run '^TestRailsHealthRoundTrip$' ./internal/app
+```
+
+Expect `ok`. The test fixes the clock and compares the status, body,
+`Content-Type` and `Vary` of 14 requests in a synthetic Rails app, the
+generated Go server and the restored Rails app. It also checks five requests
+that Go rejects with **501**.
+
+- Send GET or HEAD without a body. The extension takes priority over the
+  route default, then a single `format` query value, then `Accept`.
+  An absent `Accept`, `*/*` or `text/html` selects a green HTML page.
+  `application/json` selects JSON with `status` set to `up` and a UTC
+  timestamp to the second. HEAD omits the body. `Accept: text/plain`
+  gives **406** with the standard error response.
+- During negotiation Go returns **501** for mixed or weighted media types
+  and requests with `X-Requested-With`. It also rejects unsupported formats.
+  The restored app calls Rails directly and can respond differently.
+- This assumes a running app with standard settings. Shifter checks Ruby
+  files under `app`, `config` and `lib`, plus `Gemfile` and `config.ru`,
+  for signs of controller, format or time zone changes. Review dynamic
+  patches, middleware, authorization and conditional requests separately.
+  Go does not reproduce boot failures or the Rails **500** response on
+  exceptions. This action checks neither the database nor other services.
+
 ## Create, update and delete records
 
 The [write demo](../demo/writes/app/controllers/bulbs_controller.rb) has six

@@ -21,7 +21,7 @@ func TestDirectRenderCallsKeepBindingsLocal(t *testing.T) {
   def card; render plain: params[:id]; end
   private
   def tag(printed)
-    record
+    logger.printed
     render json: { printed: }
   end
 end`, pending...)

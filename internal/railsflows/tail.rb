@@ -37,7 +37,11 @@ class ActionTail
   end
 
   def references?(node, name)
-    (node.respond_to?(:name) && node.name == name) ||
-      node.compact_child_nodes.any? { |child| references?(child, name) }
+    case node
+    when Prism::LocalVariableReadNode, Prism::LocalVariableTargetNode, Prism::LocalVariableWriteNode,
+        Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOrWriteNode
+      return true if node.name == name
+    end
+    node.compact_child_nodes.any? { |child| references?(child, name) }
   end
 end

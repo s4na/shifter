@@ -56,8 +56,8 @@ class Function
     code
   end
 
-  def slot(node, depth = 0)
-    @scopes.fetch(-1 - depth).fetch(node.name) { reject(node, "unresolved local variable") }
+  def slot(node, depth = 0, name: node.name)
+    @scopes.fetch(-1 - depth).fetch(name) { reject(node, "unresolved local variable") }
   end
 
   def local(node)
@@ -103,17 +103,29 @@ class Function
       @context.check_selector(node, method, 0)
       return "func(args ...any) any { if len(args) == 0 {raise(\"ArgumentError\")}; return c.send(arg(args,0),#{quote(method)},args[1:],nil) }"
     end
-    params = node.parameters if node.is_a?(Prism::BlockNode)
-    unless node.is_a?(Prism::BlockNode) && (!params || params.is_a?(Prism::BlockParametersNode))
-      reject(node, "unsupported block parameters")
-    end
-    parameters = MethodParameters.new(params&.parameters)
-    reject(node, "unsupported block parameters") unless parameters.optional.empty? && parameters.keywords.empty?
-    required = parameters.required
+    reject(node, "unsupported block") unless node.is_a?(Prism::BlockNode)
+    parameters = block_parameters(node.parameters)
     capture("func(args ...any) any", node.locals) do
-      line "args = unpack(args)" if required.size > 1
-      required.each_with_index { |param, i| line "#{slot(param)} = arg(args, #{i})" }
+      line "args = unpack(args)" if parameters.size > 1
+      parameters.each_with_index { |name, i| line "#{slot(node, name: name)} = arg(args, #{i})" }
       sequence(node.body, "return ")
+    end
+  end
+
+  def block_parameters(params)
+    case params&.type
+    when nil then []
+    when :numbered_parameters_node
+      (1..params.maximum).map { |i| :"_#{i}" }
+    when :it_parameters_node
+      # Prism can parse it even when the host Ruby treats it as a call.
+      reject(params, "implicit it requires Ruby 3.4") if RUBY_VERSION.start_with?("3.3.")
+      [] # ItLocalVariableReadNode reads args[0] without a local slot.
+    when :block_parameters_node
+      parameters = MethodParameters.new(params.parameters)
+      reject(params, "unsupported block parameters") unless parameters.optional.empty? && parameters.keywords.empty?
+      parameters.required.map(&:name)
+    else reject(params, "unsupported block parameters")
     end
   end
 

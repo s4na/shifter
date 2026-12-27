@@ -4,7 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/s4na/shifter/internal/native/compiler"
 )
 
 // Observe the arguments and side effects through both HTTP implementations.
@@ -108,4 +111,38 @@ func TestArguments(t *testing.T) {
 out = Rack::MockRequest.new(MarksController.action(:show)).get("/marks")
 abort "unexpected response: #{out.status} #{out.body.inspect}" unless out.status == 200 && out.body == File.read("expected.json")
 `))
+}
+
+func TestNativeNumberedBlockParameters(t *testing.T) {
+	const source = `class MarksController < ActionController::API
+  def show
+    pairs = [[1, 2], [3], nil]
+    offset = 5
+    render json: [pairs.map { _1 }, pairs.map { [_2, _1] }, [1, 2].map { _1 + offset }]
+  end
+end
+`
+	checkArgumentResponse(t, source, `[[[1,2],[3],null],[[2,1],[null,3],[null,null]],[6,7]]`)
+}
+
+func TestNativeImplicitIt(t *testing.T) {
+	const source = `class MarksController < ActionController::API
+  def show
+    rows = [[1, 2], [3]].map { it.map { it + 1 } }
+    it = 5
+    render json: [rows, [1, 2].map { it }]
+  end
+end
+`
+	version, err := exec.CommandContext(t.Context(), "ruby", "-e", "print RUBY_VERSION").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(string(version), "3.3.") {
+		if got, err := compiler.Compile(map[string]string{"marks.rb": source}); err == nil || got != "" {
+			t.Fatal("Ruby 3.3 treats implicit it as a method call")
+		}
+		return
+	}
+	checkArgumentResponse(t, source, `[[[2,3],[4]],[5,5]]`)
 }

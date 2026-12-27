@@ -109,6 +109,7 @@ module Expressions
   end
 
   def expression(node)
+    return "arg(args, 0)" if node&.type == :it_local_variable_read_node
     case node
     when nil, Prism::NilNode then "any(nil)"
     when Prism::TrueNode then "true"

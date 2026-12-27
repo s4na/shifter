@@ -14,6 +14,7 @@ Go と Ruby があれば、[最初の計算](../README.ja.md#まず試してみ�
 | 計算を書き直して元の言語に戻す | [Go と Ruby の関数](functions.ja.md) |
 | 条件の境界で応答を比べる | [GET API と Equivalence](http.ja.md) |
 | Go や Rails のサーバーを生成する | [アプリの変換](applications.ja.md) |
+| サーバーとライブラリをまとめて生成する | [アプリの部分移植](projects.ja.md) |
 | 自分で書いた HTTP ハンドラーをつなぐ | [ルート](routes.ja.md) |
 | JSON の入力項目を絞り込む | [Rails の入力フィルター](parameters.ja.md) |
 | 関連先の行を取得する | [Rails の関連](associations.ja.md) |

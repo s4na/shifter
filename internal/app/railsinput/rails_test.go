@@ -12,6 +12,7 @@ import (
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/router"
 )
 
 func railsActionFiles(t *testing.T, files map[string]string) string {
@@ -81,7 +82,7 @@ end`,
   end
 end`,
 	})
-	registered, err := routes.Inspect("to-go", root)
+	registered, err := router.Inspect("to-go", root, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,9 +1,13 @@
-// Package routes reads application route declarations without loading applications.
+// Package routes defines the shared route contract and portable path grammar.
 package routes
 
 import (
+	"fmt"
+	"io/fs"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Default keeps the Ruby value type for a return trip. Go path parameters
@@ -16,9 +20,9 @@ type Default struct {
 // Keep path semantics with the registration across round trips. Older
 // manifests omit the field and must regenerate exactly their original code.
 const (
-	railsFormat   = "rails"
-	railsNoFormat = "rails-no-format"
-	goSegment     = "go"
+	RailsFormat   = "rails"
+	RailsNoFormat = "rails-no-format"
+	GoSegment     = "go"
 )
 
 // Route identifies a dispatch target, not a translation of its implementation.
@@ -46,6 +50,13 @@ type Report struct {
 	Issues []Issue `json:"issues"`
 }
 
+// Registry keeps outbound Rails helpers out of the inbound router manifest.
+// Only partial application plans need them, never router round trips.
+type Registry struct {
+	Report
+	NamedPaths map[string]string `json:"named_paths,omitempty"`
+}
+
 var (
 	extensionName = regexp.MustCompile("^[A-Za-z0-9_]+$")
 	defaultName   = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -55,25 +66,25 @@ var (
 	variable      = regexp.MustCompile("^[:*][a-zA-Z_][a-zA-Z0-9_]*$")
 )
 
-// Check the common grammar before handing paths to a second router. In
+// Portable checks the common grammar before handing paths to a second router. In
 // particular, a literal in Go must not become a Rails optional segment.
-func portable(r Route) bool {
+func (r Route) Portable() bool {
 	if !verb.MatchString(r.Method) || !strings.HasPrefix(r.Path, "/") || r.Target == "" {
 		return false
 	}
-	if r.Extension != "" && (r.PathStyle != railsFormat || !extensionName.MatchString(r.Extension)) {
+	if r.Extension != "" && (r.PathStyle != RailsFormat || !extensionName.MatchString(r.Extension)) {
 		return false
 	}
 	switch r.PathStyle {
-	case "", railsFormat, railsNoFormat, goSegment:
+	case "", RailsFormat, RailsNoFormat, GoSegment:
 	default:
 		return false
 	}
 	if r.Path == "/" {
-		return r.PathStyle != railsFormat
+		return r.PathStyle != RailsFormat
 	}
-	rails := r.PathStyle == railsFormat || r.PathStyle == railsNoFormat
-	seen := map[string]bool{"format": r.PathStyle == railsFormat, "controller": rails, "action": rails}
+	rails := r.PathStyle == RailsFormat || r.PathStyle == RailsNoFormat
+	seen := map[string]bool{"format": r.PathStyle == RailsFormat, "controller": rails, "action": rails}
 	parts := strings.Split(r.Path[1:], "/")
 	for i, part := range parts {
 		if literal.MatchString(part) && part != "." && part != ".." {
@@ -88,4 +99,35 @@ func portable(r Route) bool {
 		seen[part[1:]] = true
 	}
 	return true
+}
+
+// ValidText accepts nonempty UTF-8 text without control characters.
+func ValidText(s string) bool {
+	return strings.TrimSpace(s) != "" && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+func validLocation(file string, line int) bool {
+	return line > 0 && ValidText(file) && fs.ValidPath(file) && !strings.ContainsAny(file, "\\:") &&
+		(file == "config/routes.rb" || !strings.Contains(file, "/") && strings.HasSuffix(file, ".go"))
+}
+
+// Validate checks the route grammar, defaults and source locations before generation.
+func (report Report) Validate() error {
+	for _, r := range report.Routes {
+		if !r.Portable() || !ValidText(r.Target) || r.Action != "" && !ValidText(r.Action) || !validLocation(r.File, r.Line) {
+			return fmt.Errorf("ルートまたは宣言位置が不正です")
+		}
+		for key, d := range r.Defaults {
+			if key == "controller" || key == "action" || !defaultName.MatchString(key) ||
+				!ValidText(d.Value) || d.Symbol && !defaultName.MatchString(d.Value) {
+				return fmt.Errorf("ルートの既定値が不正です")
+			}
+		}
+	}
+	for _, issue := range report.Issues {
+		if !ValidText(issue.Reason) || !validLocation(issue.File, issue.Line) {
+			return fmt.Errorf("未対応箇所の記録が不正です")
+		}
+	}
+	return nil
 }

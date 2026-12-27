@@ -1,4 +1,5 @@
-package routes
+// Package router converts source registrations and verifies generated routers.
+package router
 
 import (
 	"bytes"
@@ -11,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 //go:embed router.go.txt
@@ -30,39 +34,39 @@ type routerFeatures struct {
 	Styles, Actions, Prefixes, Extensions bool
 }
 
-func Inspect(direction, root string) (Report, error) {
+// Inspect selects either explicit table discovery or a reversible route registry.
+func Inspect(direction, root, table string) (routes.Report, error) {
+	if table != "" {
+		if direction != "to-rails" {
+			return routes.Report{}, fmt.Errorf("route tables require Go input")
+		}
+		return discovery.GoTable(root, table)
+	}
 	registry, err := InspectRegistry(direction, root)
 	return registry.Report, err
 }
 
-// Registry keeps outbound Rails helpers out of the inbound router manifest.
-// Only partial application plans need them, never router round trips.
-type Registry struct {
-	Report
-	NamedPaths map[string]string `json:"named_paths,omitempty"`
-}
-
-func InspectRegistry(direction, root string) (Registry, error) {
+func InspectRegistry(direction, root string) (routes.Registry, error) {
 	if direction != "to-go" && direction != "to-rails" {
-		return Registry{}, fmt.Errorf("to-go または to-rails を指定してください")
+		return routes.Registry{}, fmt.Errorf("to-go または to-rails を指定してください")
 	}
 	prev, generated, err := generatedRoutes(direction, root)
 	if generated || err != nil {
-		return Registry{Report: prev}, err
+		return routes.Registry{Report: prev}, err
 	}
-	var source Registry
+	var source routes.Registry
 	if direction == "to-go" {
-		source, err = railsRegistry(root)
+		source, err = discovery.Rails(root)
 	} else {
-		source.Report, err = Go(root)
+		source.Report, err = discovery.Go(root)
 	}
 	if err != nil {
-		return Registry{}, err
+		return routes.Registry{}, err
 	}
-	out := Registry{Report: Report{Routes: []Route{}, Issues: append([]Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths}
+	out := routes.Registry{Report: routes.Report{Routes: []routes.Route{}, Issues: append([]routes.Issue{}, source.Issues...)}, NamedPaths: source.NamedPaths}
 	for _, r := range source.Routes {
-		if !portable(r) {
-			out.Issues = append(out.Issues, Issue{File: r.File, Line: r.Line, Reason: "unsupported method or path for target router"})
+		if !r.Portable() {
+			out.Issues = append(out.Issues, routes.Issue{File: r.File, Line: r.Line, Reason: "unsupported method or path for target router"})
 			continue
 		}
 		out.Routes = append(out.Routes, r)
@@ -70,18 +74,18 @@ func InspectRegistry(direction, root string) (Registry, error) {
 	return out, nil
 }
 
-func Generate(direction string, report Report, partial bool) (map[string][]byte, error) {
+func Generate(direction string, report routes.Report, partial bool) (map[string][]byte, error) {
 	if len(report.Routes) == 0 {
 		return nil, fmt.Errorf("変換できるルートがありません")
 	}
 	if len(report.Issues) > 0 && !partial {
 		return nil, fmt.Errorf("未対応の宣言が %d 件あります。出力先を省略して内容を確認してください", len(report.Issues))
 	}
-	if err := validateReport(report); err != nil {
+	if err := report.Validate(); err != nil {
 		return nil, err
 	}
 	if report.Issues == nil {
-		report.Issues = []Issue{}
+		report.Issues = []routes.Issue{}
 	}
 	manifest, err := json.MarshalIndent(routeManifest{routerFormat, report}, "", "  ")
 	if err != nil {
@@ -111,14 +115,14 @@ func Generate(direction string, report Report, partial bool) (map[string][]byte,
 
 // Emit literal registrations so the destination can be inspected with ordinary
 // language tooling. The JSON report is for review and is never loaded at boot.
-func emitGoRoutes(routes []Route) ([]byte, error) {
+func emitGoRoutes(entries []routes.Route) ([]byte, error) {
 	var out strings.Builder
 	var useDefaults bool
 	options := routerFeatures{
-		Styles:     slices.ContainsFunc(routes, func(r Route) bool { return r.PathStyle != "" }),
-		Extensions: slices.ContainsFunc(routes, func(r Route) bool { return r.Extension != "" }),
+		Styles:     slices.ContainsFunc(entries, func(r routes.Route) bool { return r.PathStyle != "" }),
+		Extensions: slices.ContainsFunc(entries, func(r routes.Route) bool { return r.Extension != "" }),
 	}
-	for _, r := range routes {
+	for _, r := range entries {
 		parts := strings.Split(r.Path, "/")
 		for i, p := range parts {
 			if prefix, key, found := strings.Cut(p, ":"); found {
@@ -175,18 +179,18 @@ func rubyString(s string) string {
 	return strings.ReplaceAll(string(data), "#", "\\#")
 }
 
-func railsSource(routes []Route) ([]byte, error) {
+func railsSource(entries []routes.Route) ([]byte, error) {
 	var out strings.Builder
-	actions := slices.ContainsFunc(routes, func(r Route) bool { return r.Action != "" })
+	actions := slices.ContainsFunc(entries, func(r routes.Route) bool { return r.Action != "" })
 	if err := railsRouter.Execute(&out, actions); err != nil {
 		return nil, err
 	}
-	for _, r := range routes {
+	for _, r := range entries {
 		verb := strings.ToLower(r.Method)
 		via := ""
 		// The options shorthand disables the optional suffix. The match
 		// macro preserves it when the source explicitly registered OPTIONS.
-		if verb == "head" || verb == "options" && r.PathStyle == railsFormat {
+		if verb == "head" || verb == "options" && r.PathStyle == routes.RailsFormat {
 			verb, via = "match", ", via: :"+verb
 		}
 		extra := ""
@@ -196,7 +200,7 @@ func railsSource(routes []Route) ([]byte, error) {
 		fmt.Fprintf(&out, "  %s %s%s, to: bind.call(%s, %s, %s, %s, %d%s)",
 			verb, rubyString(r.Path), via, rubyString(r.Method),
 			rubyString(r.Path), rubyString(r.Target), rubyString(r.File), r.Line, extra)
-		if r.PathStyle != railsFormat {
+		if r.PathStyle != routes.RailsFormat {
 			out.WriteString(", format: false")
 		}
 		if len(r.Defaults) > 0 {
@@ -217,7 +221,7 @@ func railsSource(routes []Route) ([]byte, error) {
 			constraints = append(constraints, "format: "+rubyString(r.Extension))
 		}
 		for _, part := range strings.Split(r.Path, "/") {
-			if (r.PathStyle == "" || r.PathStyle == goSegment) && strings.HasPrefix(part, ":") {
+			if (r.PathStyle == "" || r.PathStyle == routes.GoSegment) && strings.HasPrefix(part, ":") {
 				constraints = append(constraints, part[1:]+": %r{[^/]+}")
 			}
 		}

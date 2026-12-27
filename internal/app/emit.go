@@ -9,6 +9,7 @@ import (
 	"github.com/s4na/shifter/internal/app/goserver"
 	"github.com/s4na/shifter/internal/app/railsserver"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/router"
 )
 
 // The generated application uses literal bindings and statements. The plan
@@ -34,7 +35,7 @@ func generate(direction string, p Plan, partial, project bool) (map[string][]byt
 	if err != nil {
 		return nil, err
 	}
-	router, err := routes.Generate(direction, routes.Report{Routes: bindings}, false)
+	output, err := router.Generate(direction, routes.Report{Routes: bindings}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -50,12 +51,12 @@ func generate(direction string, p Plan, partial, project bool) (map[string][]byt
 	var server map[string][]byte
 	switch direction {
 	case "to-go":
-		files["shifted/router.go"] = router["router.go"]
-		files["shifted/routes.json"] = router["routes.json"]
+		files["shifted/router.go"] = output["router.go"]
+		files["shifted/routes.json"] = output["routes.json"]
 		server, err = goserver.Render(p.Endpoints, options)
 	case "to-rails":
-		files["config/routes.rb"] = router["config/routes.rb"]
-		files["routes.json"] = router["routes.json"]
+		files["config/routes.rb"] = output["config/routes.rb"]
+		files["routes.json"] = output["routes.json"]
 		server, err = railsserver.Render(p.Endpoints, options)
 	default:
 		return nil, fmt.Errorf("unsupported application target")

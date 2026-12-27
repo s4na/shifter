@@ -1,4 +1,4 @@
-package routes
+package router
 
 import (
 	"os"
@@ -30,7 +30,7 @@ func Register(m *http.ServeMux) { m.HandleFunc("GET /keys/{id}", show) }
 func show(http.ResponseWriter, *http.Request) {}
 `)})
 	convert := func(direction, src string) string {
-		report, err := Inspect(direction, src)
+		report, err := Inspect(direction, src, "")
 		if err != nil || len(report.Issues) > 0 {
 			t.Fatal(err, report)
 		}

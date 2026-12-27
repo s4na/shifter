@@ -9,7 +9,7 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goinput"
-	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/routes/discovery"
 )
 
 func checked(t *testing.T, source string) endpoint.Report {
@@ -18,7 +18,7 @@ func checked(t *testing.T, source string) endpoint.Report {
 	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := routes.Go(root)
+	r, err := discovery.Go(root)
 	if err != nil || len(r.Routes) != 1 {
 		t.Fatal(r, err)
 	}

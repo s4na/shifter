@@ -148,7 +148,7 @@ func dictCall(d *dict, name string, args []any, b block) (any, bool) {
 
 // Blocks may append to the receiver. Read its current length and backing
 // slice at each iteration, including after an append reallocates the slice.
-func listCall(values *list, name string, args []any, b block) (any, bool) {
+func (c *frame) listCall(values *list, name string, args []any, b block) (any, bool) {
 	key := arg(args, 0)
 	switch name {
 	case "[]", "fetch":
@@ -172,7 +172,7 @@ func listCall(values *list, name string, args []any, b block) (any, bool) {
 		}
 		for i := 0; i < len(*values); i++ {
 			x := (*values)[i]
-			if name == "include?" && valueEqual(x, key, 0) {
+			if name == "include?" && c.equalMember(x, key, 0) {
 				return true, true
 			}
 			if name == "any?" {

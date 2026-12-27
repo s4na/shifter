@@ -222,9 +222,39 @@ func TestRecordEquality(t *testing.T) {
 	if c.send(a, "==", []any{other}, nil) != true || c.send(array(a), "include?", []any{other}, nil) != true {
 		t.Fatal("same record")
 	}
-	if valueEqual(a, find("Tint", "b"), 0) || valueEqual(a, find("Shade", "a"), 0) {
+	if c.valueEqual(a, find("Tint", "b"), 0) || c.valueEqual(a, find("Shade", "a"), 0) {
 		t.Fatal("different record")
 	}
+}
+
+func TestCollectionEquality(t *testing.T) {
+	v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+	c := &frame{v: v}
+	v.define("Marker", "")
+	first := &object{name: "Marker", attrs: hash()}
+	second := &object{name: "Marker", attrs: hash()}
+	calls := 0
+	v.method("Marker", "==", false, true, func(f *frame, args []any) any {
+		calls++
+		if f.self != first || arg(args, 0) != second {
+			raise("ArgumentError")
+		}
+		return int64(0)
+	})
+	contains := func(a, b any) any { return c.send(array(a), "include?", []any{b}, nil) }
+	if contains(first, first) != true || calls != 0 {
+		t.Fatal("identity must skip the comparator")
+	}
+	if contains(first, second) != true || contains(hash("k", array(first)), hash("k", array(second))) != true ||
+		c.send(first, "!=", []any{second}, nil) != false || calls != 3 {
+		t.Fatal("comparator truth or invocation count")
+	}
+	defer func() {
+		if err := recover(); err != failure("ArgumentError") || calls != 4 {
+			t.Fatal("expected comparator error")
+		}
+	}()
+	contains(second, first)
 }
 
 func TestPostMediaType(t *testing.T) {

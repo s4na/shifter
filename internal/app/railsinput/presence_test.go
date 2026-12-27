@@ -179,6 +179,8 @@ func TestPresenceRejectsUnknownEffects(t *testing.T) {
 	}
 	add("customized", "POST", create, validation, field)
 	files["app/models/custom_validator.rb"] = "class CustomizedItem::PresenceValidator; end"
+	add("alternative", "POST", create, validation, field)
+	files["app/models/other_validator.rb"] = "module AlternativeItem::PresenceValidator; end"
 	add("number", "POST", create, validation, `integer "title"`)
 	add("defaulted", "POST", create, validation, field+`, default: "seed"`)
 	add("bypass", "PATCH", `row = Item.find(params[:id]); row.update!(permitted); render json: row`, validation, field)

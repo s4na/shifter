@@ -184,13 +184,13 @@ class Declarations
 
   private
 
-  # Rails resolves the validator constant on the model. A class in a
+  # Rails resolves the validator constant on the model. A declaration in a
   # second file can replace the built-in validator without reopening the model.
   def verify_presence_validator(model, parent)
     owners = [model, parent, "ActiveRecord::Base", "ActiveRecord::Validations", "ActiveModel::Validations"]
     owners.each do |owner|
       key = "#{owner}::PresenceValidator"
-      if @classes.key?(key) || @reopened.key?(key)
+      if declared?(key)
         raise Unsupported, "overridden presence validator"
       end
     end

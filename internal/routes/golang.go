@@ -105,6 +105,7 @@ func (g *goScan) scan(files []*ast.File) {
 	g.helpers = map[types.Object]*ast.FuncDecl{}
 	callers := map[types.Object][]*ast.FuncDecl{}
 	var funcs, queue []*ast.FuncDecl
+	var references []*ast.Ident
 	direct := map[ast.Expr]bool{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -114,6 +115,10 @@ func (g *goScan) scan(files []*ast.File) {
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch v := n.(type) {
+				case *ast.Ident:
+					if _, ok := g.info.Uses[v].(*types.Func); ok && !direct[v] {
+						references = append(references, v)
+					}
 				case *ast.SelectorExpr:
 					if (v.Sel.Name == "HandleFunc" || v.Sel.Name == "Handle") && !direct[v] {
 						g.issue(v, "indirect registration method")
@@ -140,6 +145,7 @@ func (g *goScan) scan(files []*ast.File) {
 							queue = append(queue, fn)
 						}
 					} else if obj := g.called(v); obj != nil && fn != nil {
+						direct[calleeID(v)] = true
 						callers[obj] = append(callers[obj], fn)
 					}
 				}
@@ -160,10 +166,20 @@ func (g *goScan) scan(files []*ast.File) {
 			queue = append(queue, callers[obj]...)
 		}
 	}
+	// A function used as a value may run only under a condition that is
+	// invisible at its declaration. Keep explicit calls, but never promote
+	// an indirectly referenced helper to an unconditional entry point.
+	indirect := map[*ast.FuncDecl]bool{}
+	for _, id := range references {
+		if fn := g.helpers[g.info.Uses[id].(*types.Func).Origin()]; fn != nil {
+			g.issue(id, "indirect reference to registration helper")
+			indirect[fn] = true
+		}
+	}
 	var roots int
 	for _, fn := range funcs {
 		obj := g.info.Defs[fn.Name]
-		if g.helpers[obj] != nil && len(callers[obj]) == 0 {
+		if g.helpers[obj] != nil && len(callers[obj]) == 0 && !indirect[fn] {
 			roots++
 			if roots == 2 {
 				g.issue(fn, "independent registration functions; order between them is unknown")
@@ -173,7 +189,7 @@ func (g *goScan) scan(files []*ast.File) {
 	}
 	for _, fn := range funcs {
 		if g.helpers[g.info.Defs[fn.Name]] != nil {
-			if _, seen := g.active[fn]; !seen {
+			if _, seen := g.active[fn]; !seen && !indirect[fn] {
 				g.issue(fn, "unresolved registration call chain")
 			}
 		}
@@ -185,14 +201,22 @@ func registration(c *ast.CallExpr) bool {
 	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
 }
 
-func (g *goScan) called(c *ast.CallExpr) types.Object {
+func calleeID(c *ast.CallExpr) *ast.Ident {
 	switch f := ast.Unparen(c.Fun).(type) {
 	case *ast.Ident:
-		return g.info.Uses[f]
+		return f
 	case *ast.SelectorExpr:
-		return g.info.Uses[f.Sel]
+		return f.Sel
 	}
 	return nil
+}
+
+func (g *goScan) called(c *ast.CallExpr) types.Object {
+	obj := g.info.Uses[calleeID(c)]
+	if f, ok := obj.(*types.Func); ok {
+		return f.Origin()
+	}
+	return obj
 }
 
 // With external types unresolved, even a selector through a different

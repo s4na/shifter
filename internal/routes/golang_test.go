@@ -234,3 +234,49 @@ func add(m *Mux,path string){m.HandleFunc("GET "+path,page)}`, true},
 		})
 	}
 }
+
+func TestIndirectRegistrationHelpers(t *testing.T) {
+	for _, tc := range []struct{ name, helper, caller string }{
+		{"conditional alias", "func install()", "func setup() { f := install; if enabled { f() } }"},
+		{"package variable", "func install()", "var f = install"},
+		{"argument", "func install()", "func setup() { schedule(install) }"},
+		{"method value", "func (s *Site) install()", "func setup(s *Site) { f := s.install; if enabled { f() } }"},
+		{"method expression", "func (s *Site) install()", "var f = (*Site).install"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			goSource(t, root, "routes.go", `package web
+import "net/http"
+var m = http.NewServeMux()
+type Site struct{}
+func always() { m.HandleFunc("GET /public", page) }
+`+tc.helper+` { m.HandleFunc("GET /preview", page) }
+`)
+			goSource(t, root, "setup.go", "package web\n"+tc.caller)
+			report, err := Go(root)
+			if err != nil || len(report.Routes) != 1 || report.Routes[0].Path != "/public" ||
+				len(report.Issues) != 1 || report.Issues[0].File != "setup.go" || report.Issues[0].Line != 2 {
+				t.Fatalf("%v %+v", err, report)
+			}
+		})
+	}
+}
+
+func TestDirectAndIndirectCallsToSameHelper(t *testing.T) {
+	root := t.TempDir()
+	goSource(t, root, "setup.go", `package web
+import "net/http"
+var m = http.NewServeMux()
+func install(pattern string) { m.HandleFunc(pattern, page) }
+func setup() {
+	(install)("GET /open")
+	add := install
+	if enabled { add("GET /preview") }
+}
+`)
+	report, err := Go(root)
+	if err != nil || len(report.Routes) != 1 || report.Routes[0].Path != "/open" ||
+		len(report.Issues) != 1 || report.Issues[0].Line != 7 {
+		t.Fatalf("%v %+v", err, report)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/s4na/shifter/internal/params"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/views"
 )
 
 type Inspection = plan.Inspection
@@ -36,6 +37,11 @@ func Inspect(layer, direction, input, table string) (Inspection, error) {
 		r, err := responses.Go(input)
 		return plan.New(r, len(r.Responses), len(r.Issues), "個別の応答だけを移します。認可と分岐は呼び出し元で実装してください。", func(partial bool) (map[string][]byte, error) {
 			return responses.Generate(r, partial)
+		}), err
+	case "views":
+		r, err := views.Rails(input)
+		return plan.New(r, len(r.Views), len(r.Issues), "JSON の組み立てだけを移します。データ取得、認可、キャッシュは含みません。", func(partial bool) (map[string][]byte, error) {
+			return views.Generate(r, partial)
 		}), err
 	case "params":
 		r, err := params.Rails(input)

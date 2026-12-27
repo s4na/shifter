@@ -129,6 +129,11 @@ func (p *Project) railsParts(root string) error {
 	}
 	defer dir.Close()
 	exists := func(path string) bool { _, err := dir.Lstat(path); return !errors.Is(err, fs.ErrNotExist) }
+	if exists("app/views") {
+		if err := p.add("views", root); err != nil {
+			return err
+		}
+	}
 	if exists("controller.rb") || exists("app/controllers") {
 		if err := p.add("params", root); err != nil {
 			return err

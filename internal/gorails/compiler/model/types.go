@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/s4na/shifter/internal/gorails/compiler/signature"
 )
 
 // Quote emits a Ruby string literal. Escaping '#' prevents interpolation,
@@ -199,6 +201,27 @@ func (p *Program) Field(typ, key string) string {
 	return ""
 }
 
+func (p *Program) LocalSignature(id *ast.Ident) *ast.FuncType {
+	switch src := signature.Source(id).(type) {
+	case *ast.FuncType:
+		return src
+	case *ast.FuncLit:
+		return src.Type
+	case *ast.Ident:
+		if fn := p.Functions[Key{Name: src.Name}]; fn != nil {
+			return fn.Type
+		}
+		sig, _ := ast.Unparen(p.Named[src.Name]).(*ast.FuncType)
+		return sig
+	case *ast.SelectorExpr:
+		key := Key{strings.TrimPrefix(p.Result(src.X, 0), "*"), src.Sel.Name}
+		if key.Owner != "" && p.Functions[key] != nil {
+			return p.Functions[key].Type
+		}
+	}
+	return nil
+}
+
 func (p *Program) Result(e ast.Expr, pos int) string {
 	switch n := ast.Unparen(e).(type) {
 	case *ast.BasicLit:
@@ -241,13 +264,16 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 			return p.Type(n.Type)
 		}
 	case *ast.CallExpr:
-		var key Key
+		var sig *ast.FuncType
 		switch fun := ast.Unparen(n.Fun).(type) {
+		case *ast.FuncLit:
+			sig = fun.Type
 		case *ast.ArrayType:
 			return p.Type(fun)
 		case *ast.Ident:
 			if p.Local(fun) {
-				return ""
+				sig = p.LocalSignature(fun)
+				break
 			}
 			if p.IsConversion(fun.Name) {
 				p.Describe(fun.Name)
@@ -272,12 +298,17 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 				}
 				return p.Type(n.Args[0])
 			}
-			key = Key{Name: fun.Name}
+			if decl := p.Functions[Key{Name: fun.Name}]; decl != nil {
+				sig = decl.Type
+			}
 		case *ast.SelectorExpr:
-			key = Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
+			key := Key{strings.TrimPrefix(p.Result(fun.X, 0), "*"), fun.Sel.Name}
+			if key.Owner != "" && p.Functions[key] != nil {
+				sig = p.Functions[key].Type
+			}
 		}
-		if decl := p.Functions[key]; decl != nil && decl.Type.Results != nil {
-			for _, f := range decl.Type.Results.List {
+		if sig != nil && sig.Results != nil {
+			for _, f := range sig.Results.List {
 				pos -= max(1, len(f.Names))
 				if pos < 0 {
 					return p.Type(f.Type)

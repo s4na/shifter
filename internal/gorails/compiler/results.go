@@ -20,7 +20,8 @@ func (w *writer) expands(arg ast.Expr) bool {
 		return f.Type.Results.NumFields() > 1
 	case *ast.Ident:
 		if w.Local(f) {
-			return localTuple(f)
+			sig := w.LocalSignature(f)
+			return sig != nil && sig.Results.NumFields() > 1
 		}
 		decl = w.Functions[model.Key{Name: f.Name}]
 	case *ast.SelectorExpr:
@@ -42,28 +43,4 @@ func (w *writer) expands(arg ast.Expr) bool {
 		}
 	}
 	return decl != nil && decl.Type.Results.NumFields() > 1
-}
-
-func localTuple(f *ast.Ident) bool {
-	var expr ast.Expr
-	switch def := f.Obj.Decl.(type) {
-	case *ast.Field:
-		expr = def.Type
-	case *ast.ValueSpec:
-		expr = def.Type
-		if expr == nil && len(def.Values) == 1 {
-			expr = def.Values[0]
-		}
-	case *ast.AssignStmt:
-		if len(def.Rhs) == 1 {
-			expr = def.Rhs[0]
-		}
-	}
-	switch fn := ast.Unparen(expr).(type) {
-	case *ast.FuncType:
-		return fn.Results.NumFields() > 1
-	case *ast.FuncLit:
-		return fn.Type.Results.NumFields() > 1
-	}
-	return false
 }

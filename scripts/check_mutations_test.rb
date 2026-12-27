@@ -7,6 +7,10 @@ if ARGV.empty? || ARGV.first == "inventory"
   abort "inventory: rejected complete list" unless complete_inventory?(checks.reverse)
   abort "inventory: accepted omission" if complete_inventory?(checks.drop(1))
   abort "inventory: accepted duplicate" if complete_inventory?(checks.drop(1) + [checks.last])
+  # Keep the expected tests intact while replacing one mutation with a copy.
+  first, second, *others = checks
+  copy = first.with(package: second.package, test: second.test, assertion: second.assertion)
+  abort "inventory: repeated edit" if complete_inventory?([first, copy, *others])
   exit if ARGV.first == "inventory"
 end
 

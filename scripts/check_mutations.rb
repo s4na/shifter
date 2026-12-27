@@ -81,9 +81,15 @@ def complete_inventory?(checks)
     ./cmd/shifter/TestUnreadableLocalImport
     ./internal/native/inspection/TestLocalAdapterCannotReplaceHelper
     ./internal/native/inspection/TestLinkedTypeLocation
+    ./internal/native/TestRejectUnsafeAttributes/override
+    ./internal/native/inspection/TestAuditOwnActionWithIncompleteModules
+    ./internal/native/inspection/TestAuditRelatedRoutes
+    ./internal/native/inspection/TestAuditUnexpandedBrowserReply
+    ./internal/native/inspection/TestAuditOwnActionWithIncompleteModules
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
-  actual.sort == expected.sort
+  distinct = checks.uniq { |check| [check.file, check.before, check.after] }
+  actual.sort == expected.sort && distinct.size == checks.size
 end
 
 def mutation_checks
@@ -267,6 +273,36 @@ def mutation_checks
       before: "if issue.At < entryEnd {", after: "if entryEnd > 0 {",
       package: "./internal/native/inspection", test: "TestLinkedTypeLocation",
       assertion: /go_helpers_test\.go:\d+: reported a dependency position: /
+    ),
+    Mutation.new(
+      file: "internal/native/compiler/declarations.rb",
+      before: "ATTRIBUTE_HOOKS = %w[attr_reader attr_writer", after: "ATTRIBUTE_HOOKS = %w[attr_writer",
+      package: "./internal/native", test: "TestRejectUnsafeAttributes/override",
+      assertion: /attributes_test\.go:\d+: unsafe attribute declaration: <nil>$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/impact.rb",
+      before: "direct = id == method && !uncertain", after: "direct = id == method",
+      package: "./internal/native/inspection", test: "TestAuditOwnActionWithIncompleteModules",
+      assertion: /impact_test\.go:\d+: unresolved include lost its candidates: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/impact.rb",
+      before: "child = method_key(owner, false, key)", after: "child = nil",
+      package: "./internal/native/inspection", test: "TestAuditRelatedRoutes",
+      assertion: /impact_test\.go:\d+: incorrect route candidates: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/impact.rb",
+      before: "check_base_action(binding, owner, method) if base == self.class::BASE", after: "nil",
+      package: "./internal/native/inspection", test: "TestAuditUnexpandedBrowserReply",
+      assertion: /impact_test\.go:\d+: missing browser checks: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/impact.rb",
+      before: "@methods, @omitted = methods, omitted", after: "@omitted = omitted",
+      package: "./internal/native/inspection", test: "TestAuditOwnActionWithIncompleteModules",
+      assertion: /impact_test\.go:\d+: incorrect direct action audit: /
     )
   ]
 end

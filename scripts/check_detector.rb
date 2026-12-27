@@ -10,6 +10,7 @@ source = File.read(File.join(__dir__, "check_mutations.rb"))
 test = File.read(File.join(__dir__, "check_mutations_test.rb"))
 cases = [
   ["actual.sort == expected.sort", "actual.all? { |name| expected.include?(name) }", "inventory", "accepted omission"],
+  [" && distinct.size == checks.size", "", "inventory", "repeated edit"],
   [":survived : result", ":killed : result", "survivor", "expected survived, got killed"],
   ["assertion.match?(log)", "true", "assertion", "expected invalid_run, got killed"],
   ["&& finished &&", "&&", "panic", "expected invalid_run, got killed"],

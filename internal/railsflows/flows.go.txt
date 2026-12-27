@@ -51,6 +51,7 @@ func (in Inputs) PathValue(site string) (string, bool) {
 type Hooks struct {
 	Around func(*http.Request, State, func() http.HandlerFunc) http.HandlerFunc
 	Steps map[string]Hook
+	{{if .Views}}WithViews map[string]ViewHook{{end}}
 	{{if .Inputs}}WithInputs map[string]InputHook{{end}}
 }
 
@@ -62,6 +63,7 @@ type step struct {
 
 type operation struct {
 	Key, Kind string
+	{{if .Views}}View *viewSite{{end}}
 	{{if .Inputs}}Inputs []input{{end}}
 }
 
@@ -113,6 +115,7 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 		return unavailable
 	}
 	hooks := make(map[string]Hook)
+	{{if .Views}}viewsBound := 0{{end}}
 	{{if .Inputs}}bound := 0{{end}}
 	for _, required := range plan.Hooks {
 		if required.Kind == "around" { continue }
@@ -124,10 +127,19 @@ func Bind(key Binding, h Hooks) http.HandlerFunc {
 			bound++
 		}
 		{{end}}
+		{{if .Views}}
+		if view, ok := h.WithViews[required.Key]; ok {
+			if _, manual := h.Steps[required.Key]; manual { return unavailable }
+            {{if .Inputs}}if _, duplicate := h.WithInputs[required.Key]; duplicate { return unavailable }{{end}}
+			fn = required.View.bind(view)
+			viewsBound++
+		}
+		{{end}}
 		if fn == nil { return unavailable }
 		hooks[required.Key] = fn
 	}
 	{{if .Inputs}}if bound != len(h.WithInputs) { return unavailable }{{end}}
+	{{if .Views}}if viewsBound != len(h.WithViews) { return unavailable }{{end}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != key[0] && !(key[0] == "GET" && r.Method == "HEAD") {
 			unavailable(w,r)

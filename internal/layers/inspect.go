@@ -3,6 +3,8 @@ package layers
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/s4na/shifter/internal/app"
 	"github.com/s4na/shifter/internal/layers/plan"
@@ -15,6 +17,12 @@ import (
 )
 
 type Inspection = plan.Inspection
+
+// ViewNames exposes only renderable templates from the same inspection.
+func ViewNames(part Inspection) []string {
+	r, _ := part.Report.(views.Report)
+	return slices.Sorted(maps.Keys(r.Views))
+}
 
 func Inspect(layer, direction, input, table string) (Inspection, error) {
 	switch layer {

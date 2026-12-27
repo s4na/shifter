@@ -1,0 +1,136 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"testing"
+
+	"example.invalid/translated/parts/flows"
+	"example.invalid/translated/parts/views"
+)
+
+// These bindings and source positions are constants from the reviewed report.
+func colors(target string) (flows.Binding, flows.Hooks) {
+	h := flows.Hooks{
+		Around: func(r *http.Request, state flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+			if r.Header.Get("Accept") != "application/json" {
+				return nil
+			}
+			if r.URL.Query().Get("role") != "reader" {
+				return func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					w.WriteHeader(http.StatusForbidden)
+				}
+			}
+			return next()
+		},
+		Steps:     map[string]flows.Hook{},
+		WithViews: map[string]flows.ViewHook{},
+	}
+	const file = "app/controllers/colors_controller.rb:"
+	var site string
+	key := flows.Binding{"GET", "/" + target, "colors#" + target}
+	switch target {
+	case "colors":
+		key[2] = "colors#index"
+		h.Steps[file+"5:5"] = func(r *http.Request, s flows.State) flows.Outcome {
+			s["@tones"] = []any{"red", "blue"}
+			if r.URL.Query().Has("empty") {
+				s["@tones"] = []any{}
+			}
+			return flows.Outcome{Choice: "continue"}
+		}
+		site = "4:3:view"
+	case "sample":
+		h.Steps[file+"9:5"] = func(r *http.Request, s flows.State) flows.Outcome {
+			s["@tones"] = []any{"gold"}
+			return flows.Outcome{Choice: "continue"}
+		}
+		site = "10:5:view"
+	case "empty":
+		site = "13:3:view"
+	case "card":
+		h.Steps[file+"17:5"] = func(*http.Request, flows.State) flows.Outcome { return flows.Outcome{Choice: "json"} }
+		site = "18:7:view"
+	}
+	h.WithViews[file+site] = func(_ *http.Request, state flows.State) (map[string]any, views.Resolver, error) {
+		return state, nil, nil
+	}
+	return key, h
+}
+
+func request(key flows.Binding, h flows.Hooks, path, method string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(method, path, nil)
+	r.Header.Set("Accept", "application/json")
+	flows.Bind(key, h)(rec, r)
+	return rec
+}
+
+func TestOutputs(t *testing.T) {
+	var rows []struct {
+		Path, Media string
+		Status      int
+		Body        any
+	}
+	data, err := os.ReadFile("expected.json")
+	if err != nil || json.Unmarshal(data, &rows) != nil || len(rows) != 16 {
+		t.Fatal("missing Rails outputs")
+	}
+	for _, row := range rows {
+		r := httptest.NewRequest("GET", row.Path, nil)
+		key, h := colors(r.URL.Path[1:])
+		got := request(key, h, row.Path, "GET")
+		var body any
+		if got.Body.Len() > 0 {
+			if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got.Code != row.Status || got.Header().Get("Content-Type") != row.Media || !reflect.DeepEqual(body, row.Body) {
+			t.Fatalf("%s: got %d %q %v, expected %+v", row.Path, got.Code, got.Header().Get("Content-Type"), body, row)
+		}
+	}
+}
+
+func TestUnavailable(t *testing.T) {
+	for _, mode := range []string{"missing", "duplicate", "unknown", "input", "error", "denied", "head"} {
+		key, h := colors("colors")
+		path, method, want := "/colors?role=reader", "GET", 501
+		const site = "app/controllers/colors_controller.rb:4:3:view"
+		before := false
+		run := "app/controllers/colors_controller.rb:5:5"
+		load := h.Steps[run]
+		h.Steps[run] = func(r *http.Request, s flows.State) flows.Outcome {
+			before = true
+			return load(r, s)
+		}
+		switch mode {
+		case "missing":
+			delete(h.WithViews, site)
+		case "duplicate":
+			h.Steps[site] = load
+		case "unknown":
+			h.WithViews["unknown"] = h.WithViews[site]
+		case "input", "error":
+			h.WithViews[site] = func(*http.Request, flows.State) (map[string]any, views.Resolver, error) {
+				if mode == "error" {
+					return nil, nil, errors.New("not ready")
+				}
+				return nil, nil, nil
+			}
+		case "denied":
+			path, want = "/colors", 403
+		case "head":
+			method, want = "HEAD", 200
+		}
+		rec := request(key, h, path, method)
+		if rec.Code != want || rec.Body.Len() != 0 || before != (mode == "input" || mode == "error" || mode == "head") {
+			t.Fatal(mode, rec, before)
+		}
+	}
+}

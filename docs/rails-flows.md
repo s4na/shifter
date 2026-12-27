@@ -261,6 +261,34 @@ out of scope. Segments named after URL options, such as `:host` or
 `:anchor`, cannot supply a redirect value.
 Review any omitted or dynamic route declarations before binding.
 
+## Render a JSON response
+
+For a controller descended from `ActionController::Base`, a `finish`
+hook can include `view.name` and `view.status`. It points to a generated
+[Jbuilder view](views.md). A final `render :index, status: :accepted`
+can select the view. An empty action, an action ending in an instance
+variable assignment or a bare `format.json` can select it implicitly.
+In that case the report marks `implicit`. Assignments still require hooks.
+Direct changes to status, headers or the response body can rule out a
+candidate. Check indirect changes in helpers and callbacks yourself.
+
+Confirm JSON negotiation, variant, layout and authorization before binding.
+Set `WithViews[site]` to a function returning inputs, an optional resolver
+and an error. Use the reviewed finish key. Do not also bind that key in
+`Steps` or `WithInputs`. You can use only `Steps` for a custom response.
+A missing input or resolver error produces 501 without partial JSON.
+Review [the four bindings](../demo/view_actions/check.go.txt) and run the
+synthetic comparison with Jbuilder installed.
+
+```sh
+ruby demo/view_actions.rb
+```
+
+Expect `16 Rails responses matched Go`. This compares status, content type
+and parsed JSON for readers and guests. The demo supplies permission and
+data hooks, calls the bound functions and also tests missing hooks and HEAD.
+It leaves all four routes unbound in the server.
+
 ## Check the limits
 
 Shifter looks for one direct, public action without arguments. It handles

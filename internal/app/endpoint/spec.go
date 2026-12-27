@@ -15,6 +15,9 @@ type Report struct {
 // Kind is list, one, json, text, empty, exec, write or rails_health. Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Spec struct {
+	// ParentTable requires a separate primary key lookup before a collection read.
+	// The first SQL argument also supplies that key.
+	ParentTable   string       `json:"parent_table,omitempty"`
 	PathChecks    []PathCheck  `json:"path_checks,omitempty"`
 	Exec          *Exec        `json:"exec,omitempty"`
 	Write         *Write       `json:"write,omitempty"`
@@ -51,4 +54,9 @@ type Field struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	Nullable bool   `json:"nullable,omitempty"`
+}
+
+// ParentSQL uses a validated table name and binds the captured key as data.
+func (e Spec) ParentSQL() string {
+	return "SELECT [id] FROM [" + e.ParentTable + "] WHERE [id] = ? LIMIT 1"
 }

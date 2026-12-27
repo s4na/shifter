@@ -18,16 +18,40 @@ class Relation
     end
     raise Unsupported, "expected a model relation" unless node.is_a?(Prism::ConstantReadNode) && calls.any?
     model = node.name.to_s
-    controller = ActiveSupport::Inflector.camelize(@route.fetch("target").split("#").first) + "Controller"
-    file, scopes = @classes.model(model, controller)
-    table = ActiveSupport::Inflector.tableize(model)
-    schema = single(Array(@input.dig("records", "tables")).select { |t| t["name"] == table })
-    @columns = schema.fetch("columns").to_h { |column| [column.fetch("name"), column] }
-    raise Unsupported, "custom primary key or inheritance" if schema["key"] != "id" || @columns.key?("type")
+    table, file, scopes = load_table(model)
     if (decl = scopes[calls.first.name.to_s])
       scope(calls.shift, decl, file, model)
     end
     steps(calls)
+    select(table, projection, mapping)
+  end
+
+  # The association reader has verified a single unscoped integer link.
+  # Its owner key is always the first binding, before any child filters.
+  def collection(model, link, key, calls, projection)
+    table, _, scopes = load_table(model)
+    foreign = link.fetch("target_key")
+    unless table == link["target_table"] && column(foreign)["kind"] == "integer" && scopes.empty?
+      raise Unsupported, "ambiguous collection target"
+    end
+    @conditions << predicate(foreign, key, false)
+    steps(calls)
+    select(table, projection, nil)
+  end
+
+  private
+
+  def load_table(model)
+    controller = ActiveSupport::Inflector.camelize(@route.fetch("target").split("#").first) + "Controller"
+    table = ActiveSupport::Inflector.tableize(model)
+    schema = single(Array(@input.dig("records", "tables")).select { |t| t["name"] == table })
+    @columns = schema.fetch("columns").to_h { |column| [column.fetch("name"), column] }
+    raise Unsupported, "custom primary key or inheritance" if schema["key"] != "id" || @columns.key?("type")
+    file, scopes = @classes.model(model, controller, reads: Array(@input["associations"]), columns: @columns.keys)
+    [table, file, scopes]
+  end
+
+  def select(table, projection, mapping)
     fields = project(projection, mapping)
     sql = "SELECT #{fields.map { |field| "[#{field['name']}]" }.join(', ')} FROM [#{table}]"
     sql += " WHERE #{@conditions.join(' AND ')}" unless @conditions.empty?
@@ -37,8 +61,6 @@ class Relation
     fields = mapping.keys.zip(fields).map { |key, field| field.merge("name" => key) } if mapping
     { kind: @one ? "one" : "list", sql:, fields:, args: @args }
   end
-
-  private
 
   def project(options, mapping)
     fields = mapping ? mapping.values.map { |key| column(key) } : @columns.values

@@ -53,7 +53,9 @@ jobs:
           (cd demo/go && go mod download github.com/mattn/go-sqlite3)
           ruby demo/check.rb
           ruby demo/full.rb
+          ruby demo/full.rb --related
           ruby demo/changes.rb
           ruby demo/commands.rb
           ruby demo/views.rb
+          ruby demo/view_actions.rb
           ruby demo/full.rb --views

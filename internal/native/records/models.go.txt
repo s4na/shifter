@@ -4,7 +4,8 @@ type modelSpec struct {
 	owner, table, pk string
 	links            map[string]modelLink
 	loaded           map[*object]map[string]any
-	booleans         map[string]bool
+	columns          map[string]string
+	primary          []string
 }
 
 type modelLink struct {

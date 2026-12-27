@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # A helper call is an explicit request for a caller-provided value. Its
-# operands must be plain lookups. Neither the scanner nor the generated
-# code loads methods from the application.
+# operands contain only data and other reviewed calls. Generated
+# code cannot load application methods.
 module Values
   include Expression
 
@@ -31,6 +31,10 @@ module Values
         require_shape(!node.block && !node.opening_loc)
         return { op: "safe", path: lookup(node.receiver), name: key(node.name) }
       end
+      if !node.block && !node.opening_loc && node.call_operator_loc&.slice == "." &&
+          node.receiver.is_a?(Prism::CallNode) && node.receiver.arguments
+        return { op: "member", name: key(node.name), source: helper(node.receiver) }
+      end
       { op: "lookup", path: lookup(node) }
     else
       { op: "lookup", path: lookup(node) }
@@ -44,12 +48,46 @@ module Values
 
   def helper(node)
     name = node.name.to_s
-    require_shape(!node.block && node.opening_loc && name.match?(/\A[a-z_]\w*\??\z/))
-    require_shape(!node.receiver || node.call_operator_loc&.slice == ".")
+    require_shape(!node.block)
+    if %w[> >= < <= == != []].include?(name)
+      require_shape(node.receiver && !node.call_operator_loc && node.arguments.arguments.one?)
+    else
+      require_shape(node.opening_loc && name.match?(/\A[a-z_]\w*\??\z/))
+      require_shape(!node.receiver || node.call_operator_loc&.slice == ".")
+    end
     args = node.arguments.arguments.dup
     keywords = args.last.is_a?(Prism::KeywordHashNode) ? options(args.pop) : {}
-    { op: "helper", name: name, path: node.receiver ? lookup(node.receiver) : [],
-      args: args.map { |arg| lookup(arg) }, keywords: keywords.transform_values { |arg| lookup(arg) } }
+    call = { op: "helper", name: name, path: node.receiver ? lookup(node.receiver) : [] }
+    operands = args.map { |arg| operand(arg) }
+    named = keywords.transform_values { |arg| operand(arg) }
+    if (operands + named.values).all? { |expr| expr[:op] == "lookup" }
+      call.merge(args: operands.map { |expr| expr[:path] }, keywords: named.transform_values { |expr| expr[:path] })
+    else
+      call.merge(operands: operands, named: named)
+    end
+  end
+
+  def operand(node)
+    case node
+    when Prism::SymbolNode
+      { op: "symbol", name: symbol(node) }
+    when Prism::ArrayNode
+      { op: "arguments", operands: node.elements.map { |item|
+        if item.is_a?(Prism::SplatNode)
+          require_shape(item.expression)
+          { op: "spread", item: operand(item.expression) }
+        else
+          operand(item)
+        end
+      } }
+    when Prism::StringNode, Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
+      value(node)
+    when Prism::CallNode
+      return helper(node) if node.arguments
+      { op: "lookup", path: lookup(node) }
+    else
+      { op: "lookup", path: lookup(node) }
+    end
   end
 
   def cache_key(node)

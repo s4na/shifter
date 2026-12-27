@@ -12,6 +12,9 @@ var plan []byte
 //go:embed values.go
 var helpers []byte
 
+//go:embed operands.go
+var operands []byte
+
 //go:embed compose.go
 var compose []byte
 
@@ -34,5 +37,5 @@ func Generate(report Report, partial bool) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"views.json": append(data, '\n'), "plan.go": plan, "values.go": helpers, "compose.go": compose, "render.go": renderer, "views.go": library}, nil
+	return map[string][]byte{"views.json": append(data, '\n'), "plan.go": plan, "values.go": helpers, "operands.go": operands, "compose.go": compose, "render.go": renderer, "views.go": library}, nil
 }

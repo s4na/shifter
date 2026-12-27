@@ -25,7 +25,7 @@ module Expression
 
   def path(node)
     case node
-    when Prism::InstanceVariableReadNode, Prism::LocalVariableReadNode
+    when Prism::InstanceVariableReadNode, Prism::LocalVariableReadNode, Prism::ConstantReadNode
       [node.name.to_s]
     when Prism::CallNode
       require_shape(!node.arguments && !node.block && !node.opening_loc)

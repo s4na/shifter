@@ -6,13 +6,14 @@ import (
 	"go/types"
 
 	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/catalog"
 )
 
 // A read can fill exactly one value/error hook. Any additional statement,
 // unread parameter, computed argument or transformation remains manual.
-func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op operation) (Read, bool) {
+func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op catalog.Operation) (Read, bool) {
 	db := s.db
-	if p.helper != nil || p.hook.Kind != "nil" || op.mode != "one" || len(db.ops[fn]) != 1 || fn.Recv == nil || fn.Type.TypeParams != nil || c.Ellipsis.IsValid() {
+	if p.helper != nil || p.hook.Kind != "nil" || op.Mode != "one" || len(db.ops[fn]) != 1 || fn.Recv == nil || fn.Type.TypeParams != nil || c.Ellipsis.IsValid() {
 		return Read{}, false
 	}
 	if _, base := reference(c.Fun); base == nil {
@@ -31,7 +32,7 @@ func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op operati
 	if !ok {
 		return Read{}, false
 	}
-	custom, ok := db.receiver(fn, op.call)
+	custom, ok := db.receiver(fn, op.Call)
 	if !ok {
 		return Read{}, false
 	}
@@ -47,7 +48,7 @@ func (s *scanner) read(p callPath, c *ast.CallExpr, fn *ast.FuncDecl, op operati
 	if !ok {
 		return Read{}, false
 	}
-	return Read{Binding: p.flow.Binding, Hook: p.hook.Key, Query: op.name, Result: v.Name, Error: e.Name, Type: typ, Types: args, CustomReceiver: custom}, true
+	return Read{Binding: p.flow.Binding, Hook: p.hook.Key, Query: op.Name, Result: v.Name, Error: e.Name, Type: typ, Types: args, CustomReceiver: custom}, true
 }
 
 func (s *scanner) context(x ast.Expr) bool {
@@ -74,7 +75,7 @@ func scalarType(pkg *source.GoPackage, x ast.Expr) string {
 
 // Require var x T, err := query.Scan(&x), return x, err. Check objects,
 // not just spelling, including the declared result types.
-func (d *database) scalar(fn *ast.FuncDecl, op operation) (string, bool) {
+func (d *database) scalar(fn *ast.FuncDecl, op catalog.Operation) (string, bool) {
 	list := fn.Body.List
 	if len(list) != 3 || fn.Type.Results == nil || len(fn.Type.Results.List) != 2 {
 		return "", false
@@ -109,7 +110,7 @@ func (d *database) scalar(fn *ast.FuncDecl, op operation) (string, bool) {
 		return "", false
 	}
 	scan, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || scan.Sel.Name != "Scan" || ast.Unparen(scan.X) != op.call {
+	if !ok || scan.Sel.Name != "Scan" || ast.Unparen(scan.X) != op.Call {
 		return "", false
 	}
 	addr, ok := ast.Unparen(call.Args[0]).(*ast.UnaryExpr)
@@ -121,18 +122,18 @@ func (d *database) scalar(fn *ast.FuncDecl, op operation) (string, bool) {
 	return typ, ok && len(ret.Results) == 2 && d.Object(ret.Results[0]) == id && d.Info.Defs[errID] != nil && d.Object(ret.Results[1]) == d.Info.Defs[errID]
 }
 
-func (d *database) binds(fn *ast.FuncDecl, op operation, n int) ([]string, bool) {
+func (d *database) binds(fn *ast.FuncDecl, op catalog.Operation, n int) ([]string, bool) {
 	params := parameters(d.GoPackage, fn.Type)
-	if len(params) != n || n != len(op.args)+1 || len(op.call.Args) != n+1 {
+	if len(params) != n || n != len(op.Args)+1 || len(op.Call.Args) != n+1 {
 		return nil, false
 	}
-	ctx := d.Object(op.call.Args[0])
+	ctx := d.Object(op.Call.Args[0])
 	if params[ctx] != 1 || !d.Symbol(d.fields[ctx], "context", "Context") {
 		return nil, false
 	}
 	used := map[types.Object]bool{ctx: true}
 	typesInOrder := []string{}
-	for _, arg := range op.args {
+	for _, arg := range op.Args {
 		o := d.Object(arg)
 		typ := scalarType(d.GoPackage, d.fields[o])
 		if params[o] == 0 || used[o] || typ == "" {

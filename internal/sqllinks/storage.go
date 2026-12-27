@@ -1,100 +1,12 @@
 package sqllinks
 
 import (
+	"github.com/s4na/shifter/internal/source"
+	"github.com/s4na/shifter/internal/sqllinks/catalog"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
-	"strings"
-
-	"github.com/s4na/shifter/internal/layers"
-	"github.com/s4na/shifter/internal/mutations"
-	"github.com/s4na/shifter/internal/queries"
-	"github.com/s4na/shifter/internal/source"
 )
-
-type key struct {
-	file string
-	line int
-	sql  string
-}
-
-type statement struct {
-	layer, name, mode string
-	count             int
-}
-
-type catalog map[key]statement
-
-// Use names assigned by the existing parts, including disambiguating
-// suffixes. Two statements with indistinguishable locations stay unlinked.
-func statements(parts map[string]layers.Inspection) (catalog, bool) {
-	q, qok := parts["queries"].Report.(queries.Report)
-	m, mok := parts["mutations"].Report.(mutations.Report)
-	if !qok || !mok {
-		return nil, false
-	}
-	out := catalog{}
-	add := func(k key, s statement) {
-		if _, exists := out[k]; exists {
-			s = statement{}
-		}
-		out[k] = s
-	}
-	for _, row := range q.Queries {
-		mode := "many"
-		if row.Single {
-			mode = "one"
-		}
-		add(key{row.File, row.Line, row.SQL}, statement{"queries", row.Name, mode, len(row.Args)})
-	}
-	for _, row := range m.Mutations {
-		add(key{row.File, row.Line, row.SQL}, statement{"mutations", row.Name, "write", len(row.Args)})
-	}
-	return out, true
-}
-
-type operation struct {
-	statement
-	call *ast.CallExpr
-	args []ast.Expr
-}
-
-func (c catalog) find(db *source.GoPackage, x *ast.CallExpr) (operation, bool) {
-	sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
-	if !ok || x.Ellipsis.IsValid() {
-		return operation{}, false
-	}
-	method := sel.Sel.Name
-	mode := ""
-	switch method {
-	case "Query", "QueryContext":
-		mode = "many"
-	case "QueryRow", "QueryRowContext":
-		mode = "one"
-	case "Exec", "ExecContext":
-		mode = "write"
-	default:
-		return operation{}, false
-	}
-	i := 0
-	if strings.HasSuffix(method, "Context") {
-		i++
-	}
-	if len(x.Args) <= i {
-		return operation{}, false
-	}
-	v := db.Info.Types[x.Args[i]].Value
-	if v == nil || v.Kind() != constant.String {
-		return operation{}, false
-	}
-	p := db.Pos.PositionFor(sel.Pos(), false)
-	s := c[key{p.Filename, p.Line, constant.StringVal(v)}]
-	if s.mode != mode || s.count != len(x.Args)-i-1 {
-		return operation{}, false
-	}
-	return operation{s, x, x.Args[i+1:]}, true
-}
 
 type method struct{ owner, name string }
 
@@ -104,11 +16,11 @@ type database struct {
 	*source.GoPackage
 	path  string
 	funcs map[method]*ast.FuncDecl
-	ops   map[*ast.FuncDecl][]operation
+	ops   map[*ast.FuncDecl][]catalog.Operation
 }
 
-func storage(pkg *source.GoPackage, path string, c catalog) *database {
-	d := &database{fields: fields(pkg), wrappers: wrappers(pkg), GoPackage: pkg, path: path, funcs: map[method]*ast.FuncDecl{}, ops: map[*ast.FuncDecl][]operation{}}
+func storage(pkg *source.GoPackage, path string, c catalog.Index) *database {
+	d := &database{fields: fields(pkg), wrappers: wrappers(pkg), GoPackage: pkg, path: path, funcs: map[method]*ast.FuncDecl{}, ops: map[*ast.FuncDecl][]catalog.Operation{}}
 	for _, file := range pkg.Files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -132,7 +44,7 @@ func storage(pkg *source.GoPackage, path string, c catalog) *database {
 			}
 			d.funcs[k] = fn
 			visitCalls(fn.Body, func(call *ast.CallExpr) {
-				if op, ok := c.find(pkg, call); ok {
+				if op, ok := c.Find(pkg, call); ok {
 					d.ops[fn] = append(d.ops[fn], op)
 				}
 			})

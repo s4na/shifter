@@ -45,19 +45,32 @@ func CompileWithInflections(files map[string]string, actions map[string]string, 
 // CompileHTTP passes all HTTP methods for each binding. The check cannot
 // infer read-only requests from action names.
 func CompileHTTP(files, actions map[string]string, rules string, methods map[string][]string) (string, error) {
+	out, err := CompileViews(files, actions, rules, methods, nil)
+	return out.Source, err
+}
+
+// Output identifies precisely the implicit responses selected by the compiler.
+type Output struct {
+	Source string
+	Views  []string
+}
+
+// CompileViews checks each template's application layout against the controller lineage.
+func CompileViews(files, actions map[string]string, rules string, methods map[string][]string, layouts map[string]bool) (Output, error) {
 	for _, source := range files {
 		if !utf8.ValidString(source) {
-			return "", errors.New("invalid Ruby source encoding")
+			return Output{}, errors.New("invalid Ruby source encoding")
 		}
 	}
 	reader := Reader() + run
-	result, err := ruby.Parse[string]("Rails API compilation", reader, []any{files, actions, rules, methods})
+	result, err := ruby.Parse[Output]("Rails API compilation", reader, []any{files, actions, rules, methods, layouts})
 	if err != nil {
-		return "", err
+		return Output{}, err
 	}
-	code, err := format.Source([]byte(result))
+	code, err := format.Source([]byte(result.Source))
 	if err != nil {
-		return "", errors.New("invalid generated Rails API functions")
+		return Output{}, errors.New("invalid generated Rails API functions")
 	}
-	return string(code), nil
+	result.Source = string(code)
+	return result, nil
 }

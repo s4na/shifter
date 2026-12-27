@@ -1,7 +1,11 @@
 # A browser controller can run Rails hooks that the API runtime lacks.
 # Inspect the installed framework's method names, never the input application.
 module BaseControllers
-  attr_writer :request_methods
+  attr_writer :request_methods, :available_views
+
+  def used_views
+    @used_views ||= []
+  end
 
   private
 
@@ -56,8 +60,21 @@ module BaseControllers
       reject(@types[owner], "browser controllers require GET or HEAD")
     end
     reject(method, "unsupported browser action default") unless no_reply_or_return?(method.parameters)
-    unless explicit_reply?(method.body)
-      reject(method, "expected explicit browser controller response")
+    return if explicit_reply?(method.body)
+    unless implicit_view?(binding, owner, method.body)
+      reject(method, "expected explicit browser controller response or a supported HTML template")
+    end
+    used_views << binding
+  end
+
+  def implicit_view?(binding, owner, body)
+    return false unless @available_views&.key?(binding)
+    path = binding.partition("#").first
+    return false unless ActiveSupport::Inflector.underscore(owner.delete_suffix("Controller")) == path
+    return false if @available_views[binding] && !lineage(owner).include?("ApplicationController")
+    return true unless body
+    body.is_a?(Prism::StatementsNode) && no_reply_or_return?(body) && body.body.all? do |node|
+      node.is_a?(Prism::InstanceVariableWriteNode) || node.is_a?(Prism::LocalVariableWriteNode)
     end
   end
 

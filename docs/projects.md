@@ -54,9 +54,12 @@ to supply the missing code and compare the responses.
 
 ## Check whether each route has a handler
 
-Use a version of Equivalence with `--require-endpoints`. Adding it to the
-previous command gives `unknown 19 endpoints 0/2` and exit code 2. All 19
-files matched, but both routes need work. Try an API that saves records.
+Use a version of Equivalence that reports `flow_routes`. Add
+`--require-endpoints` to the previous command. Expect
+`unknown 19 endpoints 0/2 flow_routes 2 remaining 0` and exit code 2.
+All 19 files matched. Both routes have a plan for the order of operations.
+Each still needs handwritten code, even though `remaining` is zero.
+Try an API that saves records.
 
 ```sh
 out=$(mktemp -d)
@@ -71,7 +74,15 @@ equiv reproduce-shifter-project --shifter "$out/shifter" \
 Expect `reproduced 12 endpoints 6/6` and exit code 0. Equivalence matched
 all 12 files and checked the handler assignments for all six registered
 routes. Manual slots or unresolved application issues give `unknown`.
-If a route pattern is ambiguous, Equivalence omits the endpoint counts.
+Read `coverage` in the JSON report as follows.
+
+- `manual` counts all registrations that still need code. If the project
+  contains flow plans, `flow_routes` counts manual registrations matched
+  to one plan and `remaining` counts those without a unique match.
+- If multiple routes use the same pattern, Equivalence reports how many
+  patterns and registrations are ambiguous. It leaves those registrations
+  out of `flow_routes` and returns `unknown`. Inconsistent route tables
+  can prevent counting altogether.
 
 This check cannot tell whether Shifter found every source route or whether
 the handlers behave the same. Follow the [write demo](applications.md#create-update-and-delete-records)

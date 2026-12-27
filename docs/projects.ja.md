@@ -51,9 +51,12 @@ equiv reproduce-shifter-project --shifter "$out/shifter" \
 
 ## 各経路に処理が割り当てられたか確かめる
 
-`--require-endpoints` が使える版の Equivalence を用意します。
-先ほどの `equiv` コマンドにこのオプションを加えると、`unknown 19 endpoints 0/2` と表示され、終了コードは 2 です。
-19 ファイルは一致しましたが、2 経路とも作業が残っています。次はレコードを保存する API で試します。
+`flow_routes` を表示できる版の Equivalence を用意します。
+先ほどの `equiv` コマンドに `--require-endpoints` を加えると、
+`unknown 19 endpoints 0/2 flow_routes 2 remaining 0` と表示され、終了コードは 2 です。
+19 ファイルが一致し、2 経路とも処理順を生成できました。
+`remaining` が 0 でも、この 2 経路には手書きの処理が必要です。
+次はレコードを保存する API で試します。
 
 ```sh
 out=$(mktemp -d)
@@ -68,7 +71,15 @@ equiv reproduce-shifter-project --shifter "$out/shifter" \
 `reproduced 12 endpoints 6/6` と表示され、終了コードは 0 です。
 12 ファイルが一致し、登録された 6 経路すべてに生成した処理が割り当てられています。
 手書きの処理が必要な経路やアプリの要確認事項が残っていると、結果は `unknown` です。
-経路のパターンを区別できない場合は、処理の割り当て件数が表示されません。
+
+JSON の `coverage` で内訳を確認できます。
+
+- `manual` は手作業が必要な登録の総数です。処理順の計画がある場合、
+  そのうち計画を 1 つに特定できた件数を `flow_routes`、
+  特定できなかった件数を `remaining` に示します。
+- 複数の経路が同じパターンになると、重複したパターンの数と該当する登録数を表示します。
+  その登録は `flow_routes` に含めず、結果は `unknown` になります。
+  経路表が食い違う場合は集計できないことがあります。
 
 元の経路をすべて見つけたか、処理の結果が同じかは、この検査では分かりません。
 [書き込みのデモ](applications.ja.md#レコードを作成更新削除する)で 3 段階の HTTP 応答と保存後の行を比較できます。

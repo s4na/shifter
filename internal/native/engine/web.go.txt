@@ -101,6 +101,9 @@ func (f *frame) process(action string) {
 		raise("ActionNotFound")
 	}
 	def.body(frame, nil)
+	if v.status == 0 {
+		frame.implicitHTML()
+	}
 }
 
 type binding struct {

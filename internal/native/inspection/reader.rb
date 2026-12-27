@@ -139,6 +139,8 @@ class Inspector < APICompiler
   end
 end
 
-files, actions, rules = JSON.parse(STDIN.read)
+files, actions, rules, views = JSON.parse(STDIN.read)
 StaticInflections.read(rules) unless rules.empty?
-puts JSON.generate(Inspector.new.inspect_files(files, actions))
+inspector = Inspector.new
+inspector.available_views = views
+puts JSON.generate(inspector.inspect_files(files, actions))

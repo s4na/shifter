@@ -71,7 +71,10 @@ module BaseControllers
     return false unless @available_views&.key?(binding)
     path = binding.partition("#").first
     return false unless ActiveSupport::Inflector.underscore(owner.delete_suffix("Controller")) == path
-    return false if @available_views[binding] && !lineage(owner).include?("ApplicationController")
+    chain = lineage(owner)
+    return false if @available_views[binding] && !chain.include?("ApplicationController")
+    # Rails can search outside views/layouts for these controller paths.
+    return false if chain.any? { |name| ActiveSupport::Inflector.underscore(name).match?(%r{(?:^|/)layouts}) }
     return true unless body
     body.is_a?(Prism::StatementsNode) && no_reply_or_return?(body) && body.body.all? do |node|
       node.is_a?(Prism::InstanceVariableWriteNode) || node.is_a?(Prism::LocalVariableWriteNode)

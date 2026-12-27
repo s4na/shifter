@@ -1,0 +1,63 @@
+package main
+
+import "strings"
+
+var htmlEntities = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&#39;")
+
+func viewText(x any) string {
+	switch x.(type) {
+	case nil, string, sym, bool, int64:
+		return htmlEntities.Replace(str(x))
+	}
+	supported(false)
+	return ""
+}
+
+func (c *frame) viewField(x any, name string) any {
+	row, ok := x.(*object)
+	supported(ok && (row.persisted || row.primary != ""))
+	model := c.v.models[row.name]
+	method, _ := c.lookup(row, name)
+	supported(model != nil && method == nil)
+	_, linked := model.links[name]
+	supported(!linked)
+	if name == "id" {
+		name = model.pk
+	}
+	value, loaded := row.attrs.Data[name]
+	supported(loaded)
+	return value
+}
+
+func (c *frame) viewItems(x any) []any {
+	switch items := x.(type) {
+	case *list:
+		return *items
+	case *relation:
+		return *items.records()
+	}
+	supported(false)
+	return nil
+}
+
+func (c *frame) implicitHTML() {
+	v := c.v
+	render := implicitViews[v.controller+"#"+v.action]
+	if render == nil {
+		return
+	}
+	// Only serve HTML on requests for the supported format. Other MIME
+	// types and negotiation rules need explicit responses.
+	format := v.req.PathValue("format")
+	if format == "" {
+		format = v.req.URL.Query().Get("format")
+	}
+	accept := v.req.Header.Get("Accept")
+	if format != "" && format != "html" || format == "" && accept != "" && accept != "*/*" && accept != "text/html" {
+		v.status = 406
+		return
+	}
+	v.body = render(c)
+	v.headers.Set("Content-Type", "text/html; charset=utf-8")
+	v.status = 200
+}

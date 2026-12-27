@@ -163,13 +163,32 @@ class ShiftedProgram
     when "ToUpper" then a.upcase
     when "ToLower" then a.downcase
     when "Join" then a.join(b)
-    when "Split" then a.split(b, -1)
+    when "Split" then split_string(a, b)
     when "Repeat"
       raise Unsupported unless b.between?(0, 1_000_000) && a.bytesize * b <= 8_388_608
 
       a * b
     else raise Unsupported
     end
+  end
+
+  # Go splits an empty separator at UTF-8 boundaries, preserving each
+  # invalid byte. A nonempty separator always denotes literal bytes, even
+  # a single space or a fragment of a multibyte character.
+  def split_string(text, separator)
+    parts = TypedList.new("[]string")
+    if separator.empty?
+      text.dup.force_encoding(Encoding::UTF_8).each_char { |char| parts << char }
+      return parts
+    end
+
+    bytes, delimiter = text.b, separator.b
+    start = 0
+    while (at = bytes.index(delimiter, start))
+      parts << bytes.byteslice(start, at - start).force_encoding(Encoding::UTF_8)
+      start = at + delimiter.bytesize
+    end
+    parts << bytes.byteslice(start..).force_encoding(Encoding::UTF_8)
   end
 
   def format_function(name, args)

@@ -339,7 +339,7 @@ func (c *frame) dispatch(recv any, name string, args []any, b block, implicit bo
 		}
 	}
 	switch recv.(type) {
-	case klass, *object, *relation:
+	case klass, *object, *relation, *list:
 		if x, ok := c.record(recv, name, args, b); ok {
 			return x
 		}

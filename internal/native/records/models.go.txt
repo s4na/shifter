@@ -60,6 +60,10 @@ func (c *frame) record(recv any, name string, args []any, b block) (any, bool) {
 		if m != nil {
 			return c.relate(&relation{v: c.v, model: m}, name, args, b)
 		}
+	case *list:
+		if name == "as_json" && b == nil {
+			return c.listJSON(x, args)
+		}
 	case *relation:
 		// A model class is present regardless of its row count. Only
 		// a relation tests its contents, preserving the receiver for chains.
@@ -97,12 +101,8 @@ func ormAttr(x *object, column string) any {
 func (c *frame) modelMethod(m *modelSpec, x *object, name string, args []any, b block) (any, bool) {
 	switch name {
 	case "slice":
-		out := hash()
-		for _, column := range args {
-			key := ormName(column)
-			out.Put(key, ormAttr(x, key))
-		}
-		return out, true
+		ormCheck(b == nil)
+		return c.projectRecord(x, args, false), true
 	case "[]":
 		ormCheck(len(args) == 1)
 		return ormAttr(x, ormName(args[0])), true

@@ -1,0 +1,45 @@
+package main
+
+import "strings"
+
+// The set of columns must come from the loaded row, not from arbitrary
+// method names. Use the normal reader dispatch for each selected value
+// so an application can mask or transform a stored attribute.
+func (c *frame) projectRecord(row *object, fields []any, only bool) *dict {
+	m := c.v.models[row.name]
+	ormCheck(m != nil && row.primary != "")
+	out := hash()
+	for _, field := range fields {
+		name := str(field)
+		_, loaded := row.attrs.Data[name]
+		_, duplicate := out.Data[name]
+		if only && (!loaded || duplicate || strings.HasPrefix(name, "@")) {
+			continue
+		}
+		_, association := m.links[name]
+		ormCheck(loaded && !association)
+		key := ormName(field)
+		out.Put(key, c.send(row, key, nil, nil))
+	}
+	return out
+}
+
+func (c *frame) listJSON(values *list, args []any) (any, bool) {
+	options, ok := arg(args, 0).(*dict)
+	if !ok || len(args) != 1 || len(options.Keys) != 1 {
+		return nil, false
+	}
+	only, ok := options.Data[sym("only")].(*list)
+	if !ok {
+		return nil, false
+	}
+	out := array()
+	for _, x := range *values {
+		row, ok := x.(*object)
+		if !ok {
+			raise("TypeError")
+		}
+		*out = append(*out, c.projectRecord(row, *only, true))
+	}
+	return out, true
+}

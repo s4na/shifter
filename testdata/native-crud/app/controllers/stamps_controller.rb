@@ -15,12 +15,12 @@ class StampsController < ActionController::API
   end
 
   def show
-    render json: @stamp.slice(:id, :shade)
+    render json: @stamp.slice(:id, :shade, :copies)
   end
 
   def update
     @stamp.update!(stamp_params)
-    show
+    render json: [@stamp].as_json(only: [:id, :shade, :copies])
   end
 
   def destroy

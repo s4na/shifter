@@ -114,3 +114,41 @@ func TestRubyRescueDispatch(t *testing.T) {
 		t.Fatalf("stack error should pass StandardError and reach Exception: %d", v.status)
 	}
 }
+
+func TestSkipBeforeAction(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{"removed", "action"},
+		{"only", "test action"},
+		{"except", "test filter action"},
+		{"unless", "skip action"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			v := runtimeFor(nil, "sqlite3", httptest.NewRequest("GET", "/", nil))
+			v.define("Parent", "ActionController::API")
+			v.define("Child", "Parent")
+			var events string
+			v.method("Child", "show", false, true, func(*frame, []any) any { events += "action"; return v.head([]any{sym("ok")}) })
+			v.method("Parent", "guard", false, false, func(*frame, []any) any { events += "filter "; return nil })
+			v.before("Parent", "guard", nil, nil, false, func(*frame) any { events += "test "; return true }, tc.mode == "unless")
+			skip := func(*frame) any { events += "skip "; return true }
+			switch tc.mode {
+			case "removed":
+				v.before("Parent", "guard", nil, nil, true, skip, false)
+				v.before("Child", "guard", nil, nil, true, nil, false)
+			case "only":
+				v.before("Child", "guard", []string{"show"}, nil, true, nil, false)
+			case "except":
+				v.before("Child", "guard", nil, []string{"show"}, true, nil, false)
+			case "unless":
+				v.before("Child", "guard", nil, nil, true, skip, true)
+			}
+			v.execute(binding{owner: "Child", action: "show"})
+			if v.status != 200 || events != tc.want {
+				t.Fatalf("status %d, callbacks %q", v.status, events)
+			}
+		})
+	}
+}

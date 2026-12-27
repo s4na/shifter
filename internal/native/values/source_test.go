@@ -36,7 +36,6 @@ import (
 
 type klass string
 type frame struct{}
-type object struct{ attrs *dict }
 type block func(...any) any
 
 func raise(name string) { panic(name) }
@@ -191,11 +190,6 @@ func TestCollections(t *testing.T) {
 	}
 	if call(array(first), "==", array(hash("b", "B", "a", "A"))) != true || call(int64(0), "==", 0.0) != true {
 		t.Fatal("equality")
-	}
-	rows := array(&object{hash("private", true, "a", "A", "b", "B")})
-	view := call(rows, "as_json", hash(sym("only"), array(sym("b"), sym("a"))))
-	if jsonText(view) != "[{\"b\":\"B\",\"a\":\"A\"}]" {
-		t.Fatal("projection")
 	}
 }
 `

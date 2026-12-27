@@ -61,7 +61,7 @@ end`,
 		`v.rescue("Lab::SecuredController", []string{"KeyError"}`,
 		`v.before("Lab::LampsController", "screen", nil, nil, true, func(`,
 		`return !truth(`,
-		`v.before("Lab::LampsController", "describe", []string{"read"}, nil, false, nil)`,
+		`v.before("Lab::LampsController", "describe", []string{"read"}, nil, false, nil, false)`,
 		`v.method("Lab::LampsController", "read", false, true,`,
 		`v.method("Lab::LampsController", "describe", false, false,`,
 	)

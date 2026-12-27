@@ -61,7 +61,7 @@ func inspect(t *testing.T, src, body string) pathinputs.Report {
 	if len(f.Flows) != len(r.Routes) || len(f.Flows) == 0 {
 		t.Fatal(r, f)
 	}
-	return pathinputs.Inspect(pkg, f.Flows)
+	return pathinputs.Extract(pkg, f.Flows)
 }
 
 func TestOnlyStandaloneAssignmentsCanReplaceHooks(t *testing.T) {

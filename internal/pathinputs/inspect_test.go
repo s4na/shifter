@@ -125,7 +125,7 @@ func TestUnverifiedCallsRemainManual(t *testing.T) {
 			}
 		})
 	}
-	for _, stmt := range []string{`req.SetPathValue("slot","4")`, `req=other`, `*req=*other`, `change(&req)`} {
+	for _, stmt := range []string{`req.SetPathValue("slot","4")`, `(*h.Request).SetPathValue(req,"slot","4")`, `req=other`, `*req=*other`, `change(&req)`} {
 		r := inspect(t, base, stmt+`; if raw:=req.PathValue("slot");raw==""{fail(w);return};finish(w)`)
 		if len(r.Inputs) != 0 || len(r.Issues) != 1 {
 			t.Fatal(r)

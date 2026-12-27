@@ -175,6 +175,13 @@ func (s scanner) modified(body *ast.BlockStmt) bool {
 			if v.Sel.Name == "SetPathValue" && s.Same(v.X, s.request) {
 				changed = true
 			}
+		case *ast.CallExpr:
+			// In (*http.Request).SetPathValue(r, key, value), the
+			// receiver appears as the first explicit argument.
+			sel, ok := ast.Unparen(v.Fun).(*ast.SelectorExpr)
+			if ok && sel.Sel.Name == "SetPathValue" && len(v.Args) == 3 && s.Same(v.Args[0], s.request) {
+				changed = true
+			}
 		case *ast.AssignStmt:
 			for _, dst := range v.Lhs {
 				if star, ok := ast.Unparen(dst).(*ast.StarExpr); ok && s.Same(star.X, s.request) {

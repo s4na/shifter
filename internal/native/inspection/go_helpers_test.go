@@ -67,3 +67,69 @@ func Blend(s string)string{return strings.ToUpper(s)}`,
 		}
 	}
 }
+
+func TestLinkedTypeLocation(t *testing.T) {
+	root := input(t, map[string]string{
+		"go.mod": "module tools.example/kit\ngo 1.22\n",
+		"entry/routes.go": `package entry
+import ("net/http"; "tools.example/kit/tool")
+func routes() http.Handler{
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /art",serve)
+ return m
+}
+func serve(w http.ResponseWriter,r *http.Request){
+ _ = tool.Big()
+ w.WriteHeader(204)
+}`,
+		"tool/values.go": `package tool
+func Big() [4097]byte{return [4097]byte{}}`,
+	})
+	in, err := native.Open("to-rails", root, false, "entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := InspectInput(in)
+	if err != nil || r.HelpersChecked != 1 || !slices.Equal(r.Blocked, []int{1}) {
+		t.Fatal("missed bad helper type", r, err)
+	}
+	count := 0
+	for _, p := range r.Problems {
+		if p.Stage == "method" {
+			count++
+			if p.File != 1 || p.Line != 9 || p.Reason != "unsupported local helper" {
+				t.Fatalf("reported a dependency position: %+v", p)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal("duplicate or missing call site")
+	}
+}
+
+func TestLocalAdapterCannotReplaceHelper(t *testing.T) {
+	root := input(t, map[string]string{
+		"go.mod": "module github.com/distribution/reference\ngo 1.22\n",
+		"entry/routes.go": `package entry
+import ("net/http"; local "github.com/distribution/reference")
+func routes() http.Handler{
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /sample",serve)
+ return m
+}
+func serve(w http.ResponseWriter,r *http.Request){
+ if _,err:=local.ParseNormalizedNamed("box");err!=nil{w.WriteHeader(409)}
+}`,
+		"key.go": `package reference
+import "errors"
+func failure()error{return errors.New("unknown")}
+func ParseNormalizedNamed(string)(string,error){return "",failure()}`,
+	})
+	in, err := native.Open("to-rails", root, false, "entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files, err := in.Generate(); err == nil || files != nil {
+		t.Fatal("used an adapter for a local import")
+	}
+}

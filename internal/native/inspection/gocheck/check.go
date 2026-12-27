@@ -54,6 +54,7 @@ func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *modul
 	entry, err := factory.Inspect(root)
 	out := Result{Factory: err == nil}
 	groups := targets.Resolve(pkg.Files, &pkg.Info, handlers)
+	entryEnd := token.Pos(pkg.Pos.Base())
 	plan := linker.Bind(pkg.Pos, pkg.Files, src)
 	out.Unsafe = plan.Unsafe
 	check, err := compiler.Checker(pkg.Pos, plan.Files, entry.Setup)
@@ -71,10 +72,18 @@ func Inspect(root string, pkg *source.GoPackage, handlers []ast.Expr, src *modul
 		for _, fn := range group {
 			failures, checked := failed[fn]
 			if !checked {
+				dependencies := checkHelpers(plan, fn, check, helpers)
 				if err := check(fn); err != nil {
-					failures = append(failures, failureAt(fn, err))
+					issue := failureAt(fn, err)
+					// Type inference can reject the result inside the dependency.
+					// Its call site is already covered by the helper check.
+					if issue.At < entryEnd {
+						failures = append(failures, issue)
+					} else if len(dependencies) == 0 {
+						failures = append(failures, &Failure{At: fn.Pos(), Reason: "unsupported local helper"})
+					}
 				}
-				failures = append(failures, checkHelpers(plan, fn, check, helpers)...)
+				failures = append(failures, dependencies...)
 				failed[fn] = failures
 			}
 			for _, failure := range failures {

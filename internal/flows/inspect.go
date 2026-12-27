@@ -34,7 +34,8 @@ type Flow struct {
 }
 
 type Hook struct {
-	Check *Check `json:"check,omitempty"`
+	Render *Render `json:"render,omitempty"`
+	Check  *Check  `json:"check,omitempty"`
 	// Guard identifies the wrapper declaration and, for methods, the
 	// receiver variable at registration. No access rule is inferred.
 	Guard *Guard `json:"guard,omitempty"`
@@ -143,7 +144,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 		steps = append(steps, Step{Op: "finish", Key: key})
 	}
 	if b.branches == 0 || b.automatic == 0 {
-		return Flow{}, "no supported branch comparison or fixed reply within a branching handler"
+		return Flow{}, "no supported comparison, check, render call or fixed reply within a branching handler"
 	}
 	if !utf8.ValidString(b.flow.Source) || !utf8.ValidString(k[2]) {
 		return Flow{}, "invalid source location"

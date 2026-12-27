@@ -166,6 +166,42 @@ A [fixed reply](responses.md#what-carries-over) can follow a check that
 uses the writer only on refusal. Other writes may still require a manual
 response. Review how the helper uses the writer on both paths.
 
+## Share a display helper and keep its arguments
+
+When a `finish` hook has a `render` entry, you can port its display helper
+once. Shifter passes the original name and status to your implementation.
+It does not read templates or infer what the function does. Try the
+[synthetic calls](../internal/flows/render_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestRenderKeepsTheBindingDeclarationAndCallSite$' ./internal/flows
+```
+
+Expect a passing test. It compares status, a header set by the helper
+and body for nine GET, HEAD and POST requests, including denied requests.
+
+1. Check the entire call and the local function at `render.declaration`.
+   The hook must consist of one call, optionally followed by a bare return.
+   It passes the original writer and request, a nonempty constant string,
+   a constant integer from 200 to 599 and a named struct value. The final
+   argument must be a variable or struct literal. Methods must use the
+   handler's receiver. Check runtime state for each caller separately.
+2. Map each reviewed declaration to a function in a `renderers` hash.
+   Your function receives the fixed binding, Rack environment, request
+   state, name, status and data. Port the helper's checks, headers,
+   rendering and other effects. Return the complete Rack response.
+   Treat the name as data. Use a trusted lookup for known templates.
+3. At the hook's key, use
+   `ShiftedFlows.render(binding, key, renderers) { |route, env, state| ... }`.
+   The block supplies the last argument. Review its source span from
+   `render.data` to `render.data_end` (exclusive), including any calls in
+   a struct literal. Keep the outer wrapper and the other hooks.
+
+Only the selected branch requests the data. A nil value stops it with
+501 before calling the renderer. Missing implementations, a missing block
+or reusing the hook at another site or route stop the handler with 501
+before any hook runs. You can still implement an entire `finish` directly.
+
 ## Share one error response
 
 Some `finish` hooks list a `responder` location. This points to a local
@@ -246,7 +282,8 @@ and `return`. It can compare the request method with a string or a
 standard Go constant such as `http.MethodGet`. It can check the result
 of the preceding assignment against nil, a boolean or a string. More complex
 conditions need a predicate hook. A plan requires at least one branch
-and at least one supported comparison, early return check or fixed reply.
+and at least one supported comparison, early return check, display call
+or fixed reply.
 
 Loops, `switch`, `select`, `defer`, goroutines, nested functions and branches
 nested more than 24 levels are excluded. Review skipped entries under

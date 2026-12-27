@@ -151,6 +151,16 @@ apps = plans.to_h do |plan|
     status = ShiftedFlows.bind(binding,bad).call(env).first
     abort "invalid value" unless status==501 && events.end_with?("c")
   end
+  ["cursor","predicate"].each do |kind|
+    events.clear
+    bad = hooks.merge(by_kind[kind].first=>->(env,s) { [].each.next })
+    begin
+      ShiftedFlows.bind(binding,bad).call(env)
+      abort "swallowed iteration failure"
+    rescue StopIteration
+      abort "cleanup or terminal order" unless events.end_with?("c") && !events.include?("t") && !events.include?("z")
+    end
+  end
   [binding[1],ShiftedFlows.bind(binding,hooks)]
 end
 File.foreach("expected.jsonl") do |line|

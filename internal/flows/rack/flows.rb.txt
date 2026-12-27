@@ -240,7 +240,7 @@ SHIFTER_FLOWS
         when "rows"
           return [501, {}, []] unless collect_rows(step.fetch("rows"), invoke(step))
         when "cursor"
-          loop do
+          while true
             more = invoke(step)
             break if false.equal?(more)
             return [501, {}, []] unless true.equal?(more)

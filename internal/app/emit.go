@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/routes"
 )
 
@@ -25,7 +26,7 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.MarshalIndent(p, "", "  ")
+	data, err := json.MarshalIndent(document{appFormat, direction, p}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -34,17 +35,18 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 	case "to-go":
 		files["shifted/router.go"] = router["router.go"]
 		files["shifted/routes.json"] = router["routes.json"]
-		err = emitGo(p.Endpoints, files)
+		err = emitGo(p.Endpoints, files, p.Origin == "go")
 	case "to-rails":
 		files["config/routes.rb"] = router["config/routes.rb"]
 		files["routes.json"] = router["routes.json"]
-		err = emitRails(p.Endpoints, files)
+		err = emitRails(p.Endpoints, files, p.Origin == "go")
 	default:
 		return nil, fmt.Errorf("unsupported application target")
 	}
 	if err != nil {
 		return nil, err
 	}
+	seal(files, direction)
 	return files, nil
 }
 
@@ -92,7 +94,7 @@ func validate(e Endpoint) error {
 			return fmt.Errorf("expected text response")
 		}
 	case "list", "one":
-		if e.SQL == "" || len(e.Fields) == 0 {
+		if !queries.SQLiteSelect(e.SQL, len(e.Args)) || len(e.Fields) == 0 {
 			return fmt.Errorf("incomplete query")
 		}
 		keys := map[string]bool{}
@@ -153,4 +155,19 @@ func responseBytes(body any) string {
 	// Generate has already checked that the complete plan is JSON encodable.
 	data, _ := json.Marshal(body)
 	return string(data)
+}
+
+// Go's json.Encoder appends a newline, while Rails serializes JSON without it.
+func bodyJSON(data any, goOrigin bool) string {
+	if goOrigin {
+		return responseBytes(data) + "\n"
+	}
+	return responseBytes(data)
+}
+
+func errorJSON(status int, data any, goOrigin bool) string {
+	if !goOrigin && data == nil && status != 200 {
+		return ""
+	}
+	return bodyJSON(data, goOrigin)
 }

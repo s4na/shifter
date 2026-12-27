@@ -2,8 +2,10 @@
 
 **English** · [日本語](demo.ja.md) · [Guides](README.md)
 
-[Run the demo](../demo/README.md) first. For each direction, the original
-and translated apps read the same isolated SQLite database.
+[Run the demo](../demo/README.md) first. Each direction uses a handwritten
+source and two generated apps. The [application converter](applications.md)
+generates the handlers too. Each stage reads its own copy of the test data.
+The demo checks the status, Content-Type, parsed JSON and ordered SQLite rows.
 
 ## What the six requests check
 
@@ -16,7 +18,24 @@ and translated apps read the same isolated SQLite database.
 | `/lamps/3` | A lamp with null watts |
 | `/lamps/9` | Status 404 with `{"error":"missing"}` |
 
-## Compare with Equivalence
+## Compare every pair of stages
+
+Use Equivalence with support for `equiv traces --requirements`.
+
+```sh
+ruby demo/full.rb --equiv
+```
+
+For each direction the demo compares all three pairs. Expect six HTTP
+matches and one SQLite match in each comparison. The demo then omits the
+same required observation on both sides, once for SQLite and once for HTTP.
+Each of these checks should return `unknown` (exit **2**). The demo itself
+exits **0** when every result is as expected.
+
+## Test individual layers and deliberate differences
+
+`ruby demo/check.rb` connects the generated routes, records and queries with
+handwritten handlers. It uses a shared SQLite fixture per direction.
 
 Use a version of [Equivalence](https://github.com/s4na/equivalence/blob/main/docs/runtime.md)
 that supports SQLite in `equiv traces`. Run this command from the repository root.

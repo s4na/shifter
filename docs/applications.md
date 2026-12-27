@@ -62,8 +62,12 @@ contain sensitive data.
   by default. `app --partial to-go` implements recognized endpoints and
   returns 501 for known routes with unsupported handlers. It cannot protect
   routes the scanner missed.
-- Review the [routing limits](routes.md). Implicit extensions, invalid paths,
-  application settings, middleware and database error details can differ.
+- The sample accepts `/lamps/1.json` with `id` set to `1` and `format` to
+  `json`. See [dots and extensions](routes.md#check-dots-and-extensions).
+  A generated `head` response can have a different `Content-Type` when
+  Rails chooses the type from the extension or `Accept` header.
+  Invalid paths, application settings, middleware and database error details
+  can also differ.
   Review the generated files and check responses and access controls on isolated
   test data before use.
 
@@ -93,3 +97,26 @@ opens SQLite read-only and binds the captured path values.
 - Middleware, unknown calls, additional headers and writes are unsupported.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
+
+## Translate a generated application back
+
+Use fresh directories and the same version of Shifter for both steps.
+
+```sh
+work=$(mktemp -d)
+go build -o "$work/shifter" ./cmd/shifter
+"$work/shifter" app to-go demo/rails "$work/go"
+"$work/shifter" app to-rails "$work/go" "$work/back-in-rails"
+"$work/shifter" app to-rails demo/go "$work/rails"
+"$work/shifter" app to-go "$work/rails" "$work/back-in-go"
+```
+
+Shifter rebuilds the expected files from the versioned `shifter.json` plan
+and checks every byte against the generated directory. Added files (including
+`Gemfile.lock`), missing files, edits or symlinks stop the return trip. Keep a
+clean copy before building or editing. The report and digest check consistency
+only. Review the source of the files before running any code. The result is
+new code for the supported behavior. Comments, the original file layout and
+customizations are outside its scope.
+
+[Run both trips](../demo/README.md) to check all three stages.

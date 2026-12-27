@@ -62,7 +62,8 @@ stages with expected results. Run the [demo](../demo/README.md) separately.
 Analysis reads the input locally without starting the app. Generated code
 can contain SQL, names and values from the source. Keep input, output and
 reports private. Review generated files before running them. Use isolated
-fixtures and read-only connections for the database examples.
+fixtures and read-only connections for reads. Test [writes](mutations.md)
+inside a transaction on a disposable database and check the values again after rollback.
 
 Follow the [contribution rules](../AGENTS.md). Check both languages by hand
 and rerun any changed examples. A successful build alone cannot establish

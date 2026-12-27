@@ -25,6 +25,8 @@ module Values
       { op: "or", path: lookup(node.left), item: value(node.right) }
     when Prism::AndNode
       { op: "and", path: lookup(node.left), item: value(node.right) }
+    when Prism::CaseNode
+      case_expression(node, "choice") { |arm| value(single(arm)) }
     when Prism::IfNode
       alternative = node.respond_to?(:subsequent) ? node.subsequent : node.consequent
       require_shape(!node.if_keyword_loc && alternative.is_a?(Prism::ElseNode))
@@ -45,6 +47,25 @@ module Values
     else
       { op: "lookup", path: lookup(node) }
     end
+  end
+
+  # A constant name is data for an explicit resolver. Ordered, lazy
+  # branches preserve the first match and never execute a Ruby constant.
+  def case_expression(node, op)
+    input = { op: "lookup", path: lookup(node.predicate) }
+    other = node.respond_to?(:else_clause) ? node.else_clause : node.consequent
+    result = yield(other.statements) if other
+    result ||= { op: "literal", literal: nil } if op == "choice"
+    require_shape(!node.conditions.empty?)
+    node.conditions.reverse_each do |arm|
+      require_shape(arm.is_a?(Prism::WhenNode) && arm.conditions.one?)
+      constant = arm.conditions.first
+      require_shape(constant.is_a?(Prism::ConstantReadNode))
+      name = { op: "literal", literal: constant.name.to_s }
+      guard = { op: "helper", name: "===", operands: [name, input] }
+      result = { op:, source: guard, item: yield(arm.statements), fallback: result }
+    end
+    result
   end
 
   # Predicates operate on reviewed inputs. Do not permit arbitrary calls

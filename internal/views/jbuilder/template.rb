@@ -35,6 +35,10 @@ class Template
     parts = []
     statements.each do |statement|
       @line = statement.location.start_line
+      if statement.is_a?(Prism::CaseNode)
+        parts << case_expression(statement, "if") { |arm| build(arm) }
+        next
+      end
       if statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
         parts << condition(statement)
         next

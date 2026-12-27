@@ -51,7 +51,13 @@ func (s scope) helper(n Node) (any, error) {
 		}
 		call.Arguments, call.Keywords = args, named
 	}
-	return s.resolve(call)
+	result, err := s.resolve(call)
+	if n.Name == "===" && err == nil {
+		if _, ok := result.(bool); !ok {
+			return nil, fmt.Errorf("expected boolean case match")
+		}
+	}
+	return result, err
 }
 
 func (s scope) condition(n Node, value any) (any, error) {

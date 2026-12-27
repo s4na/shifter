@@ -38,11 +38,13 @@ type Spec struct {
 // Write is one complete, filtered Rails record operation. Its SQL is built
 // from inspected columns only. PathKey identifies a primary key in the URL.
 type Write struct {
-	Action  string         `json:"action"`
-	Table   string         `json:"table"`
-	PathKey string         `json:"path_key,omitempty"`
-	Record  bool           `json:"record,omitempty"`
-	Filter  *params.Filter `json:"filter,omitempty"`
+	// RequiredStrings are the text fields validated before a conditional save.
+	RequiredStrings []string       `json:"required_strings,omitempty"`
+	Action          string         `json:"action"`
+	Table           string         `json:"table"`
+	PathKey         string         `json:"path_key,omitempty"`
+	Record          bool           `json:"record,omitempty"`
+	Filter          *params.Filter `json:"filter,omitempty"`
 }
 
 type Param struct {

@@ -72,3 +72,28 @@ func TestRailsHealthHasNoFixedBodyOrQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestPresenceValidationRequiresKnownStringsAndARecordResponse(t *testing.T) {
+	filter := &params.Filter{Mode: "require_permit", Root: "lamp", Fields: []params.Field{{Key: "label", Kind: "scalar"}}}
+	e := endpoint.Spec{
+		Status: 201, Kind: "write", ContentType: "application/json; charset=utf-8",
+		Route:  routes.Route{Method: "POST", Path: "/lamps"},
+		Write:  &endpoint.Write{Action: "create", Table: "lamps", Record: true, Filter: filter},
+		Fields: []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "label", Kind: "string"}},
+	}
+	for _, names := range [][]string{{}, {"id"}, {"label", "label"}, {"unknown"}} {
+		e.Write.RequiredStrings = names
+		if err := e.Validate(); err == nil {
+			t.Fatalf("accepted %+v", names)
+		}
+	}
+	e.Write.RequiredStrings = []string{"label"}
+	if err := e.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	e.Status = 204
+	e.Write.Record = false
+	if err := e.Validate(); err == nil {
+		t.Fatal("accepted empty success response")
+	}
+}

@@ -14,15 +14,20 @@ SHIFTER_READS
 
   def self.hook(binding, key, &receiver)
     plan = PLANS[[binding, key]]
-    return unless plan && receiver
+    return unless plan && plan["type"] != "record" && receiver
+    handler(plan, receiver) { Read.new(plan) }
+  end
 
+  def self.handler(plan, receiver)
     lambda do |env, state|
-      operation = Read.new(plan)
+      operation = yield
       result = operation.run(env, state, receiver)
       state[plan.fetch("hook")] = result if result
       result
     end
   end
+
+  private_class_method :handler
 
   class Read
     def initialize(plan)
@@ -35,10 +40,7 @@ SHIFTER_READS
       row = receiver.call(env, state, method(:fetch))
       return unless @called
       return pair(nil, NoRows.new) if row.nil?
-      unless row.is_a?(Array) && row.length == 1 && valid?(@plan.fetch("type"), row.first)
-        return pair(nil, TypeError.new("expected one matching scalar"))
-      end
-      pair(row.first, nil)
+      decode(row)
     rescue ActiveRecord::ConnectionNotEstablished
       nil
     rescue ActiveRecord::ActiveRecordError => error
@@ -49,6 +51,13 @@ SHIFTER_READS
     end
 
     private
+
+    def decode(row)
+      unless row.is_a?(Array) && row.length == 1 && valid?(@plan.fetch("type"), row.first)
+        return pair(nil, TypeError.new("expected one matching scalar"))
+      end
+      pair(row.first, nil)
+    end
 
     def fetch(*args)
       raise ArgumentError, "read unavailable" unless @active && !@called
@@ -73,4 +82,6 @@ SHIFTER_READS
     end
   end
   private_constant :Read
+
+ROW_RUNTIME
 end

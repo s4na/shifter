@@ -11,10 +11,11 @@ import (
 )
 
 type Layout struct {
-	CustomReceiver bool     `json:"custom_receiver"`
-	Scan           string   `json:"scan"`
-	Helper         string   `json:"helper,omitempty"`
-	Columns        []Column `json:"columns"`
+	Destinations   []Destination `json:"-"`
+	CustomReceiver bool          `json:"custom_receiver"`
+	Scan           string        `json:"scan"`
+	Helper         string        `json:"helper,omitempty"`
+	Columns        []Column      `json:"columns"`
 }
 
 type Column struct {
@@ -66,7 +67,7 @@ func Inspect(pkg *source.GoPackage, fn *ast.FuncDecl, query *ast.CallExpr) *Layo
 	if !ok || method.Sel.Name != "Scan" || !direct(method.X) {
 		return nil
 	}
-	layout := Layout{Scan: s.at(scan), Helper: helper}
+	layout := Layout{Scan: s.at(scan), Helper: helper, Destinations: s.destinations(scan, target)}
 	found := false
 	for i, x := range scan.Args {
 		col := Column{Position: i + 1}

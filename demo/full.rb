@@ -1,9 +1,11 @@
 # Exercise complete applications generated from the trusted demo fixtures.
+require "fileutils"
 require "json"
 require "open3"
 require "tmpdir"
 require_relative "fixtures"
 
+WITH_VIEWS = ARGV.delete("--views")
 ROWS = [[1, "east", 0], [2, "west", 40], [3, "east", nil]].freeze
 REQUIREMENTS = EXPECTED.keys.to_h do |path|
   [path, %w[/http/status /http/content_type /http/body]]
@@ -38,6 +40,7 @@ def observe(source, language, root, dir)
   prepare(source, db)
   env = { "SHIFTER_DB" => db, "DEMO_PATHS" => JSON.generate(EXPECTED.keys),
           "DEMO_HTTP" => File.join(dir, "http.json") }
+  env["DEMO_VIEWS"] = root if WITH_VIEWS && root.end_with?("/view_app")
   if language == "go"
     observe_go(root, dir, env)
   else
@@ -46,7 +49,8 @@ def observe(source, language, root, dir)
 
   responses = JSON.parse(File.read(env.fetch("DEMO_HTTP")))
   media = source == "go" ? "application/json" : "application/json; charset=utf-8"
-  EXPECTED.each do |path, (status, body)|
+  expected = WITH_VIEWS ? VIEW_EXPECTED : EXPECTED
+  expected.each do |path, (status, body)|
     want = { "status" => status, "content_type" => media, "body" => body }
     got = responses.fetch(path)
     next if got.eql?(want)
@@ -94,13 +98,31 @@ def verify_traces(dir, stages)
   compare(dir, *incomplete, missing: "http")
 end
 
-abort "Usage: ruby demo/full.rb [--equiv]" unless ARGV.empty? || ARGV == ["--equiv"]
+# Reuse the Rails routes, model and schema, changing the controller and views.
+def view_app(dir)
+  root = File.join(dir, "view_app")
+  FileUtils.cp_r(File.join(__dir__, "rails"), root)
+  FileUtils.cp_r(File.join(__dir__, "view_app", "."), root)
+  root
+end
+
+VIEW_EXPECTED = {
+  "/halls/east/lamps" => [200, [{ "id" => 1, "power" => 0 }, { "id" => 3, "power" => nil }]],
+  "/halls/west/lamps" => [200, [{ "id" => 2, "power" => 40 }]],
+  "/halls/empty/lamps" => [200, []],
+  "/lamps/2" => [200, { "id" => 2, "power" => 40 }],
+  "/lamps/3" => [200, { "id" => 3, "power" => nil }],
+  "/lamps/9" => [404, { "error" => "missing" }]
+}.freeze
+
+abort "Usage: ruby demo/full.rb [--views] [--equiv]" unless ARGV.empty? || ARGV == ["--equiv"]
 ENV.update("GOWORK" => "off", "GOPROXY" => "off", "GOTOOLCHAIN" => "local")
 Dir.mktmpdir do |dir|
   cli = File.join(dir, "shifter")
   system("go", "build", "-o", cli, "./cmd/shifter", chdir: File.dirname(__dir__), exception: true)
-  [%w[rails go], %w[go rails]].each do |source, target|
-    original = File.join(__dir__, source)
+  directions = WITH_VIEWS ? [%w[rails go]] : [%w[rails go], %w[go rails]]
+  directions.each do |source, target|
+    original = WITH_VIEWS ? view_app(dir) : File.join(__dir__, source)
     translated = File.join(dir, "to-#{target}")
     restored = File.join(dir, "back-to-#{source}")
     system(cli, "app", "to-#{target}", original, translated, exception: true)

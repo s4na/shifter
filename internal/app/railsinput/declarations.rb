@@ -105,7 +105,7 @@ class Declarations
     end
     selected = methods.fetch(action.to_sym) { raise Unsupported, "missing public action" }
     raise Unsupported, "action with parameters" if selected.parameters
-    [file, selected, helpers]
+    [file, selected, helpers, framework]
   end
 
   def unshadowed(controller, key)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/s4na/shifter/internal/app/endpoint"
+	"github.com/s4na/shifter/internal/app/railsinput/catalog"
 	"github.com/s4na/shifter/internal/routes"
 )
 
@@ -42,7 +43,7 @@ func TestHealthRequiresMatchingFrameworkVersions(t *testing.T) {
 
 func TestHealthReadsConfigurationWithoutRunningInitializers(t *testing.T) {
 	r := routes.Route{Method: "GET", Path: "/ready", Target: endpoint.HealthTarget, PathStyle: "rails"}
-	input := inputs{Routes: routes.Report{Routes: []routes.Route{r}}}
+	input := catalog.Input{Routes: routes.Report{Routes: []routes.Route{r}}}
 	for _, tc := range []struct {
 		name, file, source string
 		ok                 bool
@@ -92,7 +93,7 @@ func TestHealthChecksTheDeclarationAndKeepsOtherRoutes(t *testing.T) {
 	report, err := readActions(railsActionFiles(t, map[string]string{
 		"Gemfile.lock":  healthLock,
 		"controller.rb": "class ChecksController < ActionController::API; def show; head :ok; end; end",
-	}), inputs{Routes: routes.Report{Routes: []routes.Route{post, other, capture, r}}})
+	}), catalog.Input{Routes: routes.Report{Routes: []routes.Route{post, other, capture, r}}})
 	if err != nil || len(report.Issues) != 2 || len(report.Endpoints) != 2 ||
 		report.Endpoints[0].Kind != "empty" || report.Endpoints[1].Kind != endpoint.RailsHealth {
 		t.Fatal(err, report)
@@ -109,7 +110,7 @@ func TestHealthChecksControllerHookImports(t *testing.T) {
 		if imported != "" {
 			files["lib/helper.rb"] = imported
 		}
-		report, err := readActions(railsActionFiles(t, files), inputs{Routes: routes.Report{Routes: []routes.Route{r}}})
+		report, err := readActions(railsActionFiles(t, files), catalog.Input{Routes: routes.Report{Routes: []routes.Route{r}}})
 		if err != nil || (len(report.Endpoints) == 1) != (imported == "class Helper; end") {
 			t.Fatal(err, report)
 		}

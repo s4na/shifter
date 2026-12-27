@@ -103,14 +103,56 @@ func (r *relation) insert(method string, args []any) any {
 	query, params := r.insertSQL(data, changes)
 	n := r.v.ormWrite(query, params)
 	r.loaded = nil
-	if changes != nil && r.scope != "" && n == 0 {
-		// MySQL also reports zero when a matching row is unchanged.
-		// Never report a successful update of a different owner's row.
-		check := r.copy()
-		check.where(data, false)
-		ormCheck(check.first() != nil)
+	if changes != nil && n == 0 {
+		r.confirmUnchanged(data, changes)
 	}
 	return array()
+}
+
+// The model's conventional key can differ from the database declaration,
+// especially on join tables. Preserve the declared composite key order.
+func (r *relation) primaryColumns() []string {
+	query := "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk"
+	if r.v.dialect == "mysql" {
+		query = "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION"
+	}
+	rows, err := r.v.ormDB().QueryContext(r.v.ctx, query, ormName(r.model.table))
+	ormCheck(err == nil)
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var column string
+		ormCheck(rows.Scan(&column) == nil)
+		columns = append(columns, ormName(column))
+	}
+	ormCheck(rows.Err() == nil && len(columns) > 0)
+	return columns
+}
+
+// MySQL may report zero for an unchanged row. Require that exact primary
+// key, the relation's scope and the requested updates. Other input columns
+// need not match because update_only deliberately leaves them untouched.
+func (r *relation) confirmUnchanged(data *dict, changes *list) {
+	values := map[string]any{}
+	for _, k := range data.Keys {
+		values[strings.ToLower(ormName(k))] = data.Data[k]
+	}
+	expected := hash()
+	for _, column := range r.primaryColumns() {
+		if strings.EqualFold(r.scope, column) {
+			continue
+		}
+		value := values[strings.ToLower(column)]
+		ormCheck(value != nil)
+		expected.Put(column, value)
+	}
+	for _, key := range *changes {
+		column := ormName(key)
+		expected.Put(column, values[strings.ToLower(column)])
+	}
+	check := r.copy()
+	check.where(expected, false)
+	ormCheck(check.first() != nil)
 }
 
 // Keep the association key out of the conflict update. Duplicate inserts
@@ -140,13 +182,21 @@ func (r *relation) insertSQL(data *dict, updates *list) (string, []any) {
 		}
 		return query + " ON CONFLICT DO NOTHING", params
 	}
-	var sets []string
+	var target []string
 	seen := map[string]bool{}
+	if !mysql {
+		for _, column := range r.primaryColumns() {
+			target = append(target, ormQuote(column))
+			seen[strings.ToLower(column)] = true
+		}
+	}
+	var sets []string
 	for _, field := range *updates {
 		key := ormName(field)
 		value, ok := values[key]
-		ormCheck(ok && !seen[key] && !strings.EqualFold(key, r.scope) && !strings.EqualFold(key, r.model.pk))
-		seen[key] = true
+		fold := strings.ToLower(key)
+		ormCheck(ok && !seen[fold] && !strings.EqualFold(key, r.scope) && !strings.EqualFold(key, r.model.pk))
+		seen[fold] = true
 		column := ormQuote(key)
 		if mysql && r.scope != "" {
 			sets = append(sets, column+" = IF("+ormQuote(r.scope)+" = ?, ?, "+column+")")
@@ -159,7 +209,7 @@ func (r *relation) insertSQL(data *dict, updates *list) (string, []any) {
 	if mysql {
 		return query + " ON DUPLICATE KEY UPDATE " + strings.Join(sets, ", "), params
 	}
-	query += " ON CONFLICT DO UPDATE SET " + strings.Join(sets, ", ")
+	query += " ON CONFLICT (" + strings.Join(target, ", ") + ") DO UPDATE SET " + strings.Join(sets, ", ")
 	if r.scope != "" {
 		query += " WHERE " + ormQuote(r.scope) + " = ?"
 		params = append(params, r.scopeValue)

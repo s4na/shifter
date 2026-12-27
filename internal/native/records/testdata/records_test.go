@@ -56,7 +56,7 @@ func fixture(t *testing.T) *frame {
 	_, err = db.Exec(`
 		CREATE TABLE rooms (number INTEGER PRIMARY KEY,label TEXT,lit BOOLEAN);
 		CREATE TABLE lights (id INTEGER PRIMARY KEY,room INT REFERENCES rooms(number),position INT,lux INT CHECK(lux>=0));
-		CREATE TABLE tags (room INT REFERENCES rooms(number),code TEXT,caption TEXT,token TEXT UNIQUE,PRIMARY KEY(room,code));
+		CREATE TABLE tags (room INT REFERENCES rooms(number),code TEXT,caption TEXT,token TEXT UNIQUE,PRIMARY KEY(code,room));
 		INSERT INTO rooms VALUES(4,'arch',1),(8,'desk',0),(9,'shed',NULL);
 		INSERT INTO lights VALUES(10,4,2,80),(11,4,1,60),(12,8,1,30);
 		INSERT INTO tags VALUES(8,'x','original','reserved');
@@ -162,6 +162,40 @@ func TestScopedWritesAndValidation(t *testing.T) {
 		func() { c.call(tags, "insert", hash("code", "x", sym("code"), "y")) },
 	} {
 		expect(t, dbError, run)
+	}
+}
+
+func TestSQLiteUpsertTargetsOnlyThePrimaryKey(t *testing.T) {
+	c := fixture(t)
+	tags := c.call(c.call(klass("Room"), "find", int64(8)), "tags").(*relation)
+	updates := array(sym("caption"))
+	opts := hash(sym("update_only"), updates)
+	data := hash("code", "other", "token", "reserved", "caption", "changed")
+	expect(t, dbError, func() { c.call(tags, "upsert", data, opts) })
+	equal(t, c.call(tags, "pluck", "code", "caption"), array(array("x", "original")))
+	query, _ := tags.insertSQL(data, updates)
+	if !strings.Contains(query, "ON CONFLICT (`code`, `room`) DO UPDATE") {
+		t.Fatal(query)
+	}
+	if _, err := c.v.db.Exec("CREATE TABLE labels(code TEXT UNIQUE, caption TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	c.v.model("Label", "labels", "id")
+	expect(t, dbError, func() { c.call(klass("Label"), "upsert", hash("code", "x", "caption", "test"), opts) })
+	equal(t, c.call(klass("Label"), "count"), int64(0))
+}
+
+func TestZeroChangesNeedTheExactKeyAndSelectedValues(t *testing.T) {
+	c := fixture(t)
+	tags := c.call(c.call(klass("Room"), "find", int64(8)), "tags").(*relation)
+	updates := array(sym("caption"))
+	tags.confirmUnchanged(hash("code", "x", "token", "ignored", "caption", "original"), updates)
+	for _, bad := range []*dict{
+		hash("caption", "original"),
+		hash("code", "different", "caption", "original"),
+		hash("code", "x", "caption", "different"),
+	} {
+		expect(t, dbError, func() { tags.confirmUnchanged(bad, updates) })
 	}
 }
 

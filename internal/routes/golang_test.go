@@ -1,0 +1,236 @@
+package routes
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func goSource(t *testing.T, dir, name, source string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGoRegistrationOrder(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "dispatch.go", `package api
+import h "net/http"
+type station struct { routes *h.ServeMux }
+func (s *station) install(){
+	s.routes.HandleFunc("GET /{$}", s.Welcome)
+	s.installGroups()
+	addAssets(s, "/assets")
+	s.routes.Handle(h.MethodPost+" /notes", check(s.Write))
+}
+func addAssets(s *station, prefix string) {
+	s.routes.HandleFunc("GET "+prefix+"/{path...}", s.Download)
+}
+`)
+	goSource(t, dir, "catalog.go", `package api
+func (s *station) installGroups(){
+	for _, group := range []string{"weekly", "monthly"} {
+		prefix := "/plans/" + group
+		s.routes.HandleFunc("GET "+prefix, s.List)
+		s.routes.HandleFunc("PATCH "+prefix+"/{code}", s.protect(s.Patch))
+	}
+}
+`)
+	goSource(t, dir, "_disabled.go", "not Go")
+	goSource(t, dir, "dispatch_test.go", "not Go")
+	goSource(t, dir, "other.go", "//go:build ignore\n\nnot Go")
+	report, err := Go(dir)
+	if err != nil || len(report.Issues) > 0 {
+		t.Fatalf("%v %+v", err, report.Issues)
+	}
+	var got []string
+	for _, r := range report.Routes {
+		got = append(got, fmt.Sprintf("%s:%d %s %s %s", r.File, r.Line, r.Method, r.Path, r.Target))
+	}
+	want := []string{
+		"dispatch.go:5 GET / s.Welcome",
+		"catalog.go:5 GET /plans/weekly s.List",
+		"catalog.go:6 PATCH /plans/weekly/:code s.protect(s.Patch)",
+		"catalog.go:5 GET /plans/monthly s.List",
+		"catalog.go:6 PATCH /plans/monthly/:code s.protect(s.Patch)",
+		"dispatch.go:11 GET /assets/*path s.Download",
+		"dispatch.go:8 POST /notes check(s.Write)",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestGoReportsUnsupportedRegistrations(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "routes.go", `package api
+func install(){
+	m.HandleFunc("GET /one", func() { panic("private text") })
+	m.HandleFunc(prefix+"/two", target)
+	if enabled { m.HandleFunc("GET /three", target) }
+	m.Handle("GET /four", gate("private text", target))
+	m.HandleFunc("GET /catch/", target)
+	m.HandleFunc("/any", target)
+	m.HandleFunc("GET /{x}/{x}", target)
+	pattern := "GET /five"
+	if flag { pattern = "GET /six" }
+	m.HandleFunc(pattern, target)
+}
+`)
+	report, err := Go(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Routes) != 1 || !strings.HasPrefix(report.Routes[0].Target, "func@routes.go:3:") || strings.Contains(fmt.Sprint(report), "private text") {
+		t.Fatal(report)
+	}
+	var lines []int
+	for _, issue := range report.Issues {
+		if issue.File != "routes.go" || issue.Reason == "" {
+			t.Fatal(issue)
+		}
+		lines = append(lines, issue.Line)
+	}
+	if !slices.Equal(lines, []int{4, 5, 6, 7, 8, 9, 12}) {
+		t.Fatal(report)
+	}
+}
+
+func TestGoRejectsSymlinkAndMixedPackages(t *testing.T) {
+	dir := t.TempDir()
+	other := t.TempDir()
+	goSource(t, other, "source.go", "package api")
+	if err := os.Symlink(filepath.Join(other, "source.go"), filepath.Join(dir, "alias.go")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Go(dir); err == nil {
+		t.Error("accepted a link outside the package")
+	}
+	goSource(t, other, "other.go", "package ui")
+	if _, err := Go(other); err == nil {
+		t.Error("accepted a mixed package")
+	}
+}
+
+func TestGoUncertainDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		routes     int
+	}{
+		{"overlap", `a.HandleFunc("GET /logs/{day}", show); a.HandleFunc("GET /logs/latest", recent)`, 2},
+		{"indirect registration", `alias := a.HandleFunc; alias("GET /day", page)`, 0},
+		{"nested registration", `a.HandleFunc("GET /day", func() { a.HandleFunc("POST /late", add) })`, 1},
+		{"multiple routers", `a.HandleFunc("GET /first", page); b.HandleFunc("GET /second", page)`, 2},
+		{"early exit", `for _, v:=range []string{"x","y"} { if enabled {break}; a.HandleFunc("GET /"+v,page) }`, 0},
+		{"literal parameter", `a.HandleFunc("GET /:literal",page)`, 0},
+		{"literal wildcard", `a.HandleFunc("GET /*literal",page)`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			goSource(t, dir, "web.go", `package web
+import "net/http"
+func Setup(a,b *http.ServeMux) {
+`+tc.body+"\n}")
+			r, err := Go(dir)
+			if err != nil || len(r.Routes) != tc.routes || len(r.Issues) != 1 {
+				t.Fatalf("%v %+v", err, r)
+			}
+		})
+	}
+}
+
+func TestGoLocalRouterOrder(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "site.go", `package site
+type ordered struct{}
+func (o *ordered) Handle(pattern string, page func()) {}
+func Setup() {
+	m := &ordered{}
+	m.Handle("GET /notes/{topic}", page)
+	extra(m)
+}
+func extra(mux *ordered) { mux.Handle("GET /notes/featured", featured) }
+`)
+	r, err := Go(dir)
+	if err != nil || len(r.Issues) > 0 || len(r.Routes) != 2 || r.Routes[0].Path != "/notes/:topic" || r.Routes[1].Path != "/notes/featured" {
+		t.Fatalf("%v %+v", err, r)
+	}
+}
+
+func TestGoGuardBeforeRegistration(t *testing.T) {
+	for _, guard := range []string{"if disabled { return }", "switch mode { case 2: return }", "if invalid { panic(err) }"} {
+		dir := t.TempDir()
+		goSource(t, dir, "site.go", `package site
+func Setup(m *Mux) {
+	m.HandleFunc("GET /open", func() { return })
+	`+guard+`
+	add(m)
+	m.HandleFunc("GET /later", page)
+}
+func add(m *Mux) { m.HandleFunc("GET /preview", page) }
+`)
+		r, err := Go(dir)
+		if err != nil || len(r.Routes) != 3 || len(r.Issues) != 1 || r.Issues[0].Line != 4 {
+			t.Fatalf("%s: %v %+v", guard, err, r)
+		}
+	}
+}
+
+func TestGoMutableHelperReceiver(t *testing.T) {
+	dir := t.TempDir()
+	goSource(t, dir, "site.go", `package site
+func Setup(a,b *Mux) { add(a,b) }
+func add(m,other *Mux) {
+	m.HandleFunc("GET /north", page)
+	m = other
+	m.HandleFunc("GET /south", page)
+}
+`)
+	r, err := Go(dir)
+	if err != nil || len(r.Routes) != 2 || len(r.Issues) == 0 {
+		t.Fatalf("%v %+v", err, r)
+	}
+}
+
+func TestReplacedRouterField(t *testing.T) {
+	for _, change := range []string{"s.mux = other", "alias := s; alias.mux = other", "replace(&s.mux)", "*s = next"} {
+		dir := t.TempDir()
+		goSource(t, dir, "api.go", `package api
+type Server struct { mux *Mux }
+func (s *Server) Init() {
+	s.mux.HandleFunc("GET /primary", page)
+	`+change+`
+	s.mux.HandleFunc("GET /replacement", page)
+}`)
+		r, err := Go(dir)
+		if err != nil || len(r.Routes) != 2 || len(r.Issues) == 0 {
+			t.Fatalf("%s: %v %+v", change, err, r)
+		}
+	}
+}
+
+func TestGoRouterLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		shared     bool
+	}{
+		{"factory", `func install(){build("/north");build("/south")}
+func build(path string)*Mux { m:=new(Mux); m.HandleFunc("GET "+path, page); return m }`, false},
+		{"loop", `func install(){for _,path:=range []string{"/north","/south"}{var m Mux;m.HandleFunc("GET "+path,page)}}`, false},
+		{"shared", `func install(){m:=new(Mux); add(m,"/north"); add(m,"/south")}
+func add(m *Mux,path string){m.HandleFunc("GET "+path,page)}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			goSource(t, dir, "api.go", "package api\ntype Mux struct{}\n"+tc.body)
+			r, err := Go(dir)
+			if err != nil || len(r.Routes) != 2 || (len(r.Issues) == 0) != tc.shared {
+				t.Fatal(err, r)
+			}
+		})
+	}
+}

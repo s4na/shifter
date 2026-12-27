@@ -1,0 +1,61 @@
+# Web アプリのルートを移す
+
+既存のアプリからルートを取り出し、新しい言語で HTTP リクエストを振り分けます。移行先で各ルートにハンドラーを割り当ててください。割り当てが欠けていると起動できません。認証、DB 操作、コントローラー、ビュー、ミドルウェアは自動移植されません。
+
+## 生成前に確認する
+
+[README](README.md) の環境を用意します。Rails の宣言を展開するには Prism と Action Pack 8.1 が必要です。対象のアプリは起動しません。入力と生成物はローカルで扱い、リポジトリの外に保存してください。
+
+```sh
+go run ./cmd/shifter routes to-go testdata/rails
+go run ./cmd/shifter routes to-rails testdata/http-go
+```
+
+Rails はアプリのルートを、Go はルーターを登録するパッケージのディレクトリを指定します。出力先を省くと、候補の一覧と、確認が必要な箇所が JSON で表示されます。
+
+- `routes` には HTTP メソッド、パス、元の呼び出し先、ファイル、行番号が入ります。`:key` は1区間、末尾の `*key` は複数区間を表します。
+- `issues` には未対応の宣言や順序、既定値などの注意点が入ります。1件でもあれば通常の生成は中止します。確認後に一部だけ移す場合は `routes --partial to-go` または `routes --partial to-rails` と指定してください。制約やルートの省略により、別のルートがリクエストを受けることがあります。公開前に元のアプリの権限と応答を個別に検証してください。
+
+## 生成する
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter routes to-go testdata/rails "$out/shifted"
+go run ./cmd/shifter routes to-rails testdata/http-go "$out/rails"
+go build -o "$out/router.a" "$out/shifted/router.go"
+ruby -c "$out/rails/config/routes.rb"
+go test -count=1 -run '^TestRouter' ./cmd/shifter
+```
+
+新規ディレクトリにソースと確認用の `routes.json` を出力します。サンプルでは両方向とも2件です。ルートはソースに直接記述され、JSON は起動時に使いません。[結合テスト](cmd/shifter/routes_test.go) では生成したコードに実際にリクエストを渡しています。
+
+### Go で受ける
+
+`router.go` を独立したパッケージとして組み込み、`shifted.Bind` に関数を渡します。次の例で `handlers` は認証を含めた `map[string]http.Handler` です。パスの値は `r.PathValue("n")` で読み取れます。
+
+```go
+router, err := shifted.Bind(func(r shifted.Route) (http.Handler, error) {
+    return handlers[r.Target], nil
+})
+```
+
+起動時に必ずエラーを確認してください。Rails の宣言順で処理し、明示した HEAD のルートを GET より優先します。
+
+### Rails で受ける
+
+生成した `config/routes.rb` を確認し、移行先に組み込みます。ルートを読む前に、各ルートを Rack アプリに対応付ける関数を設定します。次の例で `handlers` はハンドラー名と認証を含めた Rack アプリの対応表です。
+
+```ruby
+Rails.application.config.x.shifted_resolver = lambda do |route|
+  handlers.fetch(route.fetch("target"))
+end
+```
+
+同名の関数や無名関数はファイル、行番号、メソッド、パスも使って識別してください。パスの値は Rack 環境の `action_dispatch.request.path_parameters` に入ります。暗黙の拡張子は無効です。
+
+## 対応範囲
+
+- Rails の `config/routes.rb` を Prism で読み、リテラルで書いた宣言を独立した Action Dispatch で展開します。標準の `resources`、`resource`、`namespace`、`scope`、`member`、`collection` などが対象です。アプリ固有の単複形、API 専用設定、名前付き URL ヘルパー、マウント位置、暗黙の拡張子や既定値は引き継ぎません。
+- Go は現在のビルド環境で有効な1パッケージの `HandleFunc` と `Handle` を読みます。登録関数の直接呼び出し、固定した文字列の連結やスライスのループを追います。パッケージ内で定義されたルーターは登録順に照合すると仮定します。外部依存や動的呼び出しは追いません。
+- パスは英数字、ピリオド、ハイフン、アンダースコア、チルダを使った固定部分と、区間全体を占める変数に対応します。末尾スラッシュ、空のワイルドカード、エンコード、拡張子、405 応答、任意のパスの正規化までは一致を保証しません。
+- 検出できない宣言は一覧にも現れない場合があります。起動時の登録、既存のルートとの競合、アクセス制御、処理結果は別途確認してください。[公開アプリでの測定範囲](EVALUATIONS.md) も参照してください。

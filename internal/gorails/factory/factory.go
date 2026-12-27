@@ -24,6 +24,9 @@ type Entry struct {
 	Files       map[string]string
 	Report      routes.Report
 	Setup       startup.Config
+	// Preserve physical declaration positions before formatting the compiler input.
+	Positions *token.FileSet
+	Original  []*ast.File
 }
 
 func Inspect(root string) (Entry, error) {
@@ -32,7 +35,7 @@ func Inspect(root string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	e := Entry{Files: map[string]string{}}
+	e := Entry{Files: map[string]string{}, Positions: pos, Original: files}
 	var mainFn, factory *ast.FuncDecl
 	var mainSource string
 	idx := indexPackage(pos, files)

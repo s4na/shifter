@@ -99,6 +99,14 @@ def complete_inventory?(checks)
     ./cmd/shifter/TestRejectSkippedClasses
     ./internal/native/inspection/TestUnindexedFrameworkClass
     ./internal/native/TestRejectOverwrittenViewState
+    ./internal/gorails/TestGoDeclarationInventory
+    ./internal/gorails/TestGoInventoryRequiresEveryKey
+    ./internal/gorails/TestGoDeclarationInventory
+    ./internal/native/inspection/TestNonHTTPFailureIsUnassigned
+    ./internal/native/inspection/TestNonHTTPFailureIsUnassigned
+    ./cmd/shifter/TestGoFunctionSelection
+    ./internal/native/inspection/TestGoScopeRequiresEvidence
+    ./cmd/shifter/TestRejectPartialGoProgram
   ]
   actual = checks.map { |check| "#{check.package}/#{check.test}" }
   distinct = checks.uniq { |check| [check.file, check.before, check.after] }
@@ -379,7 +387,7 @@ def mutation_checks
     ),
     Mutation.new(
       file: "cmd/shifter/audit.go",
-      before: "if rejectSkipped && !report.NoSkippedClasses() {", after: "if false {",
+      before: "if rejectSkipped && !report.NoSkipped() {", after: "if false {",
       package: "./cmd/shifter", test: "TestRejectSkippedClasses",
       assertion: /audit_test\.go:\d+: accepted skipped class$/
     ),
@@ -394,6 +402,54 @@ def mutation_checks
       before: " || VIEW_STATE.include?(node.name)", after: "",
       package: "./internal/native", test: "TestRejectOverwrittenViewState",
       assertion: /partial_test\.go:\d+: accepted shadowed view state: <nil>$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/generate.go",
+      before: "selected := declarations(entry)", after: "selected := declarations(entry)[1:]",
+      package: "./internal/gorails", test: "TestGoDeclarationInventory",
+      assertion: /inventory_test\.go:\d+: incorrect Go declaration inventory: /
+    ),
+    Mutation.new(
+      file: "internal/gorails/inventory.go",
+      before: " && len(remaining) == 0", after: "",
+      package: "./internal/gorails", test: "TestGoInventoryRequiresEveryKey",
+      assertion: /inventory_test\.go:\d+: accepted incomplete Go inventory$/
+    ),
+    Mutation.new(
+      file: "internal/gorails/generate.go",
+      before: "if decl.key != roots[0] {", after: "if decl.key == roots[0] {",
+      package: "./internal/gorails", test: "TestGoDeclarationInventory",
+      assertion: /inventory_test\.go:\d+: missing Go declarations in all-functions mode: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/gocheck/check.go",
+      before: "if allFunctions {", after: "if false {",
+      package: "./internal/native/inspection", test: "TestNonHTTPFailureIsUnassigned",
+      assertion: /go_inventory_test\.go:\d+: lost non-HTTP failure: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/gocheck/check.go",
+      before: "out.record(sites, failure, 0)", after: "out.record(sites, failure, 1)",
+      package: "./internal/native/inspection", test: "TestNonHTTPFailureIsUnassigned",
+      assertion: /go_inventory_test\.go:\d+: assigned non-HTTP failure: /
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/report.go",
+      before: "d.Skipped != nil && len(d.Skipped) == 0", after: "d.Skipped != nil",
+      package: "./cmd/shifter", test: "TestGoFunctionSelection",
+      assertion: /functions_test\.go:\d+: accepted a skipped Go function$/
+    ),
+    Mutation.new(
+      file: "internal/native/inspection/report.go",
+      before: "d != nil && d.Complete", after: "d != nil",
+      package: "./internal/native/inspection", test: "TestGoScopeRequiresEvidence",
+      assertion: /go_inventory_test\.go:\d+: accepted incomplete Go scope: /
+    ),
+    Mutation.new(
+      file: "cmd/shifter/audit.go",
+      before: "in.AllFunctions = allFunctions", after: "in.AllFunctions = false",
+      package: "./cmd/shifter", test: "TestRejectPartialGoProgram",
+      assertion: /functions_test\.go:\d+: accepted partial Go program$/
     )
   ]
 end

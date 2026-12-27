@@ -1,5 +1,5 @@
-// Package compiler translates Go request handlers into Ruby lambdas. Only
-// statically reachable declarations are emitted; the input is never built.
+// Package compiler translates Go request handlers into Ruby lambdas without
+// building the input.
 package compiler
 
 import (
@@ -13,7 +13,6 @@ import (
 	"github.com/s4na/shifter/internal/gorails/compiler/model"
 	"github.com/s4na/shifter/internal/gorails/compiler/schema"
 	"github.com/s4na/shifter/internal/gorails/compiler/script"
-	"github.com/s4na/shifter/internal/gorails/module"
 	"github.com/s4na/shifter/internal/gorails/startup"
 )
 
@@ -51,19 +50,21 @@ func (w *writer) local(id *ast.Ident) string {
 
 // Compile emits reachable declarations starting at the specified factories.
 // Without explicit roots, compile the functions with direct registrations.
-func Compile(files map[string]string, roots ...model.Key) (string, error) {
-	return CompileServer(files, startup.Config{}, nil, roots...)
+func Compile(files map[string]string, roots ...model.Key) (result string, err error) {
+	defer diagnostic.Catch(&err)
+	result, _ = Emit(model.Parse(files, roots...), startup.Config{})
+	return result, nil
 }
 
-func CompileServer(files map[string]string, cfg startup.Config, src *module.Module, roots ...model.Key) (result string, err error) {
-	defer diagnostic.Catch(&err)
-	p := model.ParseModule(files, src, roots...)
+// Emit returns the registered keys. Callers must catch diagnostic.Issue.
+func Emit(p *model.Program, cfg startup.Config) (string, []model.Key) {
 	w := newWriter(p, cfg)
-	for _, key := range p.Reachable() {
+	keys := p.Reachable()
+	for _, key := range keys {
 		w.register(key, p.Functions[key])
 	}
 	w.CheckWriterPromotion()
-	return w.script.Source(w.body.String(), w.TemplateRuntime()), nil
+	return w.script.Source(w.body.String(), w.TemplateRuntime()), keys
 }
 
 func newWriter(p *model.Program, cfg startup.Config) *writer {

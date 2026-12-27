@@ -21,6 +21,7 @@ import (
 type Input struct {
 	Target, Root string
 	Production   bool
+	AllFunctions bool
 	Module       *module.Module
 }
 
@@ -53,12 +54,20 @@ func Generate(target, input string, production bool) (map[string][]byte, error) 
 	return in.Generate()
 }
 
+// GoInventory counts declarations in the selected source package only.
+type GoInventory = gorails.Inventory
+
+func (in Input) GenerateRails() (map[string][]byte, *GoInventory, error) {
+	return gorails.Build(in.Root, in.Module, in.AllFunctions)
+}
+
 func (in Input) Generate() (map[string][]byte, error) {
-	if in.Module != nil {
-		return gorails.GenerateModule(in.Module)
-	}
 	if in.Target == "to-rails" {
-		return gorails.Generate(in.Root)
+		files, _, err := in.GenerateRails()
+		return files, err
+	}
+	if in.AllFunctions {
+		return nil, fmt.Errorf("--all-functions requires Go input")
 	}
 	return toGo(in.Root, in.Production)
 }

@@ -99,7 +99,7 @@ end`)
 		t.Fatalf("lost HTTP result: %v %s", err, checked)
 	}
 	for _, args := range [][]string{
-		{"--audit", "--reject-skipped", "to-rails", root},
+		{"--audit", "--all-functions", "to-go", root},
 		{"--reject-skipped", "to-go", root, filepath.Join(root, "dst")},
 	} {
 		out.Reset()

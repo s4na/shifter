@@ -58,4 +58,5 @@ jobs:
           ruby demo/commands.rb
           ruby demo/views.rb
           ruby demo/view_actions.rb
+          ruby demo/action_flow.rb
           ruby demo/full.rb --views

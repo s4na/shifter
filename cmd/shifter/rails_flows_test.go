@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,46 @@ end`)
 	if err := run([]string{"project", "--partial", "to-go", root, dest}); err != nil {
 		t.Fatal(err)
 	}
-	projectFile(t, dest, "parts/flows/flows.go")
-	projectProcess(t, dest, "go", "build", "-mod=readonly", "./...")
+	code := projectFile(t, dest, "handlers.go")
+	appFile(t, dest, "handlers.go", strings.Replace(code, "map[Binding]http.Handler{}",
+		`map[Binding]http.Handler{{"GET", "/sample", "samples#show"}: sampleHandler()}`, 1))
+	appFile(t, dest, "finish.go", `package main
+import (
+  "net/http"
+  "example.invalid/translated/parts/flows"
+)
+func sampleHandler() http.HandlerFunc {
+  finish := func(status int) flows.Hook {
+    return func(*http.Request, flows.State) flows.Outcome {
+      return flows.Outcome{Stop: func(w http.ResponseWriter, _ *http.Request){ w.WriteHeader(status) }}
+    }
+  }
+  return flows.Bind(flows.Binding{"GET", "/sample", "samples#show"}, flows.Hooks{
+    Around: func(_ *http.Request, _ flows.State, next func() http.HandlerFunc) http.HandlerFunc {
+      return next()
+    },
+    Steps: map[string]flows.Hook{
+      "controller.rb:3:8": func(r *http.Request, _ flows.State) flows.Outcome {
+        return flows.Outcome{Choice:r.URL.Query().Get("present")}
+      },
+      "controller.rb:4:7": finish(200),
+      "controller.rb:6:7": finish(404),
+    },
+  })
+}`)
+	appFile(t, dest, "finish_test.go", `package main
+import (
+  "net/http/httptest"
+  "testing"
+)
+func TestFinish(t *testing.T) {
+  h, err := Handler(nil)
+  if err != nil { t.Fatal(err) }
+  for choice, status := range map[string]int{"true":200, "false":404, "unknown":501, "":501} {
+    w := httptest.NewRecorder()
+    h.ServeHTTP(w, httptest.NewRequest("GET", "/sample?present="+choice, nil))
+    if w.Code != status { t.Fatal(choice, w.Code) }
+  }
+}`)
+	projectProcess(t, dest, "go", "test", "-count=1", "-mod=readonly", "./...")
 }

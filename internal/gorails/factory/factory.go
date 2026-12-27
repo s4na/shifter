@@ -44,7 +44,7 @@ func Inspect(root string) (Entry, error) {
 	}
 	e := Entry{Files: map[string]string{}}
 	var startup location
-	var main *ast.FuncDecl
+	var mainSource string
 	var factory location
 	var expected []gopattern.Pattern
 	for _, file := range files {
@@ -62,7 +62,7 @@ func Inspect(root string) (Entry, error) {
 			where := location{name, pos.PositionFor(fn.Pos(), false).Line, pos.PositionFor(fn.End(), false).Line}
 			if fn.Name.Name == "main" && fn.Recv == nil {
 				startup = where
-				main = fn
+				mainSource = e.Files[name]
 			}
 			if fn.Name.Name == "init" && fn.Recv == nil {
 				return Entry{}, fmt.Errorf("package initialization is unsupported")
@@ -96,8 +96,11 @@ func Inspect(root string) (Entry, error) {
 			}
 		}
 	}
-	if !directEntry(main, e) {
+	if !directEntry(mainSource, e) {
 		return Entry{}, fmt.Errorf("unverified server handoff or external middleware")
+	}
+	if multipleDatabases(files, e.Owner) {
+		return Entry{}, fmt.Errorf("multiple database fields in handler receiver")
 	}
 	if len(expected) == 0 || len(expected) != len(report.Routes) {
 		return Entry{}, fmt.Errorf("expected all registrations in one factory")

@@ -25,6 +25,9 @@ func TestCompileRoutesAndOrderedDeclarations(t *testing.T) {
     FLAG = true
     SHADE = "light"
     before_action :screen, if: -> { FLAG }
+    rescue_from IndexError, JSON::JSONError, ActionDispatch::Http::Parameters::ParseError, ActiveModel::ForbiddenAttributesError do
+      head :bad_request
+    end
     rescue_from KeyError do
       head :not_found
     end

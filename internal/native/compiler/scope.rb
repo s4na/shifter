@@ -3,10 +3,11 @@
 # lexical index so a reference cannot silently bind to a different constant.
 module APIScope
   FRAMEWORK = %w[ActiveJob::Base ActionMailer::Base ActionCable::Channel::Base ActionCable::Connection::Base].freeze
-  EXCEPTIONS = %w[Exception FrozenError IOError NameError RangeError RegexpError SocketError SystemCallError
-                  SystemStackError TypeError ZeroDivisionError JSON::GeneratorError JSON::NestingError
+  EXCEPTIONS = %w[Exception FrozenError IOError IndexError NameError RangeError RegexpError SocketError SystemCallError
+                  SystemStackError TypeError ZeroDivisionError JSON::JSONError JSON::GeneratorError JSON::NestingError
                   JSON::ParserError Timeout::Error Net::HTTPBadResponse ActiveRecord::ActiveRecordError
-                  ActiveRecord::RecordNotFound ActionController::ParameterMissing Mysql2::Error Redis::BaseError].freeze
+                  ActiveRecord::RecordNotFound ActionController::ParameterMissing ActiveModel::ForbiddenAttributesError
+                  ActionDispatch::Http::Parameters::ParseError Mysql2::Error Redis::BaseError].freeze
   RESERVED = %w[BasicObject Object Class Kernel File Dir IO Process Enumerable Time URI Rails ActiveSupport
                 ActionController ActiveRecord ActiveJob ActionMailer ActionCable].freeze
 

@@ -1,6 +1,9 @@
 package views
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Empty builder blocks write no field or array element. At the top
 // level and in a partial collection they still serialize as {}.
@@ -71,4 +74,21 @@ func (s scope) branch(node Node) (any, error) {
 		return s.eval(*node.Fallback)
 	}
 	return map[string]any{}, nil
+}
+
+// Concatenation creates a new sequence and never mutates caller-owned data.
+func (s scope) concatenate(n Node, left any) (any, error) {
+	a, ok := left.([]any)
+	if !ok || n.Item == nil {
+		return nil, fmt.Errorf("expected two lists")
+	}
+	right, err := s.eval(*n.Item)
+	if err != nil {
+		return nil, err
+	}
+	b, ok := right.([]any)
+	if !ok {
+		return nil, fmt.Errorf("expected a second list")
+	}
+	return slices.Concat(a, b), nil
 }

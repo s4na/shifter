@@ -117,6 +117,42 @@ module Values
     end
   end
 
+  # Only concatenate caller-supplied lists, with an optional empty
+  # fallback. No Ruby operator or collection method runs in the renderer.
+  def list(node)
+    case node
+    when Prism::ParenthesesNode
+      return list(single(node.body))
+    when Prism::OrNode
+      require_shape(node.right.is_a?(Prism::ArrayNode) && node.right.elements.empty?)
+      return { op: "list_or_empty", path: lookup(node.left) }
+    when Prism::CallNode
+      if node.name == :+
+        require_shape(node.receiver && !node.call_operator_loc && !node.block && node.arguments&.arguments&.one?)
+        return { op: "concat", source: list(node.receiver), item: list(node.arguments.arguments.first) }
+      end
+    end
+    { op: "lookup", path: lookup(node) }
+  end
+
+  # Render as in Action View with caching disabled. Accept a simple
+  # record-specific key, never a lambda that might have other effects.
+  def collection_cache?(node)
+    return true if node.is_a?(Prism::TrueNode)
+    return false if node.is_a?(Prism::FalseNode)
+    require_shape(node.is_a?(Prism::LambdaNode))
+    params = node.parameters
+    require_shape(params.is_a?(Prism::BlockParametersNode) && params.locals.empty?)
+    args = params.parameters
+    require_shape(args && args.requireds.one? && args.compact_child_nodes == args.requireds)
+    arg = args.requireds.first
+    require_shape(arg.is_a?(Prism::RequiredParameterNode))
+    result = single(node.body)
+    keys = result.is_a?(Prism::ArrayNode) ? result.elements : [result]
+    require_shape(!keys.empty? && keys.all? { |key| lookup(key).first == arg.name.to_s })
+    true
+  end
+
   def cache_key(node)
     if node.is_a?(Prism::ArrayNode)
       node.elements.each { |key| lookup(key) }

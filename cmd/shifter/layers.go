@@ -1,0 +1,78 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/s4na/shifter/internal/records"
+	"github.com/s4na/shifter/internal/routes"
+)
+
+type inspection struct {
+	report        any
+	count, issues int
+	note          string
+	generate      func(bool) (map[string][]byte, error)
+}
+
+func inspect(layer, direction, input string) (inspection, error) {
+	switch layer {
+	case "routes":
+		r, err := routes.Inspect(direction, input)
+		return inspection{r, len(r.Routes), len(r.Issues), "ハンドラーの実装は含みません。", func(partial bool) (map[string][]byte, error) {
+			return routes.Generate(direction, r, partial)
+		}}, err
+	case "records":
+		info, err := os.Stat(input)
+		if err != nil {
+			return inspection{}, err
+		}
+		if !info.Mode().IsRegular() {
+			return inspection{}, fmt.Errorf("スキーマファイルを指定してください")
+		}
+		src, err := os.ReadFile(input)
+		if err != nil {
+			return inspection{}, err
+		}
+		var r records.Report
+		if direction == "to-go" {
+			r, err = records.Rails(src)
+		} else {
+			r, err = records.SQLite(src)
+		}
+		return inspection{r, len(r.Tables), len(r.Issues), "既存のテーブルを読み取るためのコードです。", func(partial bool) (map[string][]byte, error) {
+			return records.Generate(direction, r, partial)
+		}}, err
+	default:
+		return inspection{}, fmt.Errorf("unknown layer")
+	}
+}
+
+func convertLayer(layer string, args []string) error {
+	partial := len(args) > 0 && args[0] == "--partial"
+	if partial {
+		args = args[1:]
+	}
+	if len(args) < 2 || len(args) > 3 || partial && len(args) != 3 || args[0] != "to-go" && args[0] != "to-rails" {
+		return fmt.Errorf("使い方: shifter %s [--partial] (to-go | to-rails) 入力 [新規ディレクトリ]", layer)
+	}
+	result, err := inspect(layer, args[0], args[1])
+	if err != nil {
+		return err
+	}
+	if len(args) == 2 {
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(result.report)
+	}
+	files, err := result.generate(partial)
+	if err != nil {
+		return err
+	}
+	if err := writeFiles(args[2], files); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "%s %d 件、要確認 %d 件。%s\n", layer, result.count, result.issues, result.note)
+	return nil
+}

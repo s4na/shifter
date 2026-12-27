@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/s4na/shifter/internal/flows"
+	"github.com/s4na/shifter/internal/pathinputs/decimal"
 )
 
 //go:embed paths.rb.txt
@@ -34,5 +35,6 @@ func Generate(report Report) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"paths.rb": bytes.Replace(library, []byte("PATH_DATA"), data, 1)}, nil
+	code := bytes.Replace(library, []byte("DECIMAL_PARSER\n"), []byte(decimal.Ruby), 1)
+	return map[string][]byte{"paths.rb": bytes.Replace(code, []byte("PATH_DATA"), data, 1)}, nil
 }

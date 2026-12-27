@@ -326,3 +326,34 @@ func (reply JSONResponse) MediaType(base string) string {
 	}
 	return base
 }
+
+// Failure recognizes a final status or plain-text error and a bare return.
+func Failure(u *binding.Package, branch *ast.IfStmt, w, r types.Object) *endpoint.ErrorReply {
+	if branch.Else != nil || len(branch.Body.List) != 2 {
+		return nil
+	}
+	ret, ok := branch.Body.List[1].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) > 0 {
+		return nil
+	}
+	stmt := branch.Body.List[0]
+	if code := Status(u, stmt, w); code != 0 {
+		return &endpoint.ErrorReply{Status: code}
+	}
+	call := binding.Statement(stmt, -1)
+	if call == nil || len(call.Args) < 2 || !u.Same(call.Args[0], w) {
+		return nil
+	}
+	if len(call.Args) == 2 && u.Symbol(call.Fun, "net/http", "NotFound") && u.Same(call.Args[1], r) {
+		message := "404 page not found"
+		return &endpoint.ErrorReply{Status: 404, Message: &message}
+	}
+	if len(call.Args) != 3 || !u.Symbol(call.Fun, "net/http", "Error") {
+		return nil
+	}
+	message, ok := u.String(call.Args[1])
+	if !ok {
+		return nil
+	}
+	return &endpoint.ErrorReply{Status: StatusCode(u, call.Args[2]), Message: &message}
+}

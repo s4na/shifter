@@ -51,15 +51,27 @@ class ShiftedProgram
     when "delete"
       first&.delete(args.fetch(1))
       nil
-    when "append"
-      if first.is_a?(String)
-        return first + args.drop(1).pack("C*")
-      end
-      result = first.nil? ? [] : first.dup
-      args.drop(1).each { |item| result << copy_value(item, result.is_a?(TypedList) ? element(result.type) : nil) }
-      result
+    when "append" then append_slice(*args)
     else global(name).call(*args)
     end
+  end
+
+  def append_slice(dst, type, items)
+    return dst if items.nil? || items.empty?
+
+    # A nil slice has no runtime representation of its element type.
+    # A string here is an expanded byte source, never a single list element.
+    kind = value_type(type)
+    if dst.is_a?(String) || items.is_a?(String) || %w[[]byte []uint8 json.RawMessage].include?(kind)
+      bytes = dst.to_s.b + (items.is_a?(String) ? items.b : items.pack("C*"))
+      return RawMessage.new(bytes) if kind == "json.RawMessage" || dst.is_a?(RawMessage)
+
+      return bytes
+    end
+    result = dst&.dup || (kind.start_with?("[]") ? TypedList.new(type) : [])
+    item_type = element(result.type) if result.is_a?(TypedList)
+    items.each { |item| result << copy_value(item, item_type) }
+    result
   end
 
   def invoke(pkg, name, *args)

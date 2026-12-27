@@ -165,6 +165,18 @@ func (w *writer) arguments(c *ast.CallExpr, lower func(ast.Expr) string) []strin
 	for _, arg := range c.Args {
 		args = append(args, lower(arg))
 	}
+	if fn, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && fn.Name == "append" && !w.Local(fn) {
+		if len(args) == 0 || c.Ellipsis.IsValid() && len(args) != 2 || w.Functions[model.Key{Name: "append"}] != nil {
+			w.Reject(c, "expected a built-in slice append")
+		}
+		// Ruby splats a byte string as a single item. Preserve the source
+		// slice for append(dst, src...) and wrap individual items instead.
+		items := "[" + join(args[1:]) + "]"
+		if c.Ellipsis.IsValid() {
+			items = args[1]
+		}
+		return []string{args[0], quote(w.Result(c.Args[0], 0)), items}
+	}
 	if c.Ellipsis.IsValid() && len(args) > 0 {
 		i := len(args) - 1
 		args[i] = "*" + args[i]

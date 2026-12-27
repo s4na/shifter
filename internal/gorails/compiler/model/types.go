@@ -242,7 +242,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 		}
 	case *ast.CallExpr:
 		var key Key
-		switch fun := n.Fun.(type) {
+		switch fun := ast.Unparen(n.Fun).(type) {
+		case *ast.ArrayType:
+			return p.Type(fun)
 		case *ast.Ident:
 			if p.Local(fun) {
 				return ""
@@ -253,6 +255,9 @@ func (p *Program) Result(e ast.Expr, pos int) string {
 			}
 			if fun.Name == "len" {
 				return "int"
+			}
+			if fun.Name == "append" && len(n.Args) > 0 {
+				return p.Result(n.Args[0], 0)
 			}
 			if fun.Name == "min" || fun.Name == "max" {
 				t := untyped

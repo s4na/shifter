@@ -34,12 +34,14 @@ type analysis struct {
 	moduleLines  map[string]int
 	sources      map[string]names
 	embedded     map[string]names
+	moduleRoots  names
 }
 
 func newAnalysis() *analysis {
 	return &analysis{
 		Report:  Report{Files: map[string]int{}, Functions: map[string]int{}},
-		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{}, sources: map[string]names{}, embedded: map[string]names{},
+		imports: graph{}, declarations: map[string]graph{}, moduleLines: map[string]int{},
+		sources: map[string]names{}, embedded: map[string]names{}, moduleRoots: names{},
 	}
 }
 
@@ -74,11 +76,14 @@ func (a *analysis) report() Report {
 	return a.Report
 }
 
-// Include production sources and generator templates. Tests and example
+// Include production sources, generator templates and module boundaries. Tests and example
 // applications have different boundaries from the converter itself.
 func Included(name string) bool {
 	if strings.Contains(name, "/") && !strings.HasPrefix(name, "internal/") && !strings.HasPrefix(name, "cmd/") {
 		return false
+	}
+	if path.Base(name) == "go.mod" {
+		return true
 	}
 	if strings.HasSuffix(name, "_test.go") {
 		return false
@@ -99,6 +104,10 @@ func Inspect(files map[string][]byte) (Report, error) {
 	ruby := map[string]string{}
 	for name, data := range files {
 		if !Included(name) {
+			continue
+		}
+		if path.Base(name) == "go.mod" {
+			a.moduleRoots[path.Dir(name)] = true
 			continue
 		}
 		lines := strings.Count(strings.TrimSuffix(string(data), "\n"), "\n") + 1

@@ -53,7 +53,8 @@ The checker reads Go and Ruby sources at the root and under `cmd/` and
 `.rb.txt` templates. It uses Go imports, local names and simple Ruby constants
 in the same directory. It can miss dynamic calls, nested or reopened Ruby
 classes and references that need external types. It matches embed patterns against the measured
-files of each revision, including directory and wildcard patterns. It does
+files of each revision, including directory and wildcard patterns. An inner
+`go.mod` blocks matches from an outer package. It does
 not check build tags, verify that every pattern matches a file or infer
 runtime calls across languages. It never runs inspected source.
 

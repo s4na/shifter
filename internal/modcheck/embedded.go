@@ -60,7 +60,7 @@ func (a *analysis) matchEmbedded(dir, rest string) error {
 		}
 		for file := range a.Files {
 			relative, inside := strings.CutPrefix(file, prefix)
-			if inside && fs.ValidPath(relative) && matchesSource(pattern, relative, all) {
+			if inside && fs.ValidPath(relative) && matchesSource(pattern, relative, all) && !a.crossesModule(dir, file) {
 				if a.embedded[dir] == nil {
 					a.embedded[dir] = names{}
 				}
@@ -69,6 +69,17 @@ func (a *analysis) matchEmbedded(dir, rest string) error {
 		}
 	}
 	return nil
+}
+
+// Go cannot embed files from a nested module. Keep its own measurement
+// independent, including sources that its packages embed themselves.
+func (a *analysis) crossesModule(dir, file string) bool {
+	for current := path.Dir(file); current != dir && current != "."; current = path.Dir(current) {
+		if a.moduleRoots[current] {
+			return true
+		}
+	}
+	return false
 }
 
 // A matching directory also includes descendants, except implicit hidden

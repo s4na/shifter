@@ -14,9 +14,13 @@ import (
 //go:embed write.go.txt
 var writeRuntime string
 
+//go:embed presence.go.txt
+var presenceRuntime string
+
 // Set collects the filters required by one generated server.
 type Set struct {
-	filters params.Report
+	filters  params.Report
+	presence bool
 }
 
 // Handler writes a mutation body and assigns a unique filter name for this endpoint.
@@ -29,6 +33,10 @@ func (s *Set) Handler(b *strings.Builder, e endpoint.Spec, i int) {
 		f.Name = fmt.Sprintf("endpoint%d", i)
 		s.filters.Filters = append(s.filters.Filters, f)
 		fmt.Fprintf(b, "filter:func(body []byte)(map[string]any,error){return params.Object(%q,body)},\n", f.Name)
+	}
+	if len(w.RequiredStrings) > 0 {
+		s.presence = true
+		fmt.Fprintf(b, "required:%#v,\n", w.RequiredStrings)
 	}
 	b.WriteString("columns:[]column{")
 	for _, c := range e.Fields {
@@ -49,7 +57,16 @@ func (s *Set) Generate(files map[string][]byte) error {
 		}
 		files["params/params.go"] = src["params.go"]
 	}
-	src, err := format.Source([]byte(writeRuntime))
+	fields, check, runtime := "", "", writeRuntime
+	rejected := "http.StatusBadRequest"
+	if s.presence {
+		fields = "\nrequired []string"
+		check = "if !m.validRecord(w,r,tx,data) {return}\n"
+		rejected = "m.filterFailure(r,app.db,raw)"
+		runtime += presenceRuntime
+	}
+	runtime = strings.NewReplacer("/* required fields */", fields, "/* validate input */", check, "/* filter failure */", rejected).Replace(runtime)
+	src, err := format.Source([]byte(runtime))
 	if err != nil {
 		return err
 	}

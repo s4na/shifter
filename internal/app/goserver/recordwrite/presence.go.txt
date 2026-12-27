@@ -1,0 +1,60 @@
+
+// Check the merged attributes in the same transaction as the write. Look up
+// the row even when all validated fields were supplied: a missing id wins.
+func (m mutation) validRecord(w http.ResponseWriter, r *http.Request, tx *sql.Tx, input map[string]any) bool {
+    if len(m.required) == 0 {
+        return true
+    }
+    values := make([]sql.NullString, len(m.required))
+    if m.action == "update" {
+        dest := make([]any, len(values))
+        for i := range values {
+            dest[i] = &values[i]
+        }
+        query := "SELECT [" + strings.Join(m.required, "], [") + "] FROM [" + m.table + "] WHERE [id] = ?"
+        err := tx.QueryRowContext(r.Context(), query, integerValue(r.PathValue(m.pathKey))).Scan(dest...)
+        if errors.Is(err, sql.ErrNoRows) {
+            w.WriteHeader(http.StatusNotFound)
+            return false
+        }
+        if err != nil {
+            w.WriteHeader(http.StatusInternalServerError)
+            return false
+        }
+    }
+    invalid := map[string][]string{}
+    for i, name := range m.required {
+        value := values[i].String
+        if raw, ok := input[name]; ok {
+            // Input has passed column.cast. A null sets the field to blank.
+            value, _ = raw.(string)
+        }
+        if strings.TrimSpace(value) == "" {
+            invalid[name] = []string{"can't be blank"}
+        }
+    }
+    if len(invalid) != 0 {
+        sendJSON(w, http.StatusUnprocessableEntity, m.media, invalid)
+        return false
+    }
+    return true
+}
+
+// A syntactically valid request may still fail the strong parameter filter.
+// In a conditional update Rails finds the record first. On this error path
+// no write will run, so check existence without opening a write transaction.
+func (m mutation) filterFailure(r *http.Request, db *sql.DB, raw []byte) int {
+    if m.action != "update" || len(m.required) == 0 || !json.Valid(raw) {
+        return http.StatusBadRequest
+    }
+    var id int64
+    query := "SELECT [id] FROM [" + m.table + "] WHERE [id] = ?"
+    err := db.QueryRowContext(r.Context(), query, integerValue(r.PathValue(m.pathKey))).Scan(&id)
+    if errors.Is(err, sql.ErrNoRows) {
+        return http.StatusNotFound
+    }
+    if err != nil {
+        return http.StatusInternalServerError
+    }
+    return http.StatusBadRequest
+}

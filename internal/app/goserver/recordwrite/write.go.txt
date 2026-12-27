@@ -23,7 +23,7 @@ type column struct {
 	nullable   bool
 }
 
-type mutation struct {
+type mutation struct {/* required fields */
 	action, table, pathKey string
 	columns                []column
 	filter                 func([]byte) (map[string]any, error)
@@ -60,7 +60,7 @@ func (app application) mutate(w http.ResponseWriter, r *http.Request, m mutation
 		}
 		data, err = m.filter(raw)
 		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
+			w.WriteHeader(/* filter failure */)
 			return
 		}
 	}
@@ -126,7 +126,7 @@ func (app application) mutate(w http.ResponseWriter, r *http.Request, m mutation
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	err = tx.QueryRowContext(ctx, stmt, args...).Scan(dest...)
+	/* validate input */err = tx.QueryRowContext(ctx, stmt, args...).Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) && m.action != "create" {
 		w.WriteHeader(http.StatusNotFound)
 		return

@@ -2,9 +2,9 @@
 
 **English** · [日本語](README.ja.md) · [Guides](../docs/README.md)
 
-Can Go and Rails find the same lamps in a hall? This demo moves routes,
-records and queries in both directions. The destination HTTP handlers
-are handwritten. To generate the handlers too, see [application translation](../docs/applications.md).
+Can Go and Rails find the same lamps in a hall? Start from either app.
+Shifter generates the other app, including HTTP handlers, then converts it
+back. All three versions must give the expected answers.
 
 ## Prepare
 
@@ -22,10 +22,10 @@ Run the demo from the repository root. It works offline after setup and
 does not start a server.
 
 ```sh
-ruby demo/check.rb
+ruby demo/full.rb
 ```
 
-Expect `6 GET cases passed in each direction`. The script exits **0** and
+Expect `6 GET cases and SQLite rows passed at all 3 stages`. The script exits **0** and
 removes the temporary source, SQLite files and responses. There is no
 server to stop.
 

@@ -59,3 +59,13 @@ pull requests, reviews, attachments and CI output as public.
 - Before publishing, run `make lint-readmes BASE=origin/main`. It checks
   paired changes, local links, heading targets and examples offline. Read
   both translations and verify the procedures by hand as well.
+
+## Keep reviews and CI focused
+
+- Run checks for the affected features locally. Group related commits into
+  one reviewable change and push them together.
+- Use the language of the current guide for links to other guides, except
+  for the link to its translation. The offline check covers these links.
+- Check the latest revision's review and CI results before merging. Avoid
+  duplicate runs on unchanged code. Retry failed jobs when the failure was
+  transient.

@@ -12,7 +12,7 @@ import (
 func Go(root string) (Report, error) {
 	methods := []string{"Query", "QueryRow", "QueryContext", "QueryRowContext"}
 	calls, issues, err := source.SQLCalls(root, methods, func(sql string, binds int) string {
-		if !sqliteSelect(sql, binds) {
+		if !SQLiteSelect(sql, binds) {
 			return "expected one supported SQLite SELECT with matching anonymous parameters"
 		}
 		return ""
@@ -35,7 +35,8 @@ func Go(root string) (Report, error) {
 // bindings, and function calls outside the supported set.
 var selectToken = regexp.MustCompile(`(?s)^(?:[ \t\r\n\f]+|'(?:''|[^'])*'|"(?:""|[^"])*"|` + "`(?:``|[^`])*`" + `|\[[^\]]*\]|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|[(),.*<>=!+/%|?-])`)
 
-func sqliteSelect(sql string, nargs int) bool {
+// SQLiteSelect checks the supported SQL grammar and the positional bind count.
+func SQLiteSelect(sql string, nargs int) bool {
 	if !utf8.ValidString(sql) || strings.IndexByte(sql, 0) >= 0 {
 		return false
 	}

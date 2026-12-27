@@ -15,6 +15,7 @@ import (
 // Omitting one could silently direct its requests to a more general handler.
 type Plan struct {
 	Report
+	Origin string         `json:"origin"`
 	Routes []routes.Route `json:"routes"`
 }
 
@@ -22,15 +23,18 @@ func Inspect(direction, root string) (Plan, error) {
 	if direction != "to-go" && direction != "to-rails" {
 		return Plan{}, fmt.Errorf("expected to-go or to-rails")
 	}
-	r, err := routes.Inspect(direction, root)
-	if err != nil {
-		return Plan{}, err
-	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return Plan{}, err
 	}
 	defer dir.Close()
+	if result, ok, err := generated(dir, direction); ok || err != nil {
+		return result, err
+	}
+	r, err := routes.Inspect(direction, root)
+	if err != nil {
+		return Plan{}, err
+	}
 	in := Inputs{Routes: r}
 	if direction == "to-rails" {
 		in.Queries, err = queries.Go(root)
@@ -41,7 +45,7 @@ func Inspect(direction, root string) (Plan, error) {
 		if err != nil {
 			return Plan{}, err
 		}
-		return assemble(in, report, "")
+		return assemble(in, report, "go", "")
 	}
 	const schema = "db/schema.rb"
 	if src, err := optionalFile(dir, schema); err != nil {
@@ -64,7 +68,7 @@ func Inspect(direction, root string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return assemble(in, report, schema)
+	return assemble(in, report, "rails", schema)
 }
 
 func optionalFile(dir *os.Root, name string) ([]byte, error) {
@@ -81,8 +85,8 @@ func optionalFile(dir *os.Root, name string) ([]byte, error) {
 	return dir.ReadFile(name)
 }
 
-func assemble(in Inputs, r Report, schema string) (Plan, error) {
-	p := Plan{Report: r, Routes: in.Routes.Routes}
+func assemble(in Inputs, r Report, origin, schema string) (Plan, error) {
+	p := Plan{Report: r, Origin: origin, Routes: in.Routes.Routes}
 	p.Issues = append(p.Issues, in.Routes.Issues...)
 	for _, issue := range in.Records.Issues {
 		p.Issues = append(p.Issues, routes.Issue{File: schema, Line: issue.Line, Reason: issue.Reason})

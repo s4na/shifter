@@ -26,7 +26,7 @@ when the driver is downloaded. The main Go module has no driver dependency.
 | A numeric GET API directory | `to-rails` or `to-go` | Files in a new directory |
 | A Rails app | `app to-go` | A report or a Go server |
 | A Go HTTP package | `app to-rails` | A report or a Rails API |
-| SQLite writes in Go | `mutations to-rails` | A report or a Ruby adapter |
+| SQLite writes in Go (one way) | `mutations to-rails` | A report or a Ruby adapter |
 | Route declarations, a schema or a set of queries | `routes`, `records` or `queries` followed by `to-go` or `to-rails` | A report or code for the selected part |
 
 Use `go run ./cmd/shifter` before the command. For `app`, `routes`, `records`,
@@ -60,7 +60,8 @@ stages with expected results. Run the [demo](../demo/README.md) separately.
 Analysis reads the input locally without starting the app. Generated code
 can contain SQL, names and values from the source. Keep input, output and
 reports private. Review generated files before running them. Use isolated
-fixtures and read-only connections for the database examples.
+fixtures and read-only connections for reads. Test [writes](mutations.md)
+inside a transaction on a disposable database and check the values again after rollback.
 
 Follow the [contribution rules](../AGENTS.md). Check both languages by hand
 and rerun any changed examples. A successful build alone cannot establish

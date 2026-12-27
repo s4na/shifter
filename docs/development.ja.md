@@ -26,7 +26,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' --no-do
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | Go の SQLite 書き込み | `mutations to-rails` | レポートまたは Ruby のアダプター |
-| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`mutations`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
+| ルートの宣言、スキーマ、検索処理のいずれか | `routes`、`records`、`queries` のいずれかに `to-go` または `to-rails` を続ける | レポートまたは選んだ処理のコード |
 
 各コマンドの前に `go run ./cmd/shifter` を付けます。
 `app`、`routes`、`records`、`mutations`、`queries` で入力だけを指定すると、JSON のレポートが表示されます。
@@ -57,7 +57,8 @@ make lint-readmes BASE=origin/main
 
 解析中はアプリを起動せず、ローカルで入力を読みます。生成したコードに元の SQL、名前、値が含まれることがあります。
 入力、生成物、レポートは非公開で保管してください。実行する前に生成物を確認します。
-データベースの例では隔離したテストデータと読み取り専用の接続を使います。
+読み取りの例では隔離したテストデータと読み取り専用の接続を使います。
+[書き込みの例](mutations.ja.md)では使い捨ての DB でトランザクションを開き、ロールバック後の値も確認します。
 
 [コントリビューションのルール（英語）](../AGENTS.md)に従い、両言語の説明を読み比べ、変更した例を再実行してください。
 ビルドに成功しても、リクエストの処理結果が意図どおりとは限りません。

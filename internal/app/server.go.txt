@@ -44,7 +44,7 @@ func send(w http.ResponseWriter,status int,media,body string) {
 func sendJSON(w http.ResponseWriter,status int,media string,data any){
  b,err:=json.Marshal(data)
  if err!=nil {w.WriteHeader(http.StatusInternalServerError);return}
- send(w,status,media,string(b))
+ send(w,status,media,string(b)/* JSON suffix */)
 }
 
 // Rails casts hash conditions using the column's type. Read the signed

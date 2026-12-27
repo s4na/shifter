@@ -3,8 +3,8 @@
 [English](README.md) · **日本語** · [ガイド一覧](../docs/README.ja.md)
 
 Go と Rails で同じ部屋の照明を探すと、結果は同じでしょうか。
-このデモではルート、レコード、検索処理を両方向に移します。
-移行先の HTTP ハンドラーは手書きです。ハンドラーの生成も試すには[アプリの変換](../docs/applications.ja.md)を参照してください。
+どちらから始めても、Shifter が HTTP ハンドラーを含めてもう一方の言語に書き直し、元の言語に戻します。
+3 段階すべてで期待した答えが返るか確かめます。
 
 ## 準備する
 
@@ -21,10 +21,10 @@ Go と Rails で同じ部屋の照明を探すと、結果は同じでしょう�
 HTTP サーバーは起動しません。
 
 ```sh
-ruby demo/check.rb
+ruby demo/full.rb
 ```
 
-成功すると末尾に `6 GET cases passed in each direction` と表示され、終了コードは **0** になります。
+成功すると末尾に `6 GET cases and SQLite rows passed at all 3 stages` と表示され、終了コードは **0** になります。
 生成したソース、SQLite ファイル、応答は終了時に一時ディレクトリから削除されます。
 サーバーを止める操作は不要です。
 

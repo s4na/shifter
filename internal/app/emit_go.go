@@ -29,7 +29,7 @@ const goModule = "module example.invalid/translated\n\ngo 1.26\n"
 const driverVersion = "github.com/mattn/go-sqlite3 v1.14.55"
 const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=\n" + driverVersion + "/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=\n"
 
-func emitGo(endpoints []Endpoint, files map[string][]byte) error {
+func emitGo(endpoints []Endpoint, files map[string][]byte, goOrigin bool) error {
 	var bindings, actions strings.Builder
 	database := false
 	for i, e := range endpoints {
@@ -42,13 +42,13 @@ func emitGo(endpoints []Endpoint, files map[string][]byte) error {
 		fmt.Fprintf(&actions, "\nfunc (app application) endpoint%d(w http.ResponseWriter,r *http.Request){\n", i)
 		switch e.Kind {
 		case "one", "list":
-			writeRead(&actions, e)
+			writeRead(&actions, e, goOrigin)
 		case "empty":
 			fmt.Fprintf(&actions, "send(w,%d,%q,\"\")\n", e.Status, contentType(e))
 		case "text":
 			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, contentType(e), e.Body)
 		case "json":
-			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, contentType(e), responseBytes(e.Body))
+			fmt.Fprintf(&actions, "send(w,%d,%q,%q)\n", e.Status, contentType(e), bodyJSON(e.Body, goOrigin))
 		}
 		actions.WriteString("}\n")
 	}
@@ -59,7 +59,11 @@ func emitGo(endpoints []Endpoint, files map[string][]byte) error {
 		files["go.sum"] = []byte(driverChecksums)
 		imports, open = driverImport, openReadOnly
 	}
-	source := strings.NewReplacer("// database imports", imports, "// bindings", bindings.String(), "// open database", open).Replace(goServer)
+	suffix := ""
+	if goOrigin {
+		suffix = `+"\n"`
+	}
+	source := strings.NewReplacer("/* JSON suffix */", suffix, "// database imports", imports, "// bindings", bindings.String(), "// open database", open).Replace(goServer)
 	data, err := format.Source([]byte(source + actions.String()))
 	if err != nil {
 		return err
@@ -69,7 +73,7 @@ func emitGo(endpoints []Endpoint, files map[string][]byte) error {
 	return nil
 }
 
-func writeRead(b *strings.Builder, e Endpoint) {
+func writeRead(b *strings.Builder, e Endpoint, goOrigin bool) {
 	var args, scan, vars, fields []string
 	for _, a := range e.Args {
 		v := fmt.Sprintf("r.PathValue(%q)", a.Name)
@@ -96,7 +100,7 @@ func writeRead(b *strings.Builder, e Endpoint) {
 	if status == 0 {
 		status = 500
 	}
-	fmt.Fprintf(b, "fail:=func(){%s}\n", goReply(status, e.Failure, contentType(e)))
+	fmt.Fprintf(b, "fail:=func(){%s}\n", goReply(status, e.Failure, contentType(e), goOrigin))
 	query := "r.Context()," + fmt.Sprintf("%q", e.SQL)
 	if len(args) > 0 {
 		query += "," + strings.Join(args, ",")
@@ -108,7 +112,7 @@ err:=app.db.QueryRowContext(%s).Scan(%s)
 if errors.Is(err,sql.ErrNoRows){%s;return}
 if err!=nil{fail();return}
 sendJSON(w,%d,%q,%s)
-`, strings.Join(vars, "\n"), query, strings.Join(scan, ","), goReply(e.MissingStatus, e.Missing, contentType(e)), e.Status, contentType(e), row)
+`, strings.Join(vars, "\n"), query, strings.Join(scan, ","), goReply(e.MissingStatus, e.Missing, contentType(e), goOrigin), e.Status, contentType(e), row)
 		return
 	}
 	fmt.Fprintf(b, `rows,err:=app.db.QueryContext(%s)
@@ -125,9 +129,9 @@ sendJSON(w,%d,%q,result)
 `, query, strings.Join(vars, "\n"), strings.Join(scan, ","), row, e.Status, contentType(e))
 }
 
-func goReply(status int, data any, media string) string {
-	if data == nil && status != 200 {
+func goReply(status int, data any, media string, goOrigin bool) string {
+	if !goOrigin && data == nil && status != 200 {
 		return fmt.Sprintf("w.WriteHeader(%d)", status)
 	}
-	return fmt.Sprintf("send(w,%d,%q,%q)", status, media, responseBytes(data))
+	return fmt.Sprintf("send(w,%d,%q,%q)", status, media, bodyJSON(data, goOrigin))
 }

@@ -80,7 +80,9 @@ errors = []
       errors << "#{path}: missing link to #{index}"
     end
     page[:links].each do |file, anchor|
-      if file.start_with?("/", "../") || !File.file?(file)
+      if paired?(file) && file != other && file != translated(file, path == ja)
+        errors << "#{path}: link to the matching translation of #{file}"
+      elsif file.start_with?("/", "../") || !File.file?(file)
         errors << "#{path}: missing local file #{file}"
       elsif anchor && !anchor.empty? && file.end_with?(".md")
         target = pages[file] || read_page(file)

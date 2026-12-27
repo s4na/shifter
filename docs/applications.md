@@ -269,6 +269,26 @@ opens SQLite read-only and binds the captured path values.
   Use `app --partial to-rails` to request a partial translation. Review
   external wrappers and initialization in other packages separately.
 
+## Register the same local Go handler on several routes
+
+Use `:=` to assign a function literal to a local variable. You can pass
+that variable directly to `HandleFunc` for one or more routes. Each
+pattern needs an HTTP method. Shifter checks the whole handler just as
+it would for an inline function.
+
+Keep the variable local to the registration function. Reassigning it,
+making an alias, taking its address or passing it to a wrapper leaves
+the registrations in that function for manual review.
+
+Run the [example](../internal/app/local_handler_test.go) from the repository root.
+
+```sh
+go test -count=1 -run '^TestLocalHandlerRoundTrip$' ./internal/app
+```
+
+Expect a passing test. It compares four requests across Go, Rails and
+the restored Go server, including two routes that share one handler.
+
 ## Check numeric path values before a Go query
 
 Try this [Go handler](../internal/app/testdata/typed/app.go). It checks

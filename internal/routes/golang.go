@@ -1,11 +1,9 @@
 package routes
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
 
 	"github.com/s4na/shifter/internal/routes/gopattern"
 	"github.com/s4na/shifter/internal/routes/registration"
@@ -49,7 +47,7 @@ func (g *goScan) checkPackage(files []*ast.File) {
 }
 
 func (g *goScan) register(site registration.Site) {
-	target := g.handler(site.Handler)
+	target := registration.Target(g.pos, site.Handler)
 	if target == "" {
 		g.issue(site.Node, "unsupported handler expression")
 		return
@@ -86,34 +84,4 @@ func (g *goScan) register(site registration.Site) {
 		}
 	}
 	g.Routes = append(g.Routes, route)
-}
-
-// Never serialize a function body or an arbitrary argument into the report.
-func (g *goScan) handler(x ast.Expr) string {
-	switch e := ast.Unparen(x).(type) {
-	case *ast.Ident:
-		if e.Name != "nil" {
-			return e.Name
-		}
-	case *ast.SelectorExpr:
-		if name := g.handler(e.X); name != "" {
-			return name + "." + e.Sel.Name
-		}
-	case *ast.FuncLit:
-		p := g.pos.PositionFor(e.Pos(), false)
-		return fmt.Sprintf("func@%s:%d:%d", p.Filename, p.Line, p.Column)
-	case *ast.CallExpr:
-		var args []string
-		for _, arg := range e.Args {
-			name := g.handler(arg)
-			if name == "" {
-				return ""
-			}
-			args = append(args, name)
-		}
-		if name := g.handler(e.Fun); name != "" && !e.Ellipsis.IsValid() {
-			return name + "(" + strings.Join(args, ", ") + ")"
-		}
-	}
-	return ""
 }

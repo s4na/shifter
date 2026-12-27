@@ -5,6 +5,7 @@ import (
 	_ "embed"
 
 	"github.com/s4na/shifter/internal/railsparse"
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 type Report struct {
@@ -48,5 +49,5 @@ func Rails(root string) (Report, error) {
 
 // InspectRails locates parameter filters in the supplied controller snapshot.
 func InspectRails(files map[string]string) (Report, error) {
-	return railsparse.Analyze[Report]("Rails parameter analysis", parser, files)
+	return ruby.Parse[Report]("Rails parameter analysis", parser, files)
 }

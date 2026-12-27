@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/s4na/shifter/internal/railsparse"
+	rubysource "github.com/s4na/shifter/internal/source/ruby"
 )
 
 // RailsReply identifies a call site. A method name alone cannot determine
@@ -60,7 +61,7 @@ func Rails(root string) (RailsReport, error) {
 // InspectRails locates replies in the supplied controller snapshot.
 func InspectRails(files map[string]string) (RailsReport, error) {
 	program := railsparse.WithSyntax(replyReader)
-	r, err := railsparse.Analyze[RailsReport]("Rails response analysis", program, files)
+	r, err := rubysource.Parse[RailsReport]("Rails response analysis", program, files)
 	if err != nil {
 		return RailsReport{}, err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/s4na/shifter/internal/railsparse"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 type Binding [3]string
@@ -58,5 +59,5 @@ var steps string
 
 func Inspect(files map[string]string, pending []routes.Route, replies responses.RailsReport, filters params.Report) (Report, error) {
 	program := railsparse.WithSyntax(steps, controllers)
-	return railsparse.Analyze[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
+	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
 }

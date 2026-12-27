@@ -6,6 +6,7 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/railsparse"
+	"github.com/s4na/shifter/internal/source/ruby"
 )
 
 //go:embed declarations.rb
@@ -34,7 +35,8 @@ func readActions(root string, input inputs) (endpoint.Report, error) {
 	}
 	defer dir.Close()
 	// controller.rb covers single-file, non-autoloaded APIs.
-	files, err := railsparse.Files(dir, nil, "controller.rb", "app/controllers", "app/models")
+	scan := ruby.Scan{Suffix: ".rb", Optional: true}
+	files, err := scan.Read(dir, "controller.rb", "app/controllers", "app/models")
 	if err != nil {
 		return endpoint.Report{}, err
 	}
@@ -42,5 +44,5 @@ func readActions(root string, input inputs) (endpoint.Report, error) {
 	if err != nil {
 		return endpoint.Report{}, err
 	}
-	return railsparse.Analyze[endpoint.Report]("Rails action analysis", railsActions, []any{input, files, check})
+	return ruby.Parse[endpoint.Report]("Rails action analysis", railsActions, []any{input, files, check})
 }

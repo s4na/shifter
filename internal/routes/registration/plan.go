@@ -8,23 +8,24 @@ import (
 	"go/types"
 )
 
-// Plan contains the startup calls and possible entry points for the
-// control-flow walker. Read the slices in order, including repeated calls.
+// Plan records how startup calls reach HTTP registrations. Walk can be
+// repeated with a fresh traversal state while the input syntax and type
+// information remain unchanged.
 type Plan struct {
-	Initializers []*ast.CallExpr
-	Roots        []*ast.FuncDecl
-	// Candidates excludes indirectly referenced functions. A candidate the walker
+	initializers []*ast.CallExpr
+	roots        []*ast.FuncDecl
+	// Exclude indirectly referenced functions. A candidate the walker
 	// never reaches may belong to a cycle with no known entry point.
-	Candidates  []*ast.FuncDecl
-	Diagnostics []Diagnostic
-	Writes      map[types.Object]bool
-	FieldWrites map[string]bool
+	candidates  []*ast.FuncDecl
+	diagnostics []diagnostic
+	writes      map[types.Object]bool
+	fieldWrites map[string]bool
 
 	info    *types.Info
 	helpers map[types.Object]*ast.FuncDecl
 }
 
-type Diagnostic struct {
+type diagnostic struct {
 	Node   ast.Node
 	Reason string
 }
@@ -41,13 +42,14 @@ type index struct {
 }
 
 // Analyze uses object identity to distinguish same-named methods and
-// shadowed bindings. info must describe the supplied files.
+// shadowed bindings. Supply Defs, Uses, Types and InitOrder for these
+// files. External dependencies can remain unresolved.
 func Analyze(files []*ast.File, info *types.Info) *Plan {
 	x := index{
 		Plan: &Plan{
 			info:        info,
-			Writes:      map[types.Object]bool{},
-			FieldWrites: map[string]bool{},
+			writes:      map[types.Object]bool{},
+			fieldWrites: map[string]bool{},
 			helpers:     map[types.Object]*ast.FuncDecl{},
 		},
 		callers:      map[types.Object][]*ast.FuncDecl{},
@@ -68,7 +70,7 @@ func Analyze(files []*ast.File, info *types.Info) *Plan {
 }
 
 func (x *index) issue(n ast.Node, reason string) {
-	x.Diagnostics = append(x.Diagnostics, Diagnostic{n, reason})
+	x.diagnostics = append(x.diagnostics, diagnostic{n, reason})
 }
 
 func (x *index) recordInitializer(call *ast.CallExpr) {
@@ -87,7 +89,7 @@ func (x *index) recordInitializer(call *ast.CallExpr) {
 	} else if id := calleeID(call); id != nil {
 		x.direct[id] = true
 	}
-	x.Initializers = append(x.Initializers, call)
+	x.initializers = append(x.initializers, call)
 }
 
 func (x *index) inspect(decl ast.Decl) {
@@ -119,7 +121,7 @@ func (x *index) inspect(decl ast.Decl) {
 				x.markWrite(v.X)
 			}
 		case *ast.CallExpr:
-			if IsCall(v) {
+			if isCall(v) {
 				x.direct[ast.Unparen(v.Fun)] = true
 				if x.literalCalls[v] {
 					return true
@@ -168,13 +170,13 @@ func (x *index) selectRoots() {
 		}
 	}
 	initialized := map[*ast.FuncDecl]bool{}
-	for _, call := range x.Initializers {
-		if fn := x.Helper(call); fn != nil {
+	for _, call := range x.initializers {
+		if fn := x.helper(call); fn != nil {
 			initialized[fn] = true
 		}
 	}
 	for call := range x.literalCalls {
-		if fn := x.Helper(call); fn != nil {
+		if fn := x.helper(call); fn != nil {
 			initialized[fn] = true
 		}
 	}
@@ -183,23 +185,23 @@ func (x *index) selectRoots() {
 		if x.helpers[obj] == nil || indirect[fn] {
 			continue
 		}
-		x.Candidates = append(x.Candidates, fn)
+		x.candidates = append(x.candidates, fn)
 		if !initialized[fn] && len(x.callers[obj]) == 0 {
-			x.Roots = append(x.Roots, fn)
+			x.roots = append(x.roots, fn)
 		}
 	}
 }
 
-// Helper returns a local function only when it can reach a registration.
-func (p *Plan) Helper(c *ast.CallExpr) *ast.FuncDecl {
+// helper returns a local function only when it can reach a registration.
+func (p *Plan) helper(c *ast.CallExpr) *ast.FuncDecl {
 	return p.helpers[p.called(c)]
 }
 
-// Reaches reports whether a call registers a route or calls a known helper.
-func (p *Plan) Reaches(c *ast.CallExpr) bool { return IsCall(c) || p.Helper(c) != nil }
+// reaches reports whether a call registers a route or calls a known helper.
+func (p *Plan) reaches(c *ast.CallExpr) bool { return isCall(c) || p.helper(c) != nil }
 
-// Resolved distinguishes a known receiver method from an external one.
-func (p *Plan) Resolved(c *ast.CallExpr) bool { return p.called(c) != nil }
+// resolved distinguishes a known receiver method from an external one.
+func (p *Plan) resolved(c *ast.CallExpr) bool { return p.called(c) != nil }
 
 // Visit nested calls in evaluation order. A stored function body and the
 // right operand of a short-circuit expression need not execute at startup.
@@ -235,8 +237,8 @@ func (x *index) initializerCalls(expr ast.Expr) {
 	})
 }
 
-// IsCall recognizes direct Handle and HandleFunc calls.
-func IsCall(c *ast.CallExpr) bool {
+// isCall recognizes direct Handle and HandleFunc calls.
+func isCall(c *ast.CallExpr) bool {
 	s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	return ok && (s.Sel.Name == "HandleFunc" || s.Sel.Name == "Handle")
 }
@@ -272,10 +274,10 @@ func (x *index) markWrite(dest ast.Expr) {
 	switch e := ast.Unparen(dest).(type) {
 	case *ast.Ident:
 		if obj := x.info.Uses[e]; obj != nil {
-			x.Writes[obj] = true
+			x.writes[obj] = true
 		}
 	case *ast.SelectorExpr:
-		x.FieldWrites[e.Sel.Name] = true
+		x.fieldWrites[e.Sel.Name] = true
 	case *ast.StarExpr:
 		x.markWrite(e.X)
 	}

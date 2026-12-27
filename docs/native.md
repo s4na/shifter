@@ -72,14 +72,14 @@ The compiler accepts static routes, constant Rack replies and public
 zero-argument actions derived from `ActionController::API`. It supports
 a subset of before filters and skips, rescue handlers, JSON and plain
 responses, flat query and path values, request headers and bounded body
-reads. Use explicit reads for JSON bodies. Dynamic receiver types are
+reads. Use either raw body reads or the JSON parameters below. Dynamic receiver types are
 checked at request time. An unhandled failure or missing reply returns
 500. Earlier effects outside a transaction can persist.
 
 Models support simple primary keys, direct associations, one join,
 ascending order on one field, selected reads and aggregates, transactions,
 updates, inserts, upserts with explicit update columns and scoped deletes.
-Insert methods do not return rows. Integers are signed 64-bit. Patterns
+`insert` and `upsert` do not return rows. Integers are signed 64-bit. Patterns
 use Go's regular expression syntax. Request bodies and service responses
 are limited to 8 MiB per read.
 
@@ -94,7 +94,7 @@ Rails time arithmetic or custom timestamp settings. A table with
 Review all behavior outside that subset separately. The compiler does
 not translate boot configuration, middleware, initializers, sessions,
 views, background jobs, migrations or deployment settings. Custom
-inflections, nested parameters, automatic JSON parameter parsing, malformed
+inflections, nested form fields, parameter wrapping, malformed
 URLs, framework errors and database-specific coercions can differ.
 
 ## Create a disposable SQLite database
@@ -139,3 +139,33 @@ A namespace can wrap classes in several files. Unreferenced job, mailer
 and channel classes in supported forms can coexist with the API.
 Shifter checks their declarations but does not generate these services.
 References to them from API code stop generation.
+
+## Check a JSON write API
+
+The example accepts a JSON object with a `stamp` key. The controller
+uses `params.require(:stamp).permit(:shade)` to select a scalar value.
+A request cannot set the primary key or the copy count through this
+filter. Missing or empty required objects raise
+`ActionController::ParameterMissing`. Use literal string or symbol keys.
+The request must include the root key. Parameter wrapping, array values,
+nested permit rules and combining raw reads with body parameters are
+unsupported. Path parameters take priority over query values, which
+take priority over the JSON body.
+
+`create!` returns the inserted record with its generated key and defaults.
+`destroy!` targets a single loaded record. Both require one integer primary
+key matching the model. Rendering a record directly exposes its columns.
+Use `slice` to select public fields. Custom record serialization is
+unsupported. Use SQLite 3.35 or newer for `RETURNING`. Callbacks,
+custom setters and model validations are outside this subset.
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/shifter native to-go testdata/native-crud "$out/api"
+(cd "$out/api" && GOWORK=off go mod download github.com/mattn/go-sqlite3)
+go test -run '^TestNativeCRUD$' ./internal/native
+```
+
+The test runs the same 13 requests against Rails and the generated Go
+server. It checks the status, response body and all stored rows after
+each request, including rejected fields and a repeated delete.

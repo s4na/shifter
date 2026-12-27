@@ -140,6 +140,11 @@ module Declarations
   end
 
   def model(owner, members)
+    members.grep(Prism::DefNode).each do |member|
+      if %i[as_json to_json serializable_hash attributes attribute_names read_attribute_for_serialization].include?(member.name)
+        reject(member, "custom record serialization is unsupported")
+      end
+    end
     settings = {}
     members.grep(Prism::CallNode).each do |node|
       next unless %i[table_name= primary_key=].include?(node.name)

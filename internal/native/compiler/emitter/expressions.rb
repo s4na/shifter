@@ -76,7 +76,9 @@ module Expressions
   end
 
   def call(node, target)
-    reject(node, "dynamic method invocation") if DYNAMIC.include?(node.name)
+    required_param = node.name == :require && node.receiver.is_a?(Prism::CallNode) &&
+      node.receiver.name == :params && !node.receiver.receiver && !node.receiver.arguments && !node.receiver.block
+    reject(node, "dynamic method invocation") if DYNAMIC.include?(node.name) && !required_param
     receiver = value(node.receiver) if node.receiver
     if node.safe_navigation?
       line "if #{receiver} == nil {"

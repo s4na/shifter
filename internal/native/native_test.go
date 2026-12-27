@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -14,13 +15,13 @@ func TestNativeAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"cases.json", "schema.sql", "requests.go.txt"} {
+	for _, name := range []string{"cases.json", "schema.sql", "requests.go.txt", "parameters.go.txt"} {
 		data, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == "requests.go.txt" {
-			name = "requests_test.go"
+		if base, ok := strings.CutSuffix(name, ".go.txt"); ok {
+			name = base + "_test.go"
 		}
 		files[name] = data
 	}

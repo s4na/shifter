@@ -1,0 +1,76 @@
+package main
+
+// A failed reload must undo the insert, including when a surrounding
+// application transaction catches the error and continues.
+func (v *vm) saveRecord(b block) any {
+	if v.tx == nil {
+		return v.ormTransaction(b)
+	}
+	tx := v.tx
+	_, err := tx.ExecContext(v.ctx, "SAVEPOINT shifter_record")
+	ormCheck(err == nil)
+	defer func() {
+		if failure := recover(); failure != nil {
+			_, undo := tx.ExecContext(v.ctx, "ROLLBACK TO SAVEPOINT shifter_record")
+			_, release := tx.ExecContext(v.ctx, "RELEASE SAVEPOINT shifter_record")
+			if undo != nil || release != nil {
+				_ = tx.Rollback()
+			}
+			panic(failure)
+		}
+	}()
+	result := b()
+	_, err = tx.ExecContext(v.ctx, "RELEASE SAVEPOINT shifter_record")
+	ormCheck(err == nil)
+	return result
+}
+
+func (r *relation) createRecord(attrs *dict) *object {
+	x := r.v.saveRecord(func(...any) any {
+		id := r.strictInsert(attrs)
+		row := r.copy().find(id)
+		ormCheck(row.originalID == id)
+		return row
+	}).(*object)
+	r.markSaved(x, true)
+	return x
+}
+
+// Invalidate any created handle on rollback. Reuse of its former id by
+// another insert must never let a stale handle write the new row.
+func (r *relation) markSaved(x *object, saved bool) {
+	if r.v.tx != nil {
+		if r.model.pending == nil {
+			r.model.pending = map[*object]bool{}
+		}
+		if _, seen := r.model.pending[x]; !seen {
+			r.model.pending[x] = !saved
+		}
+	}
+	x.persisted, x.attrs.frozen = saved, !saved
+}
+
+func (v *vm) finishRecords(committed bool) {
+	for _, m := range v.models {
+		if !committed {
+			for x, saved := range m.pending {
+				x.persisted, x.attrs.frozen = saved, !saved
+			}
+		}
+		m.pending = nil
+	}
+}
+
+// Never derive the target of a destructive operation from mutable values.
+// Keep the object usable on failure and readable after a committed delete.
+func (r *relation) destroyRecord(x *object) {
+	r.v.saveRecord(func(...any) any {
+		pk := r.integerKey()
+		id, ok := x.originalID.(int64)
+		ormCheck(ok && x.primary == pk && ormAttr(x, pk) == id)
+		query := "DELETE FROM " + ormQuote(r.model.table) + " WHERE " + ormQuote(pk) + " = ?"
+		ormCheck(r.v.ormWrite(query, []any{id}) == 1)
+		return nil
+	})
+	r.markSaved(x, false)
+}

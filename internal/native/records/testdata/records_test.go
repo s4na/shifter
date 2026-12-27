@@ -14,10 +14,11 @@ import (
 
 type klass string
 type object struct {
-	name      string
-	attrs     *dict
-	persisted bool
-	primary   string
+	name       string
+	attrs      *dict
+	persisted  bool
+	primary    string
+	originalID any
 }
 type block func(...any) any
 type frame struct{ v *vm }

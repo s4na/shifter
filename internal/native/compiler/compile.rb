@@ -20,8 +20,8 @@ class APICompiler
   # zero-argument reader on a record may be a database column unavailable here.
   MEMBERS = RELATION + %w[is_a? nil? == != ! to_s present? blank? presence bytesize to_i + match? gsub zero?
                           between? -@ > >= < <= - * / % freeze [] []= fetch key? dig keys slice merge << min
-                          not update! reload host port path get setex post body read query_parameters path_parameters
-                          get_header has_header? media_type set_header]
+                          not require permit create! destroy! update! reload host port path get setex post body read
+                          query_parameters path_parameters get_header has_header? media_type set_header]
 
   def compile(files, actions)
     @types, @parents, @methods, @values, @filters, @accessors = {}, {}, {}, {}, {}, {}
@@ -92,7 +92,7 @@ class APICompiler
   def check_call(owner, static, node, arity)
     key = node.name.to_s
     receiver = node.receiver
-    check_parameters(node, key, receiver) if controller?(owner) && !static
+    check_parameters(node, key, receiver) if (controller?(owner) && !static) || %w[require permit].include?(key)
     reject(node, "unsupported any? pattern") if key == "any?" && arity.positive?
     reject(node, "unsupported block method") if node.block && !BLOCKS.include?(key)
     if receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
@@ -116,7 +116,8 @@ class APICompiler
     end
     if model?(owner) || owner == RECORD
       return if static && RELATION.include?(key)
-      return if !static && (arity.zero? || %w[slice [] update! reload].include?(key))
+      return if static && model?(owner) && key == "create!" && arity == 1 && !node.block
+      return if !static && (arity.zero? || %w[slice [] update! destroy! reload].include?(key))
     elsif static && key == "new" && @types[owner].is_a?(Prism::ClassNode) && !node.block
       return check_method(owner, false, "initialize", node, arity) if lookup(owner, false, "initialize")
       return if arity.zero?
@@ -134,10 +135,17 @@ class APICompiler
   end
 
   def check_parameters(node, key, receiver)
-    if params?(receiver) && !%w[[] key? include? fetch dig keys empty? size length].include?(key)
+    if receiver && %w[require permit].include?(key)
+      args = node.arguments&.arguments.to_a
+      unless !node.block && !args.empty? && (key == "permit" || args.one?) &&
+          args.all? { |arg| arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode) }
+        reject(node, "expected literal parameter keys")
+      end
+    end
+    if params?(receiver) && !%w[require permit [] key? include? fetch dig keys empty? size length].include?(key)
       reject(node, "unsupported parameter operation")
     end
-    if %w[insert upsert update! where find_by].include?(key) && node.arguments&.arguments.to_a.any? { |arg| params?(arg) }
+    if %w[insert upsert create! update! where find_by].include?(key) && node.arguments&.arguments.to_a.any? { |arg| params?(arg) }
       reject(node, "unfiltered parameter assignment")
     end
   end

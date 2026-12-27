@@ -6,7 +6,7 @@ module APIScope
   EXCEPTIONS = %w[Exception FrozenError IOError NameError RangeError RegexpError SocketError SystemCallError
                   SystemStackError TypeError ZeroDivisionError JSON::GeneratorError JSON::NestingError
                   JSON::ParserError Timeout::Error Net::HTTPBadResponse ActiveRecord::ActiveRecordError
-                  ActiveRecord::RecordNotFound Mysql2::Error Redis::BaseError].freeze
+                  ActiveRecord::RecordNotFound ActionController::ParameterMissing Mysql2::Error Redis::BaseError].freeze
   RESERVED = %w[BasicObject Object Class Kernel File Dir IO Process Enumerable Time URI Rails ActiveSupport
                 ActionController ActiveRecord ActiveJob ActionMailer ActionCable].freeze
 

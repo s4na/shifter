@@ -1,0 +1,47 @@
+package main
+
+import (
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestStrongParameters(t *testing.T) {
+	req := httptest.NewRequest("PATCH", "/?shade=blue", strings.NewReader(
+		`{"stamp":{"shade":"gold","title":null,"active":false,"extra":{},"label":"private"},"shade":"red","id":99}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.SetPathValue("id", "7")
+	v := runtimeFor(nil, "sqlite3", req)
+	v.paths = []string{"id"}
+	p := v.params()
+	if p.read("[]", []any{"shade"}, nil) != "blue" || p.read("[]", []any{sym("id")}, nil) != "7" {
+		t.Fatal("expected path over query over body")
+	}
+	stamp := v.params().read("require", []any{sym("stamp")}, nil).(parameters)
+	if v.params().read("dig", []any{"stamp", sym("shade")}, nil) != "gold" {
+		t.Fatal("nested field did not survive a second lookup")
+	}
+	if stamp.read("require", []any{"active"}, nil) != false {
+		t.Fatal("false is a permitted required value")
+	}
+	for _, access := range []string{"[]", "dig", "fetch"} {
+		if _, ok := p.read(access, []any{"stamp"}, nil).(parameters); !ok {
+			t.Fatal("unfiltered object was exposed as a hash")
+		}
+	}
+	allowed := stamp.read("permit", []any{sym("extra"), "title", sym("active"), sym("shade")}, nil).(parameters)
+	c := &frame{v: v}
+	missing := c.protect(func() any {
+		return allowed.read("fetch", []any{sym("label")}, nil)
+	}, []string{"ActionController::ParameterMissing"}, func() any { return true })
+	if allowed.read("fetch", []any{sym("label")}, func(args ...any) any { return len(args) }) != 0 {
+		t.Fatal("fetch fallback received the missing key")
+	}
+	if missing != true {
+		t.Fatal("missing key did not raise ParameterMissing")
+	}
+	if !reflect.DeepEqual(ormHash(allowed).Data, map[any]any{"shade": "gold", "title": nil, "active": false}) {
+		t.Fatal("unexpected permitted keys")
+	}
+}

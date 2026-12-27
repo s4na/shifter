@@ -1,0 +1,298 @@
+# frozen_string_literal: true
+
+class ShiftedProgram
+  class Unsupported < StandardError; end
+  Ref = Struct.new(:read, :write, :type)
+  Row = Struct.new(:type, :fields)
+  class RawMessage < String; end
+
+  class TypedMap < Hash
+    attr_reader :type
+
+    def initialize(type)
+      @type = type
+      super()
+    end
+  end
+
+  class TypedList < Array
+    attr_reader :type
+
+    def initialize(type)
+      @type = type
+      super()
+    end
+  end
+
+  NULL_FIELDS = {
+    "Bool" => "bool", "Int16" => "int16", "Int32" => "int32", "Int64" => "int64",
+    "Byte" => "byte", "String" => "string", "Float64" => "float64", "Time" => "time.Time"
+  }.freeze
+
+  def deref(x)
+    x.is_a?(Ref) ? x.read.call : x
+  end
+
+  def value_type(type)
+    seen = {}
+    while (underlying = @types[type]).is_a?(String)
+      raise Unsupported if seen[type]
+      seen[type] = true
+      type = underlying
+    end
+    type
+  end
+
+  def row_schema(type)
+    target = value_type(type)
+    fields = @types[target]
+    return fields if fields.is_a?(Array)
+    return unless target&.start_with?("sql.Null")
+
+    key = target.delete_prefix("sql.Null")
+    return unless NULL_FIELDS.key?(key)
+    [[key, NULL_FIELDS.fetch(key), nil, false], ["Valid", "bool", nil, false]]
+  end
+
+  def int_range(type)
+    bits = { "byte" => "uint8", "rune" => "int32", "uintptr" => "uint64" }.fetch(type, type)
+    match = /\A(u?)int(8|16|32|64)?\z/.match(bits)
+    return unless match
+    span = 1 << (match[2] || 64).to_i
+    min = match[1].empty? ? -(span / 2) : 0
+    min...(min + span)
+  end
+
+  def zero(type)
+    kind = value_type(type)
+    return nil if kind.nil? || kind.start_with?("*", "[]", "map[")
+    return 0 if int_range(kind)
+    return 0.0 if %w[float32 float64].include?(kind)
+    return "" if kind == "string"
+    return false if kind == "bool"
+    return make_value(type, Regexp.last_match(1).to_i) if kind =~ /\A\[(\d+)\]/
+
+    fields = row_schema(type)
+    Row.new(type, fields.to_h { |key, sub,| [key, zero(sub)] }) if fields
+  end
+
+  def element(type)
+    kind = value_type(type)
+    return kind.delete_prefix("*") if kind.start_with?("*")
+    return "byte" if kind == "string" || kind == "json.RawMessage"
+    return Regexp.last_match(1) if kind =~ /\A(?:map\[[^\]]+\]|\[\d*\])(.+)\z/
+    raise Unsupported
+  end
+
+  def make_value(type, size = 0, capacity = size)
+    raise Unsupported unless size.is_a?(Integer) && size.between?(0, 1_000_000) && capacity >= size
+    kind = value_type(type)
+    return TypedMap.new(type) if kind.start_with?("map[")
+    return "\0".b * size if %w[[]byte []uint8].include?(kind)
+    raise Unsupported unless kind.start_with?("[")
+    item = element(type)
+    TypedList.new(type).tap { |a| size.times { a << zero(item) } }
+  end
+
+  def literal(type, pairs)
+    kind = value_type(type)
+    if kind.start_with?("map[")
+      out = make_value(type)
+      pairs.each { |key, val| store(out, key, val) }
+    elsif kind.start_with?("[")
+      last = -1
+      indexed = pairs.map { |key, val| [last = key || last + 1, val] }
+      out = if kind.start_with?("[]")
+              make_value(type, (indexed.map(&:first).max || -1) + 1)
+            else
+              zero(type)
+            end
+      indexed.each { |key, val| store(out, key, val) }
+    else
+      out = zero(type)
+      schema = row_schema(type)
+      raise Unsupported unless schema
+      pairs.each_with_index do |(key, val), i|
+        write_field(out, key || schema.fetch(i).first, val)
+      end
+    end
+    out
+  end
+
+  # Assignment copies a struct's value fields. Pointer, slice and map fields
+  # continue to refer to the same backing storage.
+  def copy_value(x, type = nil)
+    return x if type && value_type(type).start_with?("*")
+    case x
+    when Row
+      fields = row_schema(x.type).to_h { |key, sub,| [key, copy_value(x.fields.fetch(key), sub)] }
+      Row.new(x.type, fields)
+    when TypedList
+      value_type(x.type).start_with?("[]") ? x : x.dup.map! { |v| copy_value(v, element(x.type)) }
+    else
+      x
+    end
+  end
+
+  # A field is promoted only if its shortest path through embedded fields
+  # is unique. Walk type metadata so nil embedded pointers are not mistaken
+  # for a different declaration.
+  def promoted_path(type, key)
+    level = [[type, [], []]]
+    until level.empty?
+      deeper, matches = [], []
+      level.each do |owner, path, seen|
+        next if seen.include?(owner)
+        row_schema(owner)&.each do |name, sub, _, embedded|
+          matches << (path + [name]) if name == key
+          deeper << [sub.delete_prefix("*"), path + [name], seen + [owner]] if embedded
+        end
+      end
+      raise Unsupported if matches.length > 1
+      return matches.first if matches.one?
+      level = deeper
+    end
+    nil
+  end
+
+  def field?(row, key)
+    row.is_a?(Row) && !promoted_path(row.type, key).nil?
+  end
+
+  def field_location(row, key)
+    path = promoted_path(row.type, key)
+    raise Unsupported unless path
+    path[0...-1].each do |step|
+      row = deref(row.fields.fetch(step))
+      raise Unsupported unless row.is_a?(Row)
+    end
+    row
+  end
+
+  def read_field(row, key)
+    field_location(row, key).fields.fetch(key)
+  end
+
+  def write_field(row, key, val)
+    target = field_location(row, key)
+    field = row_schema(target.type).find { |name,| name == key }
+    target.fields[key] = copy_value(val, field[1])
+  end
+
+  def index_pair(obj, key, type = nil)
+    obj = deref(obj)
+    type = obj.type if obj.is_a?(TypedMap)
+    item = element(type) if value_type(type)&.start_with?("map[")
+    return [copy_value(obj[key], item), true] if obj && obj.key?(key)
+    [item ? zero(item) : nil, false]
+  end
+
+  def index(obj, key, type = nil)
+    obj = deref(obj)
+    case obj
+    when nil, Hash
+      index_pair(obj, key, type).first
+    when String
+      raise Unsupported unless key.between?(0, obj.bytesize - 1)
+      obj.getbyte(key)
+    when Array
+      raise Unsupported if key.negative?
+      obj.fetch(key)
+    else
+      raise Unsupported
+    end
+  end
+
+  def store(obj, key, val)
+    obj = deref(obj)
+    case obj
+    when Hash
+      obj[key] = copy_value(val, obj.is_a?(TypedMap) ? element(obj.type) : nil)
+    when String
+      raise Unsupported unless obj.encoding == Encoding::BINARY && key.between?(0, obj.bytesize - 1)
+      obj.setbyte(key, val)
+    when Array
+      raise Unsupported unless key.between?(0, obj.size - 1)
+      obj[key] = copy_value(val, obj.is_a?(TypedList) ? element(obj.type) : nil)
+    else
+      raise Unsupported
+    end
+  end
+
+  def pairs(obj)
+    item = element(obj.type) if obj.is_a?(TypedList) || obj.is_a?(TypedMap)
+    case obj
+    when nil then []
+    when Hash then obj.each_pair.lazy.map { |k, v| [k, copy_value(v, item)] }
+    when Array then obj.each_index.lazy.map { |i| [i, copy_value(obj[i], item)] }
+    when String
+      if obj.encoding == Encoding::BINARY || obj.is_a?(RawMessage)
+        return obj.bytesize.times.lazy.map { |i| [i, obj.getbyte(i)] }
+      end
+      offset = 0
+      obj.dup.force_encoding(Encoding::UTF_8).scrub.each_char.lazy.map do |rune|
+        old = offset
+        offset += rune.bytesize
+        [old, rune.ord]
+      end
+    else
+      raise Unsupported
+    end
+  end
+
+  def cast(type, val)
+    kind = value_type(type)
+    if (bounds = int_range(kind))
+      return (val.to_i - bounds.begin) % (bounds.end - bounds.begin) + bounds.begin
+    end
+    case kind
+    when "json.RawMessage"
+      return nil if val.nil?
+      RawMessage.new(val.is_a?(Array) ? val.pack("C*") : val.to_s)
+    when "[]byte", "[]uint8"
+      return nil if val.nil?
+      val.is_a?(Array) ? val.pack("C*") : val.to_s.b
+    when "string"
+      return "\ufffd" if val.is_a?(Integer) && val.between?(0xd800, 0xdfff)
+      return [val].pack("U") if val.is_a?(Integer) && val.between?(0, 0x10ffff)
+      return "\ufffd" if val.is_a?(Integer)
+      String.new(val || "").force_encoding(Encoding::UTF_8)
+    when "float32", "float64"
+      val.to_f
+    when "bool", "any", "func", "http.HandlerFunc", "interface{}", /\A(?:map\[|\[|\*)/
+      val
+    else
+      raise Unsupported
+    end
+  end
+
+  def check_type(v, type)
+    actual = deref(v)
+    kind = value_type(type)
+    ok = case kind
+         when "any", "interface{}" then !v.nil?
+         when "bool" then actual == true || actual == false
+         when "string" then actual.instance_of?(String) && actual.encoding != Encoding::BINARY
+         when "[]byte", "[]uint8" then actual.instance_of?(String) && actual.encoding == Encoding::BINARY
+         when "json.RawMessage" then actual.is_a?(RawMessage)
+         when "float32", "float64" then actual.is_a?(Float)
+         when "error" then actual.is_a?(StandardError)
+         else
+           if int_range(kind)
+             actual.is_a?(Integer)
+           elsif actual.is_a?(Row)
+             actual.type == type.delete_prefix("*")
+           elsif actual.is_a?(TypedMap) || actual.is_a?(TypedList)
+             actual.type == type
+           end
+         end
+    ok ? [v, true] : [zero(type), false]
+  end
+
+  def divide(x, y)
+    return x / y unless x.is_a?(Integer) && y.is_a?(Integer)
+    return x if x == -(1 << 63) && y == -1
+    q = x.abs / y.abs
+    x.negative? == y.negative? ? q : -q
+  end
+end

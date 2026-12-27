@@ -3,8 +3,8 @@
 class ActionSteps
   include Syntax
 
-  def initialize(file, replies, filters)
-    @file, @replies, @filters = file, replies, filters
+  def initialize(file, replies, filters, paths)
+    @file, @replies, @filters, @paths = file, replies, filters, paths
     @hooks, @useful = [], false
   end
 
@@ -139,6 +139,10 @@ class ActionSteps
       end
       if (filter = @filters.match(node))
         inputs << { source: at(node), kind: "filter", filter: }
+        @useful = true
+        next :skip_children
+      elsif (path = @paths.match(node))
+        inputs << { source: at(node), kind: "path", path: }
         @useful = true
         next :skip_children
       elsif local_call?(node) && node.name == :params

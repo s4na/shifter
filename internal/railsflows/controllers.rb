@@ -8,6 +8,7 @@ class ControllerPlans
     @filters = Array(filters)
     @replies = Array(replies).to_h { |reply| [reply.fetch("key"), reply] }
     @plans, @issues = {}, []
+    @routes = Array(pending).group_by { |r| r.fetch("target") }
     Array(pending).group_by { |r| r.values_at("method", "path", "target") }.each do |binding, routes|
       if routes.one?
         resolve(binding, routes.first)
@@ -36,7 +37,8 @@ class ControllerPlans
     source = [file, method.location.start_offset]
     @plans[source] ||= begin
       sites = FilterSites.new(@filters, file, action, methods, definitions)
-      ActionSteps.new(file, @replies, sites).plan(method)
+      paths = PathSites.new(@routes.fetch(binding.last), method, definitions)
+      ActionSteps.new(file, @replies, sites, paths).plan(method)
     end
     @plans.fetch(source).fetch(:bindings) << binding
   rescue Unsupported => error

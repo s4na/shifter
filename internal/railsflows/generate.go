@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"slices"
+	"strings"
 	"text/template"
 )
 
@@ -16,8 +18,40 @@ var flowTemplate = template.Must(template.New("actions").Parse(runtime))
 
 // Only import libraries that a plan can actually call.
 type libraries struct {
-	Replies, Filters bool
-	Data             string
+	Replies, Filters, Paths bool
+	Data                    string
+}
+
+func (l libraries) Inputs() bool { return l.Filters || l.Paths }
+
+func (l *libraries) inputs(uses []Use, bindings []Binding) error {
+	sites := map[string]bool{}
+	for _, u := range uses {
+		switch u.Kind {
+		case "filter":
+			if u.Filter == "" || u.Path != "" {
+				return fmt.Errorf("invalid filter")
+			}
+			l.Filters = true
+		case "path":
+			if u.Path == "" || u.Filter != "" {
+				return fmt.Errorf("invalid path input")
+			}
+			for _, b := range bindings {
+				if !slices.Contains(strings.Split(b[1], "/"), ":"+u.Path) {
+					return fmt.Errorf("missing path segment in binding")
+				}
+			}
+			l.Paths = true
+		default:
+			continue
+		}
+		if u.Source == "" || sites[u.Source] {
+			return fmt.Errorf("missing or ambiguous input site")
+		}
+		sites[u.Source] = true
+	}
+	return nil
 }
 
 // Generate serializes the control structure as data. No source expression
@@ -44,15 +78,8 @@ func Generate(report Report) (map[string][]byte, error) {
 				return nil, fmt.Errorf("missing or duplicate hook key")
 			}
 			known[h.Key] = h.Kind
-			sites := map[string]bool{}
-			for _, u := range h.Inputs {
-				if u.Kind != "filter" {
-					continue
-				}
-				if u.Source == "" || u.Filter == "" || sites[u.Source] {
-					return nil, fmt.Errorf("missing or ambiguous filter site")
-				}
-				sites[u.Source], output.Filters = true, true
+			if err := output.inputs(h.Inputs, f.Bindings); err != nil {
+				return nil, err
 			}
 		}
 		v := verifier{hooks: known}

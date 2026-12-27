@@ -1,0 +1,30 @@
+# SQLite を読む GET API を移す
+
+照明の一覧と詳細を返す小さなアプリを、Rails から Go、Go から Rails の順で移します。出発点はそれぞれ独立した手書きのアプリです。Shifter が生成するのはルート、レコード、検索処理です。**移行先の HTTP ハンドラーは手書きです。**
+
+## 実行する
+
+[本体の実行環境](../README.md)に加えて、C コンパイラーと cgo が必要です。Go の SQLite ドライバーは [デモ専用のモジュール](go/go.mod)に分けています。未取得の場合は、リポジトリのルートで次のコマンドを実行してダウンロードします。
+
+```sh
+(cd demo/go && go mod download github.com/mattn/go-sqlite3)
+```
+
+準備できたら次を実行します。ネットワーク接続や HTTP サーバーの起動は不要です。
+
+```sh
+ruby demo/check.rb
+```
+
+成功すると末尾に `6 GET cases passed in each direction` と表示されます。生成したソース、SQLite ファイル、検証用の応答は一時ディレクトリに置き、終了時に削除します。
+
+## 生成した処理をつなぐ
+
+| 移行方向 | 一覧 | 詳細 | ハンドラーの接続 |
+| --- | --- | --- | --- |
+| Rails → Go | [スコープ](rails/app/models/lamp.rb)から生成した `queries.Run` | [スキーマ](rails/db/schema.rb)から生成した `records.FindLamps` | [Go の実装](go/port_test.go)で `shifted.Bind` に渡す |
+| Go → Rails | [SELECT 文](go/app.go)から生成した `ShiftedQueries.fetch` | [テーブル定義](go/schema.sql)から生成した `ShiftedRecords::LampsRow` | [Rails の実装](port.rb)で `shifted_resolver` に登録する |
+
+[検証スクリプト](check.rb)は移行元のスキーマごとに SQLite ファイルを作ります。各方向で元の実装と移行先が同じファイルを読み取り専用で開きます。Rails には Rack、Go には `httptest` で同じ GET リクエストを渡し、HTTP ステータスと JSON を手書きの期待値および相手の応答と照合します。
+
+一覧では部屋の絞り込み、ID 順、空配列を、詳細では数値、NULL、見つからない ID の 404 を確認します。デモでは数値の ID を使います。不正な URL、認証、更新処理、スキーマの変更は検証の対象外です。

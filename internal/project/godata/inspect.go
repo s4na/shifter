@@ -39,7 +39,7 @@ func Inspect(root, sqlRoot string, pkg *gohandler.Package, report *flows.Report,
 				return sqllinks.Generate(links)
 			},
 		}
-		arguments := sqlargs.Inspect(pkg.GoPackage, inputs.Inputs, links.Links)
+		arguments := sqlargs.Inspect(pkg.GoPackage, inputs.Inputs, links)
 		if len(arguments.Plans) > 0 {
 			parts["sql_args"] = plan.Inspection{
 				Report: arguments, Count: len(arguments.Plans),

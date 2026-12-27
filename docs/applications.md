@@ -58,7 +58,7 @@ contain sensitive data.
   SQL parameters. Responses can include records as JSON, column selection with
   `only` or `except`, and a static 404 branch for a missing record.
 - Authorization, callbacks, custom serialization, arbitrary inheritance or
-  DSLs, views and writes fall outside this translation. Issues stop generation
+  DSLs and views fall outside this translation. Issues stop generation
   by default. `app --partial to-go` implements recognized endpoints and
   returns 501 for known routes with unsupported handlers. It cannot protect
   routes the scanner missed.
@@ -70,6 +70,51 @@ contain sensitive data.
   can also differ.
   Review the generated files and check responses and access controls on isolated
   test data before use.
+
+## Create, update and delete records
+
+The [write demo](../demo/writes/app/controllers/bulbs_controller.rb) has six
+routes. Set up the [SQLite driver](../demo/README.md) and run the following
+commands from the project root.
+
+```sh
+go run ./cmd/shifter app to-go demo/writes
+ruby demo/changes.rb
+```
+
+Both generated servers reject writes with **503** by default. The demo
+checks this before enabling writes against disposable databases. It runs
+15 successive requests in the source Rails app, the generated Go server
+and the restored Rails API. A separate connection reads the stored rows
+after every request, including failures caused by a duplicate label or a
+missing parameter. For framework exceptions only the status and rows are
+compared. All other cases also check Content-Type and the parsed JSON
+or empty body. With [Equivalence](demo.md#compare-every-pair-of-stages)
+you can compare all three pairs with mandatory HTTP and SQLite observations.
+
+```sh
+ruby demo/changes.rb --equiv
+```
+
+Review the generated code, schema, constraints and access controls first.
+To enable writes, set `SHIFTER_WRITE=1` in the server environment and point
+`SHIFTER_DB` at an existing isolated copy. When embedding in Go, use
+`HandlerWithWrites(db)` with SQLite foreign keys enabled. `Handler(db)`
+always rejects writes. The generated server runs one transaction per write.
+
+- Use an API controller and a plain model with an integer primary key
+  named `id`. Supported calls are `create!`, `find(params[:id])` followed
+  by `update!`, and `destroy!` or `destroy`. Return the record as JSON
+  or use `head :no_content`. Deletion supports only the empty response.
+- Send a JSON object with an explicit root, at most 1 MiB and no query
+  string. Use [Strong Parameters](parameters.md) with `require` and
+  `permit` or `expect`, inline or in a private method. Permit only scalar
+  columns and exclude the primary key. Send values matching the column
+  types. Implicit casts, automatic wrapping, malformed payloads, default
+  values and error bodies may differ.
+- Model validations, automatic timestamps, callbacks, optimistic locking,
+  scoped lookups, tenant checks and transactions spanning multiple writes
+  are unsupported. Check triggers and cascading deletes separately.
 
 ## Generate a Rails API from Go
 

@@ -102,7 +102,7 @@ end`,
 			t.Fatal(err, e)
 		}
 		w := e.Write
-		want := []endpoint.Field{{"id", "integer", false}, {"name", "string", false}, {"visible", "boolean", true}, {"price", "float", true}}
+		want := []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "name", Kind: "string"}, {Name: "visible", Kind: "boolean", Nullable: true}, {Name: "price", Kind: "float", Nullable: true}}
 		if e.Kind != "write" || w.Table != "labels" || !reflect.DeepEqual(e.Fields, want) {
 			t.Fatal(e)
 		}

@@ -54,14 +54,14 @@ func TestGoReads(t *testing.T) {
 		t.Fatalf("report = %+v", got)
 	}
 	list, one := got.Endpoints[0], got.Endpoints[1]
-	if list.Kind != "list" || !slices.Equal(list.Args, []endpoint.Param{{"hall", "string"}}) || list.SQL != "SELECT id, hall, watts FROM lamps WHERE hall = ? ORDER BY id" {
+	if list.Kind != "list" || !slices.Equal(list.Args, []endpoint.Param{{Name: "hall", Kind: "string"}}) || list.SQL != "SELECT id, hall, watts FROM lamps WHERE hall = ? ORDER BY id" {
 		t.Fatalf("list = %+v", list)
 	}
-	if one.Kind != "one" || !slices.Equal(one.Args, []endpoint.Param{{"id", "string"}}) || one.SQL != "SELECT id, hall, watts FROM lamps WHERE id = ?" || one.MissingStatus != 404 || !reflect.DeepEqual(one.Missing, map[string]any{"error": "missing"}) {
+	if one.Kind != "one" || !slices.Equal(one.Args, []endpoint.Param{{Name: "id", Kind: "string"}}) || one.SQL != "SELECT id, hall, watts FROM lamps WHERE id = ?" || one.MissingStatus != 404 || !reflect.DeepEqual(one.Missing, map[string]any{"error": "missing"}) {
 		t.Fatalf("one = %+v", one)
 	}
 	for _, ep := range got.Endpoints {
-		if ep.Status != 200 || ep.ContentType != "application/json" || !slices.Equal(ep.Fields, []endpoint.Field{{"id", "integer", false}, {"hall", "string", false}, {"watts", "integer", true}}) ||
+		if ep.Status != 200 || ep.ContentType != "application/json" || !slices.Equal(ep.Fields, []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "hall", Kind: "string"}, {Name: "watts", Kind: "integer", Nullable: true}}) ||
 			ep.FailureStatus != 500 || !reflect.DeepEqual(ep.Failure, map[string]any{"error": "read failed"}) {
 			t.Errorf("read = %+v", ep)
 		}
@@ -77,7 +77,7 @@ func TestGoScanOrderAndBindings(t *testing.T) {
 		t.Fatalf("report = %+v", got)
 	}
 	for _, ep := range got.Endpoints {
-		if !slices.Equal(ep.Fields, []endpoint.Field{{"room", "string", false}, {"id", "integer", false}, {"watts", "integer", true}}) {
+		if !slices.Equal(ep.Fields, []endpoint.Field{{Name: "room", Kind: "string"}, {Name: "id", Kind: "integer"}, {Name: "watts", Kind: "integer", Nullable: true}}) {
 			t.Errorf("fields = %+v", ep.Fields)
 		}
 	}
@@ -248,8 +248,8 @@ func show(w http.ResponseWriter, r *http.Request) {
 	ep := report.Endpoints[0]
 	if ep.Kind != "one" || ep.Status != 200 || ep.MissingStatus != 404 || ep.FailureStatus != 503 || ep.ContentType != "application/json" ||
 		!reflect.DeepEqual(ep.Failure, map[string]any{"message": "busy"}) ||
-		!slices.Equal(ep.Args, []endpoint.Param{{"id", "string"}, {"zone", "string"}}) ||
-		!slices.Equal(ep.Fields, []endpoint.Field{{"Active", "boolean", false}, {"Weight", "float", true}}) {
+		!slices.Equal(ep.Args, []endpoint.Param{{Name: "id", Kind: "string"}, {Name: "zone", Kind: "string"}}) ||
+		!slices.Equal(ep.Fields, []endpoint.Field{{Name: "Active", Kind: "boolean"}, {Name: "Weight", Kind: "float", Nullable: true}}) {
 		t.Errorf("read = %+v", ep)
 	}
 	if ep := report.Endpoints[1]; ep.Kind != "json" || ep.Status != 200 || !reflect.DeepEqual(ep.Body, map[string]any{"up": true, "average": 1.2}) {
@@ -304,7 +304,7 @@ func list(w http.ResponseWriter,r *http.Request) {
 		t.Fatalf("report = %+v", got)
 	}
 	ep := got.Endpoints[0]
-	if ep.Kind != "list" || ep.FailureStatus != 500 || ep.Failure != "failed" || !slices.Equal(ep.Fields, []endpoint.Field{{"Code", "string", false}}) {
+	if ep.Kind != "list" || ep.FailureStatus != 500 || ep.Failure != "failed" || !slices.Equal(ep.Fields, []endpoint.Field{{Name: "Code", Kind: "string"}}) {
 		t.Errorf("list = %+v", ep)
 	}
 	for old, next := range map[string]string{

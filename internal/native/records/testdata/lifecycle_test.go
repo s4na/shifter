@@ -154,3 +154,12 @@ func TestDestroyRollbackAndRefusals(t *testing.T) {
 	c.call(c.call(m, "where", hash("code", "leaf")), "delete_all")
 	expect(t, dbError, func() { c.call(x, "destroy!") })
 }
+
+func TestEmptyUpdateLeavesTimestampsIntact(t *testing.T) {
+	c, m := lifecycleFixture(t)
+	const past = "2000-01-01 12:00:00"
+	x := c.call(m, "create!", hash("code", "fixed", "updated_at", past))
+	equal(t, c.call(x, "update!", hash()), true)
+	equal(t, c.call(c.call(x, "reload"), "updated_at"), past)
+	equal(t, c.call(x, "code"), "fixed")
+}

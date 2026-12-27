@@ -60,6 +60,10 @@ func ormAttributes(data *dict) ([]string, map[string]any) {
 }
 
 func (r *relation) updateRecord(x *object, data *dict) {
+	// Parameter filtering can legitimately leave nothing to change.
+	if len(data.Keys) == 0 {
+		return
+	}
 	keys, values := ormAttributes(data)
 	changed := make([]string, 0, len(keys))
 	for _, key := range keys {

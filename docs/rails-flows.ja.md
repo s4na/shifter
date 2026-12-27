@@ -214,11 +214,15 @@ actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
 2. 指定がなければ、1 つの `Accept` ヘッダーを先頭から読みます。
    HTML、JSON、平文、YAML、Turbo Stream に対応します。元のアプリで MIME タイプの登録を確認してください。
    `head` で Content-Type を付ける場合に使えるのは、HTML、JSON、平文です。
-   ヘッダーがない場合や、`application/json, */*` のようにブラウザーが送る形式では HTML を使います。
+   ヘッダーがない場合や、`application/json, */*` のようにブラウザーが送る形式では、
+   デコード前のパスの拡張子を調べます。`format: false` のワイルドカードでも
+   `/bundle/item.json` なら JSON を選びます。`Accept: text/plain` の明示があれば平文が優先です。
+   拡張子がなければ HTML を使います。
    `*/*` 単独なら、`respond_to` で最初に宣言した分岐を選びます。レポートの `wildcard` で確認できます。
    `head` 単独なら `*/*` には HTML を使います。
 3. リクエストの候補のうち、アクションが対応する最初の形式を選びます。
    候補を読み取れない場合は最初の処理の前に、対応する分岐がない場合はその分岐で **501** を返します。
+   入れ子の `respond_to` で外側と異なる形式を選んだ場合は、内側の分岐を実行する前に **501** を返します。
    分岐の前の処理はすでに実行されている場合があります。
    独自の形式、重み付きの候補、XHR の既定値、入力や本文をすでに読み取ったり変更したりする場合は、
    手書きのフックを使ってください。
@@ -226,11 +230,11 @@ actions := []FlowBinding{{Key: key, Hooks: noteHooks(key.Target)}}
 同梱の合成したコントローラーで[比較テスト](../cmd/shifter/rails_flows_test.go)を実行します。
 
 ```sh
-go test -count=1 ./cmd/shifter -run '^TestRailsFlowPreservesOrderAndReturns$'
+go test -count=1 ./cmd/shifter -run '^TestRailsFlow(PreservesOrderAndReturns|NestedFormats)$'
 ```
 
 `ok` と表示されれば成功です。手書きのフックを使った場合と、この設定を使った場合の両方で、
-GET と POST の計 28 件を Rails と比べます。実行順、ステータス、Content-Type、Location、本文を確認します。
+GET と POST の計 32 件を Rails と比べます。実行順、ステータス、Content-Type、Location、本文を確認します。
 
 ## 名前付きルートにリダイレクトする
 

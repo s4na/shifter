@@ -233,13 +233,18 @@ The generated selector runs when `Around` calls `next`, before action steps.
    HTML, JSON, plain text, YAML and Turbo Stream. Check that the original
    application uses the matching MIME registrations. A generated `head`
    that sets Content-Type requires HTML, JSON or plain text. Without a header
-   or with a browser list such as `application/json, */*`, the selector uses HTML.
+   or with a browser list such as `application/json, */*`, the selector checks
+   for an extension on the original escaped path. For a wildcard route with
+   `format: false`, `/bundle/item.json` selects JSON here, while an explicit
+   `Accept: text/plain` takes priority. With no extension it uses HTML.
    A bare `*/*` selects the first declared `respond_to` branch. The report
    records this choice as `wildcard`. A standalone `head` uses HTML for `*/*`.
 3. The action picks the first requested format it supports. An unreadable
    preference list stops the action before its first step. If no branch matches,
-   the action stops at that branch. Both cases return **501**. Earlier operations
-   may already have run. Keep manual hooks
+   the action stops at that branch. Both cases return **501**. If a nested
+   `respond_to` selects a different format, the action returns **501** before
+   entering the inner branch. Earlier operations may already have run.
+   Keep manual hooks
    for custom formats, weighted preferences, XHR defaults or requests whose
    parameters or body were already consumed or changed.
 
@@ -247,10 +252,10 @@ Run the [comparison](../cmd/shifter/rails_flows_test.go) on the bundled
 synthetic controller.
 
 ```sh
-go test -count=1 ./cmd/shifter -run '^TestRailsFlowPreservesOrderAndReturns$'
+go test -count=1 ./cmd/shifter -run '^TestRailsFlow(PreservesOrderAndReturns|NestedFormats)$'
 ```
 
-Expect `ok`. The test compares 28 GET and POST requests with Rails, both
+Expect `ok`. The test compares 32 GET and POST requests with Rails, both
 with manual hooks and with these options. It checks execution order, status,
 Content-Type, Location and body.
 

@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -37,31 +38,46 @@ func Select(r *http.Request) []string {
 	if len(r.Header.Values("Accept")) > 1 || len(r.Header.Values("X-Requested-With")) != 0 {
 		return nil
 	}
-	return preferences(r.Header.Get("Accept"))
+	return preferences(r.Header.Get("Accept"), r.URL.EscapedPath())
 }
 
 func supported(value string) []string {
 	switch value {
+	case "txt":
+		return []string{"text"}
+	case "yml":
+		return []string{"yaml"}
 	case "html", "json", "text", "turbo_stream", "yaml":
 		return []string{value}
 	}
 	return nil
 }
 
-func preferences(accept string) []string {
-	if accept == "" {
-		return []string{"html"}
+var trailingExtension = regexp.MustCompile(`\.(\w+)$`)
+
+// Rails can infer the format from the original path even if a route
+// deliberately captures the suffix as part of a wildcard.
+func pathDefault(path string) []string {
+	if match := trailingExtension.FindStringSubmatch(path); match != nil {
+		return supported(match[1])
+	}
+	return []string{"html"}
+}
+
+func preferences(accept, path string) []string {
+	if strings.TrimSpace(accept) == "" {
+		return pathDefault(path)
 	}
 	if accept == "*/*" {
 		return []string{"*/*"}
 	}
-	// A browser list with a comma next to the wildcard falls back to
-	// HTML in a non-XHR request, even when JSON appears before it.
+	// Rails ignores a browser list with a comma next to the wildcard
+	// for non-XHR requests, even when JSON appears first.
 	parts := strings.Split(accept, ",")
 	for i, part := range parts {
 		media := strings.TrimSpace(part)
 		if len(parts) > 1 && (media == "*/*" || (i > 0 && strings.HasPrefix(media, "*/*;"))) {
-			return []string{"html"}
+			return pathDefault(path)
 		}
 	}
 	names := make([]string, 0, len(parts))

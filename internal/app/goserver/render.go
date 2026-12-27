@@ -56,7 +56,7 @@ type handlerSet struct {
 }
 
 func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
-	health := false
+	health, numbers := false, false
 	for i, e := range endpoints {
 		fmt.Fprintf(&set.bindings, "case \"endpoint%d\":", i)
 		if e.Kind == endpoint.RailsHealth {
@@ -96,7 +96,19 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 		case "empty":
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,\"\")\n", e.Status, e.MediaType())
 		case "text":
+			// Rack strips the body even when an in-process client sends HEAD.
+			if !goOrigin && strings.HasPrefix(e.Route.Target, "rack:") {
+				fmt.Fprintf(&set.actions, "if r.Method==http.MethodHead {send(w,%d,%q,\"\");return}\n", e.Status, e.MediaType())
+			}
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), e.Body)
+		case endpoint.GoCalculation:
+			if !goOrigin {
+				return fmt.Errorf("expected Go calculation")
+			}
+			if err := writeCalculation(&set.actions, e); err != nil {
+				return err
+			}
+			numbers = true
 		case endpoint.GoJSONObject:
 			parts := e.JSONObject.Chunks()
 			for i, part := range parts {
@@ -107,6 +119,9 @@ func (set *handlerSet) collect(endpoints []endpoint.Spec, goOrigin bool) error {
 			fmt.Fprintf(&set.actions, "send(w,%d,%q,%q)\n", e.Status, e.MediaType(), endpoint.BodyJSON(e.Body, goOrigin))
 		}
 		set.actions.WriteString("}\n")
+	}
+	if numbers {
+		set.actions.WriteString("\nfunc number(n int64) int64 { return n }\n")
 	}
 	if health {
 		set.actions.WriteString(healthHandler)

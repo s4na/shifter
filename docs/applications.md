@@ -347,6 +347,33 @@ go test -count=1 -run '^TestLocalHandlerRoundTrip$' ./internal/app
 Expect a passing test. It compares four requests across Go, Rails and
 the restored Go server, including two routes that share one handler.
 
+## Calculate a JSON reply from a path value
+
+Run the [meter example](../internal/app/calculation_test.go) with the
+[development tools](development.md). It sends 13 requests in process.
+
+```sh
+go test ./internal/app -run '^TestArithmeticRoundTrip$' -count=1
+```
+
+Expect `ok`. The test compares the status, headers and body returned by Go,
+the generated Rails API and the restored Go server. The examples include
+a range error and a comparison after signed overflow.
+
+For a GET handler, parse a single `r.PathValue` with `strconv.ParseInt`
+in base 10 and check its error immediately. Supply a width of 8, 16, 32 or
+64 bits. On failure, send an error or a status and return. On success,
+encode a map with string keys and integer or boolean results. Each field
+must use the parsed value. A helper may take that value as its only
+`int64` argument and return one expression.
+
+- Use addition, subtraction, multiplication and at most one final comparison.
+  Each operation wraps at 64 bits, including in Ruby.
+- Use up to 32 keys made of ASCII letters, digits, dots, underscores and
+  hyphens. Each expression can use up to 63 operands and operators combined.
+- Changing the input width or an operator changes the [Equivalence report](https://github.com/s4na/equivalence/blob/main/docs/shifter.md).
+  A plan comparison alone cannot establish matching responses.
+
 ## Check numeric path values before a Go query
 
 Try this [Go handler](../internal/app/testdata/typed/app.go). It checks

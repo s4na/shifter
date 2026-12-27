@@ -12,12 +12,13 @@ const GoInt64 = "go_int64"
 // PathCheck records the order and response of each parse guard. SQL
 // arguments can reference a checked value in any order, more than once.
 type PathCheck struct {
+	Bits    int        `json:"bits,omitempty"`
 	Name    string     `json:"name"`
 	Failure ErrorReply `json:"failure"`
 }
 
 func (e Spec) validateChecks() error {
-	if len(e.PathChecks) > 0 && e.Kind != "one" && e.Kind != "list" {
+	if len(e.PathChecks) > 0 && e.Kind != "one" && e.Kind != "list" && e.Kind != GoCalculation {
 		return fmt.Errorf("unexpected path checks")
 	}
 	checked := map[string]bool{}
@@ -29,7 +30,16 @@ func (e Spec) validateChecks() error {
 		if _, dup := checked[check.Name]; dup {
 			return fmt.Errorf("duplicate Go path check")
 		}
-		checked[check.Name] = false
+		if e.Kind == GoCalculation {
+			switch check.Bits {
+			case 8, 16, 32, 64:
+			default:
+				return fmt.Errorf("invalid signed integer width")
+			}
+		} else if check.Bits != 0 {
+			return fmt.Errorf("unexpected path width")
+		}
+		checked[check.Name] = e.Kind == GoCalculation
 	}
 	for _, arg := range e.Args {
 		if arg.Kind != GoInt64 {

@@ -12,6 +12,10 @@ class Actions
     endpoints, issues = [], []
     Array(@input.dig("routes", "routes")).each_with_index do |route, index|
       file, line = route.values_at("file", "line")
+      if (reply = @input.dig("rack", route.fetch("target")))
+        endpoints << reply.merge(route:, kind: "text")
+        next
+      end
       if route.fetch("target").match?(%r{\Aredirect:\d{3}:/[^#]+\z})
         raise Unsupported, "unverified Rails redirect version in Gemfile.lock" unless @locked
         endpoints << { route:, kind: "rails_redirect", status: route.fetch("target").split(":")[1].to_i }

@@ -41,7 +41,7 @@ end`,
 		"block":       {"before_action { authorize! }", body, render},
 		"variable":    {decl, "item = Item.first", "render json: item"},
 	}
-	var registered routes.Report
+	var registered routes.Registry
 	for name, test := range cases {
 		class := strings.ToUpper(name[:1]) + name[1:] + "Controller"
 		files["app/controllers/"+name+"_controller.rb"] = "class " + class + " < ActionController::API\n" +

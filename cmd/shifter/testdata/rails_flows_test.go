@@ -47,7 +47,7 @@ func hookKeys(t *testing.T) map[string]string {
 	}
 	readFile(t, "shifter-project.json", &project)
 	part := project.Parts.Flows
-	if part.Converted != 1 || len(part.Report.Flows) != 1 || len(part.Report.Flows[0].Bindings) != 3 {
+	if part.Converted != 1 || len(part.Report.Flows) != 1 || len(part.Report.Flows[0].Bindings) != 4 {
 		t.Fatal(part)
 	}
 	keys := map[string]string{}
@@ -77,7 +77,7 @@ func TestCallbacks(t *testing.T) {
 	keys := hookKeys(t)
 	var rows []sample
 	readFile(t, "expected.json", &rows)
-	if len(rows) != 28 {
+	if len(rows) != 32 {
 		t.Fatal(len(rows))
 	}
 	server, err := Handler(nil)

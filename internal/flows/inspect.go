@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"unicode/utf8"
 
+	"github.com/s4na/shifter/internal/flows/iteration"
 	"github.com/s4na/shifter/internal/responses"
 	"github.com/s4na/shifter/internal/routes"
 	"github.com/s4na/shifter/internal/routes/gohandler"
@@ -49,13 +50,15 @@ type Hook struct {
 }
 
 type Step struct {
-	Op     string `json:"op"`
-	Key    string `json:"key,omitempty"`
-	Result string `json:"result,omitempty"`
-	Value  string `json:"value,omitempty"`
-	Not    bool   `json:"not,omitempty"`
-	Then   []Step `json:"then,omitempty"`
-	Else   []Step `json:"else,omitempty"`
+	Rows   *iteration.Rows   `json:"rows,omitempty"`
+	Range  *iteration.Header `json:"range,omitempty"`
+	Op     string            `json:"op"`
+	Key    string            `json:"key,omitempty"`
+	Result string            `json:"result,omitempty"`
+	Value  string            `json:"value,omitempty"`
+	Not    bool              `json:"not,omitempty"`
+	Then   []Step            `json:"then,omitempty"`
+	Else   []Step            `json:"else,omitempty"`
 }
 
 // Inspect uses the same parsed package and reply locations as responses.
@@ -127,7 +130,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 		return Flow{}, "expected a local handler using its original writer"
 	}
 	if !supported(h.Body) {
-		return Flow{}, "expected straight-line steps, if and return without nested functions"
+		return Flow{}, "expected straight-line steps, if, range and return without jumps or nested functions"
 	}
 	b := builder{Package: pkg, h: h, known: known, method: stableMethod(pkg, h)}
 	b.flow = Flow{Binding: k, Source: b.at(h.Body.Pos()), Hooks: []Hook{}}
@@ -144,7 +147,7 @@ func plan(pkg *gohandler.Package, site registration.Site, k Binding, known map[s
 		steps = append(steps, Step{Op: "finish", Key: key})
 	}
 	if b.branches == 0 || b.automatic == 0 {
-		return Flow{}, "no supported comparison, check, render call or fixed reply within a branching handler"
+		return Flow{}, "no supported comparison, range, check, render call or fixed reply within a branching handler"
 	}
 	if !utf8.ValidString(b.flow.Source) || !utf8.ValidString(k[2]) {
 		return Flow{}, "invalid source location"
@@ -157,7 +160,7 @@ func supported(body *ast.BlockStmt) bool {
 	ok := true
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n.(type) {
-		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
+		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.ForStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
 			ok = false
 		}
 		return ok

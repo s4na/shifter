@@ -80,7 +80,9 @@ registration order before using partial output.
 An unresolved route returns **501** until you provide its implementation.
 Bind by the original HTTP verb, path pattern and target in the report.
 
-- In Go, add a `Binding` and an `http.Handler` to the map in `handlers.go`.
+- In Go, use `handlers.go`. Add a `Binding` and an `http.Handler` to
+  `handlers`, or [register the action's hooks](rails-flows.md#connect-a-reviewed-route)
+  in `actions` if Shifter generated `parts/flows`. Use one registration per route.
   Libraries can be imported from `example.invalid/translated/parts/` followed
   by the layer name.
 - In Rails, add a Rack application under the three-element key in

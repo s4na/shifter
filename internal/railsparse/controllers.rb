@@ -18,6 +18,7 @@ class ControllerIndex
 
   def initialize(files)
     @declarations, @changed = {}, {}
+    @defined = Hash.new { |h, key| h[key] = {} }
     files.each do |file, source|
       parsed = Prism.parse(source)
       abort "#{file}:#{parsed.errors.first.location.start_line}: syntax error" unless parsed.success?
@@ -61,9 +62,17 @@ class ControllerIndex
     end
   end
 
+  # Include definitions in callbacks such as an included block. A helper
+  # can shadow a named route even when it is not itself an action.
+  def remember_method(prefix, name)
+    owner = prefix.delete_suffix("::")
+    @changed[owner] = true if RESPONSES.include?(name)
+    @defined[owner][name] = true
+  end
+
   def changes(node, prefix)
     if node.is_a?(Prism::DefNode)
-      @changed[prefix.delete_suffix("::")] = true if !node.receiver && RESPONSES.include?(node.name.to_s)
+      remember_method(prefix, node.name.to_s) unless node.receiver
       return
     end
     path = case node
@@ -72,9 +81,7 @@ class ControllerIndex
       if local_call?(node) && %i[attr attr_reader attr_accessor delegate class_attribute].include?(node.name)
         args = node.arguments&.arguments.to_a
         literals = args.select { |arg| arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode) }
-        if literals.any? { |arg| RESPONSES.include?(arg.unescaped) }
-          @changed[prefix.delete_suffix("::")] = true
-        end
+        literals.each { |arg| remember_method(prefix, arg.unescaped) }
       end
       if MUTATIONS.include?(node.name) && local_call?(node)
         @changed[prefix.delete_suffix("::")] = true
@@ -100,22 +107,17 @@ class ControllerIndex
 
   # Unknown macros can affect dispatch. Keep the first such location so
   # even a literal reply needs opt-in generation and a manual check.
-  def inspect_body(file, body, dependencies, review, names)
+  def inspect_body(file, body, dependencies, review)
     body.each do |item|
       next if item.is_a?(Prism::DefNode)
       if local_call?(item)
         next if DECLARATIONS.include?(item.name)
-        if %i[attr attr_reader attr_accessor delegate class_attribute].include?(item.name)
-          item.arguments&.arguments.to_a.each do |arg|
-            names[arg.unescaped] = true if arg.is_a?(Prism::StringNode) || arg.is_a?(Prism::SymbolNode)
-          end
-        end
         if %i[include prepend].include?(item.name)
           dependencies.concat(arguments(item))
           next
         end
         if %i[included prepended].include?(item.name) && item.block.is_a?(Prism::BlockNode)
-          inspect_body(file, statements(item.block.body), dependencies, review, names)
+          inspect_body(file, statements(item.block.body), dependencies, review)
           next
         end
       end
@@ -131,9 +133,9 @@ class ControllerIndex
     file, node = declaration(key)
     body = statements(node.body)
     methods, visible = controller_methods(body)
-    methods.each_key { |method| names[method] = true }
+    names.merge!(@defined[key])
     dependencies = node.is_a?(Prism::ClassNode) && node.superclass ? [node.superclass] : []
-    inspect_body(file, body, dependencies, review, names)
+    inspect_body(file, body, dependencies, review)
     dependencies.each do |dependency|
       path = dependency.slice
       unless path.match?(/\A(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\z/)

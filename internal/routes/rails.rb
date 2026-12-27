@@ -202,7 +202,7 @@ class RouteReader
     defaults = route.defaults.except(:controller, :action)
     check_defaults(defaults)
     values = defaults.transform_values { |v| { value: v.to_s, symbol: v.is_a?(Symbol) } }
-    remember_path(route.name, path) if defaults.empty?
+    remember_path(route.name, path) if defaults.empty? && !extension
     verbs.each do |method|
       row = { method:, path:, target: "#{controller}##{action}", file: FILE, line:, path_style: style }
       row[:defaults] = values unless values.empty?

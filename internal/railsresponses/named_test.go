@@ -2,6 +2,34 @@ package railsresponses
 
 import "testing"
 
+func TestNamedRedirectsIncludeParentAndModuleDeclarations(t *testing.T) {
+	files := map[string]string{"controller.rb": `module Overrides
+  included do
+    def notes_path; "/elsewhere"; end
+  end
+end
+class BaseController < ActionController::Base
+  include Overrides
+  def cards_url; "/cards-old"; end
+end
+class NotesController < BaseController
+  def index
+    redirect_to notes_path
+    redirect_to cards_url
+    respond_to do |format|
+      format.json { redirect_to item_path(@item) }
+      format.html { redirect_to item_path(@item) }
+    end
+  end
+end`}
+	paths := map[string]string{"notes": "/notes", "cards": "/cards", "item": "/items/:id"}
+	r, err := InspectFiles(files, paths)
+	if err != nil || len(r.Responses) != 1 || r.Responses[0].Kind != "route_redirect" ||
+		r.Responses[0].Helper != "item_path" || len(r.Issues) != 3 {
+		t.Fatal(err, r)
+	}
+}
+
 func TestNamedRedirectsRequireKnownHelpersAndMatchingArguments(t *testing.T) {
 	files := map[string]string{"controller.rb": `class NotesController < ApplicationController
   def show

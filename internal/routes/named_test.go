@@ -17,10 +17,11 @@ func TestNamedPathsFromSimpleRailsRoutes(t *testing.T) {
   get "/:a/books/:b", to: "books#show", as: :book
   get "/cards/*rest", to: "cards#trail", as: :trail
   get "/info", to: "home#info", as: :info, defaults: {format: :json}
+  get "/restricted", to: "home#restricted", as: :restricted, constraints: {format: :json}
 end`)
 	r, err := InspectRegistry("to-go", root)
 	want := map[string]string{"root": "/", "journal": "/notes", "admin_card": "/admin/cards/:code"}
-	if err != nil || len(r.Routes) != 7 || len(r.Issues) != 0 || !reflect.DeepEqual(r.NamedPaths, want) {
+	if err != nil || len(r.Routes) != 8 || len(r.Issues) != 0 || !reflect.DeepEqual(r.NamedPaths, want) {
 		t.Fatal(err, r)
 	}
 	ordinary, err := Inspect("to-go", root)

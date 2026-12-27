@@ -15,6 +15,7 @@ type Report struct {
 // Kind is list, one, json, text, empty, exec, write or rails_health. Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
 type Spec struct {
+	PathChecks    []PathCheck  `json:"path_checks,omitempty"`
 	Exec          *Exec        `json:"exec,omitempty"`
 	Write         *Write       `json:"write,omitempty"`
 	Route         routes.Route `json:"route"`

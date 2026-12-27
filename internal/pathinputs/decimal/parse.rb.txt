@@ -1,0 +1,23 @@
+  class InvalidInteger < ArgumentError; end
+  class IntegerOverflow < RangeError; end
+
+  # ParseInt(s, 10, 64) first checks the unsigned magnitude, then the
+  # signed bound. Syntax errors yield zero, range errors saturate.
+  def self.decimal(text)
+    negative = text.getbyte(0) == 45
+    index = negative || text.getbyte(0) == 43 ? 1 : 0
+    return [0, InvalidInteger.new] if index == text.bytesize
+
+    limit = negative ? 2**63 : 2**63 - 1
+    value = 0
+    while index < text.bytesize
+      digit = text.getbyte(index) - 48
+      return [0, InvalidInteger.new] unless digit.between?(0, 9)
+      value = value * 10 + digit
+      break if value >= 2**64
+      index += 1
+    end
+    return [negative ? -limit : limit, IntegerOverflow.new] if value > limit
+    [negative ? -value : value, nil]
+  end
+  private_class_method :decimal

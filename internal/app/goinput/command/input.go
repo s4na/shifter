@@ -10,6 +10,7 @@ import (
 
 	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/app/goinput/binding"
+	"github.com/s4na/shifter/internal/app/goinput/reply"
 )
 
 // Track the declared variable and the exact field object selected by
@@ -163,7 +164,7 @@ func (in sourceInput) decoder(u *binding.Package, body []ast.Stmt, h binding.Han
 	if !ok || ptr.Op != token.AND || !u.Same(ptr.X, in.variable) {
 		return nil
 	}
-	failure := failureReply(u, branch, h.Writer, h.Request)
+	failure := reply.Failure(u, branch, h.Writer, h.Request)
 	if failure == nil {
 		return nil
 	}

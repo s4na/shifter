@@ -45,7 +45,7 @@ func Analyze(u *binding.Package, h binding.Handler) *endpoint.Spec {
 		}
 		command.Bindings = append(command.Bindings, value)
 	}
-	failure := failureReply(u, branch, w, r)
+	failure := reply.Failure(u, branch, w, r)
 	if failure == nil {
 		return nil
 	}
@@ -86,36 +86,6 @@ func execGuard(body []ast.Stmt) (*ast.AssignStmt, *ast.IfStmt, []ast.Stmt) {
 	return binding.Assign(body[0], token.DEFINE, 2), branch, body[2:]
 }
 
-func failureReply(u *binding.Package, branch *ast.IfStmt, w, r types.Object) *endpoint.ErrorReply {
-	if branch.Else != nil || len(branch.Body.List) != 2 {
-		return nil
-	}
-	ret, ok := branch.Body.List[1].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) > 0 {
-		return nil
-	}
-	stmt := branch.Body.List[0]
-	if code := reply.Status(u, stmt, w); code != 0 {
-		return &endpoint.ErrorReply{Status: code}
-	}
-	call := binding.Statement(stmt, -1)
-	if call == nil || len(call.Args) < 2 || !u.Same(call.Args[0], w) {
-		return nil
-	}
-	if len(call.Args) == 2 && u.Symbol(call.Fun, "net/http", "NotFound") && u.Same(call.Args[1], r) {
-		message := "404 page not found"
-		return &endpoint.ErrorReply{Status: 404, Message: &message}
-	}
-	if len(call.Args) != 3 || !u.Symbol(call.Fun, "net/http", "Error") {
-		return nil
-	}
-	message, ok := u.String(call.Args[1])
-	if !ok {
-		return nil
-	}
-	return &endpoint.ErrorReply{Status: reply.StatusCode(u, call.Args[2]), Message: &message}
-}
-
 // SQLite exposes the number of changed rows on the same connection. This
 // flag determines whether zero rows should be treated as an HTTP failure.
 func zeroRows(u *binding.Package, body []ast.Stmt, result, w, r types.Object, failure endpoint.ErrorReply) (*endpoint.ErrorReply, []ast.Stmt) {
@@ -130,8 +100,8 @@ func zeroRows(u *binding.Package, body []ast.Stmt, result, w, r types.Object, fa
 		if branch.Init != nil || !u.ErrorTest(branch.Cond, u.Object(a.Lhs[1])) || len(rest) < 2 {
 			return nil, nil
 		}
-		reply := failureReply(u, branch, w, r)
-		if reply == nil || !sameError(*reply, failure) {
+		candidate := reply.Failure(u, branch, w, r)
+		if candidate == nil || !sameError(*candidate, failure) {
 			return nil, nil
 		}
 		branch, _ = rest[0].(*ast.IfStmt)
@@ -148,7 +118,7 @@ func zeroRows(u *binding.Package, body []ast.Stmt, result, w, r types.Object, fa
 	if value == nil || value.Kind() != constant.Int || constant.Sign(value) != 0 {
 		return nil, nil
 	}
-	return failureReply(u, branch, w, r), rest
+	return reply.Failure(u, branch, w, r), rest
 }
 
 func sameError(a, b endpoint.ErrorReply) bool {

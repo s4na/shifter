@@ -271,3 +271,23 @@ end`)
 		t.Fatal(report)
 	}
 }
+
+func TestAliasedAssociationReader(t *testing.T) {
+	for _, alias := range []string{"alias books listed", "alias :books :listed", "alias_method :books, :listed"} {
+		t.Run(alias, func(t *testing.T) {
+			dir := fixture(t)
+			put(t, dir, "app/models/library.rb", `class Shelf < ActiveRecord::Base
+  has_many :books
+  def listed = Book.where(listed: true)
+  `+alias+`
+end
+class Book < ActiveRecord::Base
+end
+`)
+			r, err := Rails(dir)
+			if err != nil || len(r.Associations) != 0 || len(r.Issues) != 1 {
+				t.Fatal(err, r)
+			}
+		})
+	}
+}

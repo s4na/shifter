@@ -190,6 +190,8 @@ class Reader
         collect(file, node.body, full, false)
       end
       return
+    when Prism::AliasMethodNode
+      register_method(model, node.new_name)
     when Prism::DefNode
       @methods[model] << node.name.to_s
       @hazards[model] = "custom association macro" if ASSOCIATIONS.include?(node.name)
@@ -242,17 +244,21 @@ class Reader
       elsif %i[primary_abstract_class abstract_class=].include?(node.name) && model != "ApplicationRecord"
         @hazards[model] = "abstract model"
       elsif %i[define_method alias_method].include?(node.name) && on_self
-        if args.first.is_a?(Prism::SymbolNode) || args.first.is_a?(Prism::StringNode)
-          @methods[model] << literal(args.first)
-        elsif !dynamic_writer?(args.first)
-          @hazards[model] = "dynamic method definition"
-        end
+        register_method(model, args.first)
       end
     end
     if node.respond_to?(:write_name) && MAPPING.include?(node.write_name)
       @hazards[model] = "custom model mapping"
     end
     node.compact_child_nodes.each { |child| collect(file, child, model, false) }
+  end
+
+  def register_method(model, name)
+    if name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+      @methods[model] << literal(name)
+    elsif !dynamic_writer?(name)
+      @hazards[model] = "dynamic method definition"
+    end
   end
 
   # An instance setter cannot replace a reader of a persisted field.

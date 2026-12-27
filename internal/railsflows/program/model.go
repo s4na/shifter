@@ -43,12 +43,14 @@ type Body struct {
 }
 
 type Hook struct {
-	View   *View  `json:"view,omitempty"`
-	Body   *Body  `json:"body,omitempty"`
-	Key    string `json:"key"`
-	End    string `json:"end"`
-	Kind   string `json:"kind"`
-	Inputs []Use  `json:"inputs,omitempty"`
+	// Wildcard preserves the Rails choice for a bare Accept: */*.
+	Wildcard string `json:"wildcard,omitempty"`
+	View     *View  `json:"view,omitempty"`
+	Body     *Body  `json:"body,omitempty"`
+	Key      string `json:"key"`
+	End      string `json:"end"`
+	Kind     string `json:"kind"`
+	Inputs   []Use  `json:"inputs,omitempty"`
 }
 
 // Use marks a call inside a hook. A filter or path has an input source.

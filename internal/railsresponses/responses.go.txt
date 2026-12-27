@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -43,6 +44,21 @@ func PrepareFlash(key string, opts Options, save func(Flash) error) (http.Handle
 	return prepare(key, opts, save)
 }
 
+// ValidOrigin checks the shape of a configured origin. It cannot establish trust.
+func ValidOrigin(value string) bool {
+	origin, err := url.Parse(value)
+	if err != nil || origin.Hostname() == "" || strings.HasSuffix(origin.Host, ":") ||
+		(origin.Scheme != "https" && origin.Scheme != "http") ||
+		value != origin.Scheme+"://"+origin.Host {
+		return false
+	}
+	if port := origin.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		return err == nil && n != 0
+	}
+	return true
+}
+
 func prepare(key string, opts Options, save func(Flash) error) (http.HandlerFunc, error) {
 	item, ok := replies[key]
 	if !ok {
@@ -63,10 +79,7 @@ func prepare(key string, opts Options, save func(Flash) error) (http.HandlerFunc
 			}
 		}
 	case "redirect", "route_redirect":
-		origin, err := url.Parse(opts.Origin)
-		if err != nil || origin.Hostname() == "" ||
-			(origin.Scheme != "https" && origin.Scheme != "http") ||
-			opts.Origin != origin.Scheme+"://"+origin.Host {
+		if !ValidOrigin(opts.Origin) {
 			return nil, errors.New("expected a configured HTTP(S) origin without path or credentials")
 		}
 		path := item.value

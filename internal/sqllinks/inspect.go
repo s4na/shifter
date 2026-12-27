@@ -11,6 +11,7 @@ import (
 	"github.com/s4na/shifter/internal/layers/plan"
 	"github.com/s4na/shifter/internal/source"
 	"github.com/s4na/shifter/internal/sqllinks/catalog"
+	"github.com/s4na/shifter/internal/sqllinks/row"
 )
 
 type Report struct {
@@ -26,6 +27,7 @@ type Issue struct {
 }
 
 type Link struct {
+	Row       *row.Result   `json:"row,omitempty"`
 	Binding   flows.Binding `json:"binding"`
 	Hook      string        `json:"hook"`
 	Calls     []Call        `json:"calls"`
@@ -120,6 +122,7 @@ func (s *scanner) index() map[string]*ast.BlockStmt {
 }
 
 type callPath struct {
+	body   *ast.BlockStmt
 	flow   flows.Flow
 	hook   flows.Hook
 	top    *ast.CallExpr
@@ -143,7 +146,7 @@ func (s *scanner) trace(f flows.Flow, body *ast.BlockStmt) {
 			if c.Pos() < start || c.End() > end {
 				continue
 			}
-			p := callPath{flow: f, hook: h, top: c}
+			p := callPath{body: body, flow: f, hook: h, top: c}
 			if s.link(p, c) {
 				continue
 			}
@@ -187,6 +190,16 @@ func (s *scanner) link(p callPath, c *ast.CallExpr) bool {
 	for _, op := range db.ops[fn] {
 		entry := Link{Binding: p.flow.Binding, Hook: p.hook.Key, Calls: calls, Layer: op.Layer, Name: op.Name,
 			Statement: position(db.GoPackage, op.Call.Pos()), Inputs: s.inputs(p, c, fn, op)}
+		if p.helper == nil && fn.Recv != nil && op.Mode == "one" && len(db.ops[fn]) == 1 {
+			if custom, known := db.receiver(fn, op.Call); known {
+				layout := row.Inspect(db.GoPackage, fn, op.Call)
+				if layout != nil {
+					layout.CustomReceiver = custom
+					assignment, _ := s.parents[c].(*ast.AssignStmt)
+					entry.Row = row.References(s.GoPackage, p.body, assignment, p.flow.Hooks, layout)
+				}
+			}
+		}
 		s.report.Links = append(s.report.Links, entry)
 		if read, ok := s.read(p, c, fn, op); ok {
 			s.report.Reads = append(s.report.Reads, read)

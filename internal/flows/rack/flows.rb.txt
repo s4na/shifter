@@ -219,8 +219,9 @@ SHIFTER_FLOWS
           value = step.fetch("op") == "digits" ? scan_digits(invoke(step)) : lookup(step.fetch("lookup"))
           return [501, {}, []] if value.nil?
           (@state[VALUES] ||= {})[step.fetch("key")] = value
-        when "defer"
+        when "defer", "acquire"
           cleanup = invoke(step)
+          return run(step.fetch("then")) if step.fetch("op") == "acquire" && :cancelled.equal?(cleanup)
           return [501, {}, []] unless cleanup.respond_to?(:call)
           @cleanups << cleanup
         when "rows"

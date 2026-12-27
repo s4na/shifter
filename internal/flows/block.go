@@ -107,7 +107,11 @@ func (b *builder) operation(stmt ast.Stmt) Step {
 	if op.Kind != "lookup_value" {
 		b.hook(op.Kind, stmt.Pos(), stmt.End(), "")
 	}
-	if op.Kind == "digits" {
+	if op.Cancel != nil {
+		key := b.hook("finish", op.Cancel.Pos(), op.Cancel.End(), "")
+		step.Then = []Step{{Op: "finish", Key: key}}
+	}
+	if op.Kind == "digits" || op.Kind == "acquire" {
 		b.branches++
 	}
 	if op.Kind != "lookup" {

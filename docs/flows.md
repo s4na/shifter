@@ -365,6 +365,34 @@ returning to the wrapper. It ignores their return values. A non-callable
 result stops the handler with 501 and runs earlier cleanup. Exceptions
 propagate after cleanup. If cleanup raises, the last exception wins.
 
+## Release a resource only after acquiring it
+
+Run the [cancellation test](../internal/flows/acquire_test.go) from the repository root.
+
+```sh
+go test ./internal/flows -run '^TestSelectRegistersOnlyAnAcquiredResource$' -count=1
+```
+
+Expect a passing test. It compares the status and cleanup order of four POST
+and DELETE requests. Only one case is ready on each request. The test also
+checks that Rack releases the resource when a later hook raises an exception.
+
+Shifter recognizes a two-case Go `select`, in either order. One case sends
+`struct{}{}` to a `chan struct{}` variable and only defers a function that
+receives from that same channel. The other waits for `<-r.Context().Done()`
+and only returns. Check that the channel and request stay the same throughout.
+
+1. Implement the `acquire` hook for the whole selection. Handle synchronization,
+   cancellation and the choice when both cases are ready in the host application.
+   Rack does not infer cancellation from request data.
+2. On success, return a callable that releases the resource. The handler
+   continues. The callable runs once on exit in reverse order with other
+   deferred calls. If acquisition raises before returning, the hook is
+   responsible for any release.
+3. On cancellation, return `:cancelled`. Supply the response in the separate
+   `finish` hook at the bare return. The handler skips later work and registers
+   no release. Any other non-callable result stops the handler with 501.
+
 ## Compare a call result or query value
 
 Run the [query test](../internal/flows/string_test.go) from the repository root.
@@ -431,11 +459,12 @@ local wrapper are considered. Shifter can keep `if`, `else if`, `else`
 and `return`. It can compare the request method with a string or a
 standard Go constant such as `http.MethodGet`. It can check the result
 of the preceding assignment against nil, a boolean or a string. More complex
-conditions need a predicate hook. A plan requires a supported loop or a
-branch with a supported comparison, local function call, early return check,
-display call or fixed reply.
+conditions need a predicate hook. A plan requires a supported loop, a
+supported `select` or a branch with a supported comparison, local function
+call, early return check, display call or fixed reply.
 
-Other loops, deferred calls and nested functions are excluded, as are
-`switch`, `select`, goroutines and branches nested more than 24 levels. Review skipped entries under
+Other loops, deferred calls, nested functions and `select` statements are
+excluded, as are `switch`, goroutines and branches nested more than 24 levels.
+Review skipped entries under
 `parts.flows.report.issues`. For those routes, supply a complete handler.
 There is no standalone flows command or reverse conversion.

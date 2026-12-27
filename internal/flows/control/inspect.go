@@ -11,6 +11,7 @@ import (
 type Operation struct {
 	Kind   string
 	Lookup *Lookup
+	Cancel *ast.ReturnStmt
 }
 
 type Plan map[ast.Stmt]Operation
@@ -40,7 +41,12 @@ func Inspect(p *gohandler.Package, h gohandler.Handler) (Plan, bool) {
 			return false
 		case *ast.DeferStmt:
 			ok = p.LocalCleanup(h.Body, x.Call)
-		case *ast.FuncLit, *ast.GoStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
+		case *ast.SelectStmt:
+			ret := acquire(p, h, x)
+			ok = ret != nil
+			ops[x] = Operation{Kind: "acquire", Cancel: ret}
+			return false
+		case *ast.FuncLit, *ast.GoStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.BranchStmt, *ast.LabeledStmt:
 			ok = false
 		}
 		return ok

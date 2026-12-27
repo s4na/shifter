@@ -58,7 +58,10 @@ var controllers string
 //go:embed steps.rb
 var steps string
 
+//go:embed filters.rb
+var filterSites string
+
 func Inspect(files map[string]string, pending []routes.Route, replies railsresponses.Report, filters params.Report) (Report, error) {
-	program := railsparse.WithControllers(steps, controllers)
+	program := railsparse.WithControllers(filterSites, steps, controllers)
 	return ruby.Parse[Report]("Rails flow analysis", program, []any{files, pending, replies.Responses, filters.Filters})
 }

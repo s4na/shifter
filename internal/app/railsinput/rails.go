@@ -16,6 +16,9 @@ var declarations string
 //go:embed relation.rb
 var relation string
 
+//go:embed record_loader.rb
+var recordLoader string
+
 //go:embed record_write.rb
 var recordWrite string
 
@@ -28,7 +31,7 @@ var viewProjection string
 //go:embed actions.rb
 var actions string
 
-var railsActions = railsparse.WithSyntax(declarations, relation, recordWrite, health, viewProjection, actions)
+var railsActions = railsparse.WithSyntax(railsparse.CallbackSequence(), recordLoader, declarations, relation, recordWrite, health, viewProjection, actions)
 
 // readActions passes source text and the reports to the analyzer. No application
 // filenames are used as require paths and no application code is evaluated.

@@ -20,12 +20,13 @@ class Actions
       raise Unsupported, "unsupported HTTP method" unless writing || route["method"] == "GET"
       path, action = route.fetch("target").split("#", 2)
       raise Unsupported, "unknown controller target" unless path && action
-      file, method, helpers, @framework = @classes.controller(path, action, writing:)
+      file, method, helpers, @framework, loader = @classes.controller(path, action, writing:)
       line = method.location.start_line
       endpoint = if writing
-        RecordWrite.new(@classes, @input, route, file, helpers).compile(statements(method.body))
+        raise Unsupported, "unexpected loader before create" if route["method"] == "POST" && loader.any?
+        RecordWrite.new(@classes, @input, route, file, helpers).compile(loader + statements(method.body))
       else
-        compile(statements(method.body))
+        read_action(loader, statements(method.body))
       end
       if %w[list one json].include?(endpoint[:kind])
         endpoint[:content_type] = "application/json; charset=utf-8"
@@ -38,6 +39,19 @@ class Actions
   end
 
   private
+
+  def read_action(loader, nodes)
+    return compile(nodes) if loader.empty?
+    raise Unsupported, "loader without action" if nodes.empty?
+    return compile(loader + nodes) if loader.one?
+    first, guard = loader
+    found = response(single(nodes), first, guarded: true)
+    absent = response(single(statements(guard.statements)))
+    unless absent[:kind] == "json" && absent[:body].is_a?(Hash)
+      raise Unsupported, "expected a fixed JSON error"
+    end
+    with_missing(found, absent)
+  end
 
   def compile(nodes)
     return response(nodes.first) if nodes.one?
@@ -53,6 +67,10 @@ class Actions
     end
     found = response(single(statements(result.statements)), assignment, guarded: true)
     absent = response(single(statements(alternative.statements)))
+    with_missing(found, absent)
+  end
+
+  def with_missing(found, absent)
     unless found[:kind] == "one" && absent[:status] == 404 &&
         (absent[:kind] == "empty" || (absent[:kind] == "json" && !absent[:body].nil?))
       raise Unsupported, "expected one record or a static 404"

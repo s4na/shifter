@@ -59,7 +59,15 @@ contain sensitive data.
   `offset`, simple scopes, `first`, `take` and `find_by`. Path values become
   SQL parameters. Responses can include records as JSON, column selection with
   `only` or `except`, and a static 404 branch for a missing record.
-- Authorization, callbacks, custom serialization, arbitrary inheritance or
+- A single applicable `before_action` may load records in a private method.
+  See the [write demo](../demo/writes/app/controllers/bulbs_controller.rb).
+  Use a named method without parameters on the same controller. Restrict
+  it with literal `only` or `except` action names. Assign the query to one
+  instance variable and use it in the action. A GET loader can return a
+  fixed JSON object with status 404 using `unless @record`. Update and
+  delete loaders must use `find` on the captured primary key. Creation
+  does not accept an active loader.
+- Authorization, other active callbacks, custom serialization, arbitrary inheritance or
   DSLs and other views fall outside this translation. Issues stop generation
   by default. `app --partial to-go` implements recognized endpoints and
   returns 501 for known routes with unsupported handlers. It cannot protect

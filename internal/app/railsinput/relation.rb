@@ -1,0 +1,191 @@
+class Relation
+  include Syntax
+
+  COLUMN = /[a-z_][a-z0-9_]*/
+  ORDER = /\A(?:(?i:lower)\((#{COLUMN})\)|(#{COLUMN}))(?:\s+((?i:asc|desc)))?\z/
+  COMPARISON = /\A(#{COLUMN})\s*(=|<>|!=|<=|>=|<|>)\s*\?\z/
+
+  def initialize(classes, input, route)
+    @classes, @input, @route = classes, input, route
+    @conditions, @order, @args = [], [], []
+  end
+
+  def compile(node, projection)
+    calls = []
+    while node.is_a?(Prism::CallNode)
+      calls.unshift(node)
+      node = node.receiver
+    end
+    raise Unsupported, "expected a model relation" unless node.is_a?(Prism::ConstantReadNode) && calls.any?
+    model = node.name.to_s
+    controller = ActiveSupport::Inflector.camelize(@route.fetch("target").split("#").first) + "Controller"
+    file, scopes = @classes.model(model, controller)
+    table = ActiveSupport::Inflector.tableize(model)
+    schema = single(Array(@input.dig("records", "tables")).select { |t| t["name"] == table })
+    @columns = schema.fetch("columns").to_h { |column| [column.fetch("name"), column] }
+    raise Unsupported, "custom primary key or inheritance" if schema["key"] != "id" || @columns.key?("type")
+    if (decl = scopes[calls.first.name.to_s])
+      scope(calls.shift, decl, file, model)
+    end
+    steps(calls)
+    fields = project(projection)
+    sql = "SELECT #{fields.map { |field| "[#{field['name']}]" }.join(', ')} FROM [#{table}]"
+    sql += " WHERE #{@conditions.join(' AND ')}" unless @conditions.empty?
+    sql += " ORDER BY #{@order.join(', ')}" unless @order.empty?
+    sql += " LIMIT #{@limit || -1}" if @limit || @offset
+    sql += " OFFSET #{@offset}" if @offset
+    { kind: @one ? "one" : "list", sql:, fields:, args: @args }
+  end
+
+  private
+
+  def project(options)
+    fields = @columns.values
+    if options.any?
+      mode, value = single(options.to_a)
+      names = (value.is_a?(Prism::ArrayNode) ? value.elements : [value]).map { |item| name(item) }
+      raise Unsupported, "unknown field" unless (names - @columns.keys).empty?
+      fields = fields.select { |field| names.include?(field["name"]) == (mode == "only") }
+    end
+    unless fields.any? && fields.all? { |field| %w[string integer boolean float].include?(field["kind"]) }
+      raise Unsupported, "unsupported response columns"
+    end
+    fields
+  end
+
+  def path_key(node)
+    key = single(arguments(node))
+    unless node.name == :[] && node.receiver.is_a?(Prism::CallNode) && node.receiver.slice == "params" &&
+        @route.fetch("path").split("/").include?(":" + name(key))
+      raise Unsupported, "expected a captured path parameter"
+    end
+    name(key)
+  end
+
+  # Recheck the selected scope using a smaller grammar than the standalone
+  # query reader. Each argument must map to a known column type and path key.
+  def scope(call, decl, file, model)
+    id = "#{ActiveSupport::Inflector.underscore(model)}_#{call.name}"
+    single(Array(@input.dig("queries", "queries")).select { |query|
+      query["file"] == file && query["line"] == decl.location.start_line && query["name"] == id
+    })
+    body = arguments(decl).last
+    params = body.parameters&.parameters&.requireds.to_a
+    values = arguments(call).map { |value| path_key(value) }
+    raise Unsupported, "incorrect scope arguments" unless params.length == values.length
+    @bindings = params.map(&:name).zip(values).to_h
+    expr = single(statements(body.body))
+    calls = []
+    while expr.is_a?(Prism::CallNode)
+      calls.unshift(expr)
+      expr = expr.receiver
+    end
+    raise Unsupported, "unsupported scope" if expr || calls.empty?
+    steps(calls)
+    @bindings = nil
+  end
+
+  def column(key)
+    @columns.fetch(key) { raise Unsupported, "unknown column" }
+  end
+
+  def bind(node, type)
+    param = if @bindings
+      @bindings[node.name] if node.is_a?(Prism::LocalVariableReadNode)
+    else
+      path_key(node)
+    end
+    raise Unsupported, "unresolved parameter type" unless param && type
+    @args << { name: param, kind: type }
+    "?"
+  end
+
+  def predicate(key, node, negate)
+    kind = column(key).fetch("kind")
+    node = node.value if node.is_a?(Prism::ImplicitNode)
+    return "[#{key}] IS NULL" if node.is_a?(Prism::NilNode)
+    if node.is_a?(Prism::CallNode) || node.is_a?(Prism::LocalVariableReadNode)
+      type = { "integer" => "rails_integer", "boolean" => "rails_boolean", "string" => "string" }[kind]
+      # Active Record drops negated out-of-range integer conditions.
+      raise Unsupported, "negated integer parameter" if negate && kind == "integer"
+      return "[#{key}] = #{bind(node, type)}"
+    end
+    value = literal(node)
+    return "[#{key}] = #{value}" if kind == "integer" && value.is_a?(Integer)
+    return "[#{key}] = #{value ? 1 : 0}" if kind == "boolean" && [true, false].include?(value)
+    if kind == "string" && value.is_a?(String) && !value.match?(/[\x00-\x1f?]/)
+      return "[#{key}] = '#{value.gsub("'", "''")}'"
+    end
+    raise Unsupported, "incompatible predicate value"
+  end
+
+  def conditions(args, negate)
+    # In SQL fragments Rails binds path parameters without model casts.
+    if args.size == 2 && args.first.is_a?(Prism::StringNode) && (match = COMPARISON.match(args.first.unescaped))
+      column(match[1])
+      return "[#{match[1]}] #{match[2]} #{bind(args.last, "string")}"
+    end
+    values = pairs(single(args))
+    raise Unsupported, "empty conditions" if values.empty?
+    values.map { |key, value| predicate(key, value, negate) }.join(" AND ")
+  end
+
+  def order(arg)
+    if arg.is_a?(Prism::StringNode)
+      match = ORDER.match(arg.unescaped)
+      raise Unsupported, "unsupported order" unless match
+      column(match[1] || match[2])
+      expression = match[1] ? "LOWER([#{match[1]}])" : "[#{match[2]}]"
+      @order << "#{expression} #{match[3]&.upcase || 'ASC'}"
+      return
+    end
+    entries = arg.is_a?(Prism::SymbolNode) ? { name(arg) => nil } : pairs(arg)
+    entries.each do |key, value|
+      column(key)
+      direction = value ? name(value).upcase : "ASC"
+      raise Unsupported, "unsupported order" unless %w[ASC DESC].include?(direction)
+      @order << "[#{key}] #{direction}"
+    end
+  end
+
+  def steps(calls)
+    until calls.empty?
+      raise Unsupported, "untranslated record method" if @one
+      call = calls.shift
+      if call.name == :where && arguments(call).empty? && calls.first&.name == :not
+        @conditions << "NOT (#{conditions(arguments(calls.shift), true)})"
+      else
+        step(call)
+      end
+    end
+  end
+
+  def step(call)
+    args = arguments(call)
+    case call.name
+    when :all
+      raise Unsupported, "unexpected model arguments" if args.any?
+    when :where, :find_by
+      @conditions << conditions(args, false)
+      if call.name == :find_by
+        @one = true
+        @limit = 1
+      end
+    when :order
+      raise Unsupported, "missing order" if args.empty?
+      args.each { |arg| order(arg) }
+    when :limit
+      @limit = literal(single(args))
+      raise Unsupported, "unsupported limit" unless @limit.is_a?(Integer) && @limit.positive?
+    when :offset
+      @offset = literal(single(args))
+      raise Unsupported, "unsupported offset" unless @offset.is_a?(Integer) && @offset >= 0
+    when :first, :take
+      raise Unsupported, "expected a single record" unless args.empty?
+      @order << "[id] ASC" if call.name == :first && @order.empty?
+      @one = true
+      @limit = 1
+    else raise Unsupported, "untranslated relation"
+    end
+  end
+end

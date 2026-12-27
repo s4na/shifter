@@ -1,4 +1,4 @@
-package app
+package goinput
 
 import (
 	"os"
@@ -8,11 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/routes"
 )
 
-func goEndpoints(t *testing.T, root string) Report {
+func goEndpoints(t *testing.T, root string) endpoint.Report {
 	t.Helper()
 	rs, err := routes.Go(root)
 	if err != nil || len(rs.Issues) != 0 {
@@ -22,14 +23,14 @@ func goEndpoints(t *testing.T, root string) Report {
 	if err != nil || len(qs.Issues) != 0 {
 		t.Fatalf("queries: %+v, %v", qs.Issues, err)
 	}
-	report, err := fromGo(root, Inputs{Routes: rs, Queries: qs})
+	report, err := readHandlers(root, rs.Routes, qs.Queries)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return report
 }
 
-func goTestApp(t *testing.T, source string) Report {
+func goTestApp(t *testing.T, source string) endpoint.Report {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte(source), 0600); err != nil {
@@ -40,7 +41,7 @@ func goTestApp(t *testing.T, source string) Report {
 
 func demoGoSource(t *testing.T) string {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "demo", "go", "app.go"))
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "demo", "go", "app.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,19 +49,19 @@ func demoGoSource(t *testing.T) string {
 }
 
 func TestGoReads(t *testing.T) {
-	got := goEndpoints(t, filepath.Join("..", "..", "demo", "go"))
+	got := goEndpoints(t, filepath.Join("..", "..", "..", "demo", "go"))
 	if len(got.Issues) != 0 || len(got.Endpoints) != 2 {
 		t.Fatalf("report = %+v", got)
 	}
 	list, one := got.Endpoints[0], got.Endpoints[1]
-	if list.Kind != "list" || !slices.Equal(list.Args, []Param{{"hall", "string"}}) || list.SQL != "SELECT id, hall, watts FROM lamps WHERE hall = ? ORDER BY id" {
+	if list.Kind != "list" || !slices.Equal(list.Args, []endpoint.Param{{Name: "hall", Kind: "string"}}) || list.SQL != "SELECT id, hall, watts FROM lamps WHERE hall = ? ORDER BY id" {
 		t.Fatalf("list = %+v", list)
 	}
-	if one.Kind != "one" || !slices.Equal(one.Args, []Param{{"id", "string"}}) || one.SQL != "SELECT id, hall, watts FROM lamps WHERE id = ?" || one.MissingStatus != 404 || !reflect.DeepEqual(one.Missing, map[string]any{"error": "missing"}) {
+	if one.Kind != "one" || !slices.Equal(one.Args, []endpoint.Param{{Name: "id", Kind: "string"}}) || one.SQL != "SELECT id, hall, watts FROM lamps WHERE id = ?" || one.MissingStatus != 404 || !reflect.DeepEqual(one.Missing, map[string]any{"error": "missing"}) {
 		t.Fatalf("one = %+v", one)
 	}
 	for _, ep := range got.Endpoints {
-		if ep.Status != 200 || ep.ContentType != "application/json" || !slices.Equal(ep.Fields, []Field{{"id", "integer", false}, {"hall", "string", false}, {"watts", "integer", true}}) ||
+		if ep.Status != 200 || ep.ContentType != "application/json" || !slices.Equal(ep.Fields, []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "hall", Kind: "string"}, {Name: "watts", Kind: "integer", Nullable: true}}) ||
 			ep.FailureStatus != 500 || !reflect.DeepEqual(ep.Failure, map[string]any{"error": "read failed"}) {
 			t.Errorf("read = %+v", ep)
 		}
@@ -76,7 +77,7 @@ func TestGoScanOrderAndBindings(t *testing.T) {
 		t.Fatalf("report = %+v", got)
 	}
 	for _, ep := range got.Endpoints {
-		if !slices.Equal(ep.Fields, []Field{{"room", "string", false}, {"id", "integer", false}, {"watts", "integer", true}}) {
+		if !slices.Equal(ep.Fields, []endpoint.Field{{Name: "room", Kind: "string"}, {Name: "id", Kind: "integer"}, {Name: "watts", Kind: "integer", Nullable: true}}) {
 			t.Errorf("fields = %+v", ep.Fields)
 		}
 	}
@@ -117,7 +118,7 @@ func data(w httpx.ResponseWriter, _ *httpx.Request) {j.NewEncoder(w).Encode([]st
 	if len(got.Issues) != 0 || len(got.Endpoints) != 6 {
 		t.Fatalf("report = %+v", got)
 	}
-	for i, want := range []Endpoint{
+	for i, want := range []endpoint.Spec{
 		{Kind: "json", Status: 201, ContentType: "application/json; charset=utf-8", Body: map[string]any{"label": "blue", "flags": []any{true, int64(2), nil}}},
 		{Kind: "text", Status: 200, ContentType: "text/plain; charset=utf-8", Body: "ok"},
 		{Kind: "empty", Status: 204},
@@ -247,8 +248,8 @@ func show(w http.ResponseWriter, r *http.Request) {
 	ep := report.Endpoints[0]
 	if ep.Kind != "one" || ep.Status != 200 || ep.MissingStatus != 404 || ep.FailureStatus != 503 || ep.ContentType != "application/json" ||
 		!reflect.DeepEqual(ep.Failure, map[string]any{"message": "busy"}) ||
-		!slices.Equal(ep.Args, []Param{{"id", "string"}, {"zone", "string"}}) ||
-		!slices.Equal(ep.Fields, []Field{{"Active", "boolean", false}, {"Weight", "float", true}}) {
+		!slices.Equal(ep.Args, []endpoint.Param{{Name: "id", Kind: "string"}, {Name: "zone", Kind: "string"}}) ||
+		!slices.Equal(ep.Fields, []endpoint.Field{{Name: "Active", Kind: "boolean"}, {Name: "Weight", Kind: "float", Nullable: true}}) {
 		t.Errorf("read = %+v", ep)
 	}
 	if ep := report.Endpoints[1]; ep.Kind != "json" || ep.Status != 200 || !reflect.DeepEqual(ep.Body, map[string]any{"up": true, "average": 1.2}) {
@@ -303,7 +304,7 @@ func list(w http.ResponseWriter,r *http.Request) {
 		t.Fatalf("report = %+v", got)
 	}
 	ep := got.Endpoints[0]
-	if ep.Kind != "list" || ep.FailureStatus != 500 || ep.Failure != "failed" || !slices.Equal(ep.Fields, []Field{{"Code", "string", false}}) {
+	if ep.Kind != "list" || ep.FailureStatus != 500 || ep.Failure != "failed" || !slices.Equal(ep.Fields, []endpoint.Field{{Name: "Code", Kind: "string"}}) {
 		t.Errorf("list = %+v", ep)
 	}
 	for old, next := range map[string]string{

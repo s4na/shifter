@@ -1,0 +1,102 @@
+class Actions
+  include Syntax
+
+  def initialize(input, files)
+    @input = input
+    @classes = Declarations.new(files)
+  end
+
+  def read
+    endpoints, issues = [], []
+    Array(@input.dig("routes", "routes")).each do |route|
+      file, line = route.values_at("file", "line")
+      @route = route
+      writing = %w[POST PUT PATCH DELETE].include?(route["method"])
+      raise Unsupported, "unsupported HTTP method" unless writing || route["method"] == "GET"
+      path, action = route.fetch("target").split("#", 2)
+      raise Unsupported, "unknown controller target" unless path && action
+      file, method, helpers = @classes.controller(path, action, writing:)
+      line = method.location.start_line
+      endpoint = if writing
+        RecordWrite.new(@classes, @input, route, file, helpers).compile(statements(method.body))
+      else
+        compile(statements(method.body))
+      end
+      if %w[list one json].include?(endpoint[:kind])
+        endpoint[:content_type] = "application/json; charset=utf-8"
+      end
+      endpoints << endpoint.merge(route:)
+    rescue Unsupported => error
+      issues << { file:, line:, reason: error.message }
+    end
+    { endpoints:, issues: }
+  end
+
+  private
+
+  def compile(nodes)
+    return response(nodes.first) if nodes.one?
+    assignment, result = nodes
+    unless nodes.size == 2 &&
+        (assignment.is_a?(Prism::LocalVariableWriteNode) || assignment.is_a?(Prism::InstanceVariableWriteNode))
+      raise Unsupported, "untranslated action statements"
+    end
+    return response(result, assignment) unless result.is_a?(Prism::IfNode)
+    alternative = result.respond_to?(:subsequent) ? result.subsequent : result.consequent
+    unless local?(result.predicate, assignment) && alternative.is_a?(Prism::ElseNode)
+      raise Unsupported, "expected record presence check"
+    end
+    found = response(single(statements(result.statements)), assignment)
+    absent = response(single(statements(alternative.statements)))
+    unless found[:kind] == "one" && absent[:status] == 404 &&
+        (absent[:kind] == "empty" || (absent[:kind] == "json" && !absent[:body].nil?))
+      raise Unsupported, "expected one record or a static 404"
+    end
+    found.merge(missing_status: 404, missing: absent[:body])
+  end
+
+  def response(call, assignment = nil)
+    options = single(arguments(call))
+    raise Unsupported, "expected a controller response" if call.receiver
+    if call.name == :head && !assignment
+      code = status(options)
+      endpoint = { kind: "empty", status: code }
+      unless [204, 205, 304].include?(code)
+        format = @route.dig("defaults", "format", "value") || "html"
+        endpoint[:content_type] = { "html" => "text/html", "json" => "application/json" }.fetch(format) {
+          raise Unsupported, "unknown head response format"
+        }
+      end
+      return endpoint
+    end
+    raise Unsupported, "expected render" unless call.name == :render
+    opts = pairs(options, options: true)
+    code = status(opts.delete("status"))
+    raise Unsupported, "response body for bodyless status" if [204, 205, 304].include?(code)
+    if !assignment && opts.keys == ["plain"] && opts["plain"].is_a?(Prism::StringNode)
+      return { kind: "text", status: code, body: opts["plain"].unescaped }
+    end
+    value = opts.delete("json")
+    raise Unsupported, "unsupported rendering options" unless value && (opts.keys - %w[only except]).empty?
+    if assignment
+      raise Unsupported, "untranslated assignment" unless local?(value, assignment)
+      value = assignment.value
+    end
+    if value.is_a?(Prism::CallNode)
+      query = Relation.new(@classes, @input, @route).compile(value, opts)
+      if query[:kind] == "one"
+        raise Unsupported, "unknown missing record response" unless code == 200
+        query[:missing_status] = 200
+      end
+      return query.merge(status: code)
+    end
+    raise Unsupported, "projection on literal JSON" unless opts.empty?
+    if value.is_a?(Prism::StringNode)
+      # Rails sends an already serialized JSON string as is.
+      return { kind: "text", status: code, body: value.unescaped, content_type: "application/json; charset=utf-8" }
+    end
+    { kind: "json", status: code, body: literal(value) }
+  end
+end
+
+puts JSON.generate(Actions.new(*JSON.parse(STDIN.read)).read)

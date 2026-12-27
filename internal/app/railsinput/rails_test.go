@@ -1,4 +1,4 @@
-package app
+package railsinput
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/s4na/shifter/internal/app/endpoint"
 	"github.com/s4na/shifter/internal/queries"
 	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
@@ -79,19 +80,23 @@ end`,
   end
 end`,
 	})
-	p, err := Inspect("to-go", root)
+	registered, err := routes.Inspect("to-go", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Inspect(root, registered)
 	if err != nil || len(p.Issues) != 0 || len(p.Endpoints) != 4 {
 		t.Fatal(err, p)
 	}
 	index, show, lookup := p.Endpoints[0], p.Endpoints[1], p.Endpoints[2]
 	if index.Kind != "list" || index.SQL != "SELECT [id], [code] FROM [items] WHERE [available] = ? AND [rack] = ? ORDER BY [id] DESC LIMIT 10" ||
-		!reflect.DeepEqual(index.Args, []Param{{"available", "rails_boolean"}, {"rack", "string"}}) ||
-		!reflect.DeepEqual(index.Fields, []Field{{"id", "integer", false}, {"code", "string", true}}) {
+		!reflect.DeepEqual(index.Args, []endpoint.Param{{Name: "available", Kind: "rails_boolean"}, {Name: "rack", Kind: "string"}}) ||
+		!reflect.DeepEqual(index.Fields, []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "code", Kind: "string", Nullable: true}}) {
 		t.Fatal(index)
 	}
 	if show.Kind != "one" || show.MissingStatus != 404 || show.Missing != nil ||
-		!reflect.DeepEqual(show.Args, []Param{{"id", "rails_integer"}}) ||
-		!reflect.DeepEqual(show.Fields, []Field{{"id", "integer", false}, {"rack", "string", false}, {"code", "string", true}, {"available", "boolean", false}, {"weight", "float", true}}) {
+		!reflect.DeepEqual(show.Args, []endpoint.Param{{Name: "id", Kind: "rails_integer"}}) ||
+		!reflect.DeepEqual(show.Fields, []endpoint.Field{{Name: "id", Kind: "integer"}, {Name: "rack", Kind: "string"}, {Name: "code", Kind: "string", Nullable: true}, {Name: "available", Kind: "boolean"}, {Name: "weight", Kind: "float", Nullable: true}}) {
 		t.Fatal(show)
 	}
 	if lookup.Kind != "one" || lookup.MissingStatus != 200 || lookup.Missing != nil ||
@@ -121,15 +126,15 @@ func TestRailsActionLiteralResponses(t *testing.T) {
 end`,
 	})
 	t.Setenv("RUBYOPT", "-rmissing_startup_file")
-	in := Inputs{}
+	in := inputs{}
 	for _, action := range []string{"index", "greeting", "raw", "blank"} {
 		in.Routes.Routes = append(in.Routes.Routes, routes.Route{Method: "GET", Target: "notes#" + action, Path: "/" + action})
 	}
-	report, err := fromRails(root, in)
+	report, err := readActions(root, in)
 	if err != nil || len(report.Issues) != 0 || len(report.Endpoints) != 4 {
 		t.Fatal(err, report)
 	}
-	want := []Endpoint{
+	want := []endpoint.Spec{
 		{Kind: "json", Status: 202, ContentType: "application/json; charset=utf-8", Body: map[string]any{"labels": []any{"blue", nil, true, json.Number("9007199254740993")}}},
 		{Kind: "text", Status: 200, Body: "こんにちは"},
 		{Kind: "text", Status: 200, Body: `{"ok":true}`, ContentType: "application/json; charset=utf-8"},
@@ -213,7 +218,7 @@ end`,
   end
 end`,
 	})
-	in := Inputs{}
+	in := inputs{}
 	// An earlier scope report cannot justify accepting a changed method body.
 	in.Queries.Queries = []queries.Query{{Name: "item_bad", File: "app/models/item.rb", Line: 2}}
 	for _, table := range []string{"items", "posts"} {
@@ -226,7 +231,7 @@ end`,
 	} {
 		in.Routes.Routes = append(in.Routes.Routes, routes.Route{Method: "GET", Target: target, Path: "/posts/:id", File: "config/routes.rb", Line: i + 1})
 	}
-	report, err := fromRails(root, in)
+	report, err := readActions(root, in)
 	if err != nil || len(report.Issues) != len(in.Routes.Routes)-1 || len(report.Endpoints) != 1 || report.Endpoints[0].Route.Target != "posts#safe" {
 		t.Fatal(err, report)
 	}
@@ -239,14 +244,14 @@ end`,
 
 func TestRailsActionInputErrors(t *testing.T) {
 	root := railsActionFiles(t, map[string]string{"app/controllers/broken.rb": "class Broken <"})
-	if _, err := fromRails(root, Inputs{}); err == nil {
+	if _, err := readActions(root, inputs{}); err == nil {
 		t.Fatal("accepted invalid syntax")
 	}
 	other := t.TempDir()
 	if err := os.Symlink(filepath.Join(root, "app/controllers/broken.rb"), filepath.Join(other, "controller.rb")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fromRails(other, Inputs{}); err == nil {
+	if _, err := readActions(other, inputs{}); err == nil {
 		t.Fatal("accepted symlink")
 	}
 }

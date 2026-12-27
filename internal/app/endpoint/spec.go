@@ -1,22 +1,20 @@
-// Package app translates HTTP endpoints with statically known behavior.
-package app
+// Package endpoint defines the shared behavior understood by readers and generators.
+package endpoint
 
 import (
 	"github.com/s4na/shifter/internal/params"
-	"github.com/s4na/shifter/internal/queries"
-	"github.com/s4na/shifter/internal/records"
 	"github.com/s4na/shifter/internal/routes"
 )
 
 type Report struct {
-	Endpoints []Endpoint     `json:"endpoints"`
+	Endpoints []Spec         `json:"endpoints"`
 	Issues    []routes.Issue `json:"issues"`
 }
 
-// Endpoint describes a complete response for a supported request.
+// Spec describes a complete response for a supported request.
 // Kind is list, one, json, text, empty or write. Body and Missing are JSON
 // values (a string for text). Args binds SQL placeholders to path keys.
-type Endpoint struct {
+type Spec struct {
 	Write         *Write       `json:"write,omitempty"`
 	Route         routes.Route `json:"route"`
 	Kind          string       `json:"kind"`
@@ -51,12 +49,4 @@ type Field struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	Nullable bool   `json:"nullable,omitempty"`
-}
-
-// Inputs holds the reports inspected before matching a handler to a route.
-type Inputs struct {
-	Params  params.Report  `json:"params"`
-	Routes  routes.Report  `json:"routes"`
-	Records records.Report `json:"records"`
-	Queries queries.Report `json:"queries"`
 }

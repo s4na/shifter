@@ -196,7 +196,9 @@ func (p *Program) Package(x ast.Expr, opaque bool) string {
 	if !opaque {
 		p.Reject(id, "unknown package")
 	}
-	return full
+	// An unknown import path such as "sql" must not obtain the driver
+	// descriptor reserved for the standard library's "database/sql".
+	return "@external:" + full
 }
 
 func (p *Program) Local(id *ast.Ident) bool {

@@ -49,3 +49,14 @@ func (Clock) Tick(){}
 		t.Fatalf("reachability = %v", got)
 	}
 }
+
+func TestUnknownTypeCannotSelectAdapter(t *testing.T) {
+	p := Parse(map[string]string{"x.go": `package main
+import ("net/http";"sql")
+type Network struct { Pool *sql.DB }
+func routes(){http.HandleFunc("GET /",nil)}`})
+	p.Describe("Network")
+	if got := p.Field("Network", "Pool"); got == "*sql.DB" {
+		t.Fatal("untrusted package obtained the SQL adapter")
+	}
+}

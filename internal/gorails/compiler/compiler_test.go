@@ -143,3 +143,45 @@ func mount(db *sql.DB){
 		t.Fatalf("expected a statement with bind parameters: %v %s", err, code)
 	}
 }
+
+func TestRejectCustomConversionsForReferencedTypes(t *testing.T) {
+	for _, method := range []string{
+		"MarshalJSON() ([]byte,error) {return nil,nil}",
+		"UnmarshalJSON(data []byte) error {return nil}",
+		"MarshalText() ([]byte,error) {return nil,nil}",
+		"UnmarshalText(data []byte) error {return nil}",
+		"Scan(v any) error {return nil}",
+		"Value() (driver.Value,error) {return nil,nil}",
+	} {
+		for _, receiver := range []string{"Note", "*Note"} {
+			source := `package main
+import ("encoding/json";"database/sql/driver";"net/http")
+type Note struct { Colour string }
+func (n ` + receiver + `) ` + method + `
+type Wrapper struct { Payload []Note }
+func mount() {
+ http.HandleFunc("GET /ink",func(w http.ResponseWriter,r *http.Request){
+  json.NewEncoder(w).Encode(Wrapper{})
+ })
+}
+`
+			got, err := Compile(map[string]string{"note.go": source})
+			if err == nil || got != "" || !strings.Contains(err.Error(), "custom JSON") {
+				t.Fatalf("accepted converter %s.%s: %v", receiver, method, err)
+			}
+		}
+	}
+}
+
+func TestImportIdentity(t *testing.T) {
+	for _, path := range []string{"http", "example.test/net/http", "example.test/shadow"} {
+		source := `package main
+import http "` + path + `"
+func mount() { http.HandleFunc("GET /ink", nil) }
+`
+		got, err := Compile(map[string]string{"mount.go": source})
+		if err == nil || got != "" {
+			t.Fatalf("treated %q as a standard library import", path)
+		}
+	}
+}

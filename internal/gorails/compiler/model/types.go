@@ -88,6 +88,13 @@ func (p *Program) Describe(name string) {
 }
 
 func (p *Program) define(name string, e ast.Expr) {
+	// Falling back to field-based conversion could reveal a field that a
+	// custom marshaler suppresses. SQL adapters also rely on these hooks.
+	for _, method := range []string{"MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText", "Scan", "Value"} {
+		if fn := p.Functions[Key{Owner: name, Name: method}]; fn != nil {
+			p.Reject(fn, "custom JSON, text or database conversion")
+		}
+	}
 	r := &record{}
 	p.types[name] = r
 	st, ok := e.(*ast.StructType)

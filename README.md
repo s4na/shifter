@@ -4,6 +4,8 @@ Shifter は Go と Ruby の関数、Go と Rails の GET API を双方向に変�
 
 既存の Web アプリからは、[ルートを Go と Rails の間で移せます](ROUTES.md)。SQLite の[レコードの取得](RECORDS.md)と[検索処理](QUERIES.md)も移せます。処理本体の変換は、以下の関数と GET API の形式に対応しています。
 
+[SQLite の書き込み処理を Go から Rails に移せます](MUTATIONS.md)。生成した処理は、トランザクション内で書き込みを明示的に許可して呼び出します。
+
 [SQLite を読む Web アプリの移植例](demo/README.md) では、実際に生成した3つの処理を手書きのハンドラーにつなぎ、両言語で同じリクエストを試せます。
 
 ## 4通りの往復を試す

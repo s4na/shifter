@@ -3,7 +3,10 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 
+	"github.com/s4na/shifter/internal/app/goserver"
+	"github.com/s4na/shifter/internal/app/railsserver"
 	"github.com/s4na/shifter/internal/routes"
 )
 
@@ -29,21 +32,23 @@ func Generate(direction string, p Plan, partial bool) (map[string][]byte, error)
 		return nil, err
 	}
 	files := map[string][]byte{"shifter.json": append(data, '\n')}
+	var server map[string][]byte
 	switch direction {
 	case "to-go":
 		files["shifted/router.go"] = router["router.go"]
 		files["shifted/routes.json"] = router["routes.json"]
-		err = emitGo(p.Endpoints, files, p.Origin == "go")
+		server, err = goserver.Render(p.Endpoints, p.Origin == "go")
 	case "to-rails":
 		files["config/routes.rb"] = router["config/routes.rb"]
 		files["routes.json"] = router["routes.json"]
-		err = emitRails(p.Endpoints, files, p.Origin == "go")
+		server, err = railsserver.Render(p.Endpoints, p.Origin == "go")
 	default:
 		return nil, fmt.Errorf("unsupported application target")
 	}
 	if err != nil {
 		return nil, err
 	}
+	maps.Copy(files, server)
 	seal(files, direction)
 	return files, nil
 }

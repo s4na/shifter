@@ -1,4 +1,5 @@
-package app
+// Package goserver renders validated endpoints as a Go application.
+package goserver
 
 import (
 	_ "embed"
@@ -33,7 +34,9 @@ const goModule = "module example.invalid/translated\n\ngo 1.26\n"
 const driverVersion = "github.com/mattn/go-sqlite3 v1.14.55"
 const driverChecksums = driverVersion + " h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=\n" + driverVersion + "/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=\n"
 
-func emitGo(endpoints []endpoint.Spec, files map[string][]byte, goOrigin bool) error {
+// Render creates the server files. The caller supplies routing separately.
+func Render(endpoints []endpoint.Spec, goOrigin bool) (map[string][]byte, error) {
+	files := map[string][]byte{}
 	var bindings, actions strings.Builder
 	database, writes := false, false
 	var filters params.Report
@@ -73,7 +76,7 @@ func emitGo(endpoints []endpoint.Spec, files map[string][]byte, goOrigin bool) e
 			imports += "\n" + `"example.invalid/translated/params"`
 		}
 		if err := emitGoWrites(files, filters); err != nil {
-			return err
+			return nil, err
 		}
 		fields = ";write bool"
 		options = `if os.Getenv("SHIFTER_WRITE")=="1"{uri.RawQuery="mode=rw&_foreign_keys=on&_txlock=immediate&_busy_timeout=5000"}`
@@ -96,11 +99,11 @@ h,err:=build(db)`
 	).Replace(goServer)
 	data, err := format.Source([]byte(source + actions.String()))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	files["main.go"] = data
 	files["go.mod"] = []byte(mod)
-	return nil
+	return files, nil
 }
 
 func writeRead(b *strings.Builder, e endpoint.Spec, goOrigin bool) {

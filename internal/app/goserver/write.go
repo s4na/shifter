@@ -1,4 +1,4 @@
-package app
+package goserver
 
 import (
 	_ "embed"

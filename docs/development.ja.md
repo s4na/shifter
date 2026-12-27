@@ -24,6 +24,7 @@ gem install 'railties:~> 8.1.0' 'activerecord:~> 8.1.0' 'sqlite3:~> 2.0' 'json:~
 | 関数を書いたファイル | `to-ruby` または `to-go` | 変換したソースを標準出力に表示 |
 | 数値を受け取る GET API のディレクトリ | `to-rails` または `to-go` | 新しいディレクトリにファイルを生成 |
 | Rails アプリ | `app to-go` | レポートまたは Go サーバー |
+| Rails の API | [`native to-go`](native.ja.md) | 各ルートの処理を含む Go サーバー |
 | Go の HTTP パッケージ | `app to-rails` | レポートまたは Rails の API |
 | Rails の Jbuilder | [`views to-go`](views.ja.md) | レポートまたは JSON を組み立てる Go コード |
 | Rails の Strong Parameters | `params to-go` | レポートまたは JSON の入力項目を絞り込む Go コード |
@@ -59,7 +60,10 @@ Go の静的検査とビルドは 1 回ずつ行います。
 全体の検証は GitHub Actions に任せます。失敗の原因を調べるときは、次のうち必要なコマンドだけを選びます。
 実行環境が一時的に不調な場合は、失敗したジョブだけを再実行します。
 
+テストの前に、[Rails API の自動変換](native.ja.md)で使う SQLite ドライバーを取得します。CI でも同じドライバーをテストとデモで共用します。
+
 ```sh
+(cd demo/go && go mod download github.com/mattn/go-sqlite3)
 go test -count=1 -v ./...
 go vet ./...
 go build ./...
